@@ -1,11 +1,12 @@
 // Daily check (9:00 IST). If anything is amber or red, RIGR's admin is told on WhatsApp so nothing runs out unnoticed.
 // Needs ADMIN_ALERT_MOBILE and an approved template WHATSAPP_ALERT_TEMPLATE with one text variable. Skipped until configured.
-import { env, sbAdmin, whatsappTemplate } from './_lib.js';
+import { claimRun, env, sbAdmin, whatsappTemplate } from './_lib.js';
 import { evaluateHealth } from '../../shared/health.js';
 
 export const config = { schedule: '30 3 * * *' };
 
 export default async () => {
+  if (!(await claimRun('health-alert', 20))) return new Response('already ran recently');
   const sb = sbAdmin();
   const month = new Date().toISOString().slice(0, 7);
   const count = async (q) => (await q).count || 0;

@@ -1,11 +1,10 @@
 // DEMO MODE data layer. Everything lives in this browser (localStorage). Nothing is sent anywhere.
 // It mirrors the Supabase tables so the same screens run in both modes.
+import { FIRST, SECOND } from '../../shared/nicknames.js';
 import { demoModerate } from './demoModerate.js';
 
 const KEY = 'rigr_demo_v2';
 const SESSION = 'rigr_demo_session';
-const ADJ = ['Swift', 'Steady', 'Bold', 'Iron', 'Silver', 'Rapid', 'Mighty', 'Calm', 'Bright', 'Sturdy', 'Prime', 'Noble'];
-const NOUN = ['Crane', 'Bucket', 'Piston', 'Gear', 'Anvil', 'Boom', 'Track', 'Hammer', 'Bolt', 'Girder', 'Dozer', 'Lift'];
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 const nowIso = () => new Date().toISOString();
 const listeners = new Set();
@@ -19,7 +18,8 @@ function emit(table, fromOther) {
 
 function seed() {
   const aliasPool = [];
-  for (const a of ADJ) for (const n of NOUN) aliasPool.push({ id: uid(), alias: `${a}${n}`, status: 'free', held_by: null, held_until: null, offered_at: null, taken_by: null });
+  // The real lists (200 x 200 in production); only 20 x 20 here so the demo fits in browser storage.
+  for (const a of FIRST.filter((_, i) => i % 10 === 0)) for (const n of SECOND.filter((_, i) => i % 10 === 0)) aliasPool.push({ id: uid(), alias: `${a}${n}`, status: 'free', held_by: null, held_until: null, offered_at: null, taken_by: null });
   const expertAlias = { id: uid(), alias: 'RIGR Expert', status: 'taken', held_by: null, held_until: null, offered_at: null, taken_by: 'u_expert' };
   aliasPool.push(expertAlias);
   const rooms = [

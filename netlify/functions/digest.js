@@ -1,9 +1,10 @@
 // Weekly WhatsApp digest (Monday, 9:30 IST) for owners who opted in. Needs an approved template; skipped until configured.
-import { env, sbAdmin, whatsappTemplate } from './_lib.js';
+import { claimRun, env, sbAdmin, whatsappTemplate } from './_lib.js';
 
 export const config = { schedule: '0 4 * * 1' };
 
 export default async () => {
+  if (!(await claimRun('digest', 150))) return new Response('already ran recently');
   const template = env('WHATSAPP_DIGEST_TEMPLATE');
   if (!template || !env('WHATSAPP_TOKEN')) return new Response('digest not configured');
   const sb = sbAdmin();

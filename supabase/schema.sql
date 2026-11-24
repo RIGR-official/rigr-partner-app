@@ -16,6 +16,20 @@ create table if not exists alias_pool (
   taken_by uuid
 );
 
+-- Names are unique ignoring capital letters, and a name that has been taken is final (see the trigger below).
+create unique index if not exists alias_pool_alias_ci on alias_pool (lower(alias));
+
+create or replace function alias_taken_is_final() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'DELETE' then raise exception 'A community name that was taken can never be removed or reused'; end if;
+  if old.status = 'taken' and (new.status is distinct from 'taken' or new.alias is distinct from old.alias or new.taken_by is distinct from old.taken_by) then
+    raise exception 'A community name that was taken can never be reused';
+  end if;
+  return new;
+end $$;
+drop trigger if exists alias_final on alias_pool;
+create trigger alias_final before update or delete on alias_pool for each row when (old.status = 'taken') execute function alias_taken_is_final();
+
 create table if not exists profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   mobile text unique,
@@ -327,6 +341,12 @@ create table if not exists usage_counter (
   calls int not null default 0
 );
 alter table usage_counter enable row level security;
+
+create table if not exists job_runs (
+  name text primary key,
+  last_run timestamptz not null default 'epoch'
+);
+alter table job_runs enable row level security;
 
 create table if not exists post_log (
   user_id uuid not null,
@@ -651,6 +671,75 @@ on conflict (id) do nothing;
 -- After the first admin signs in and enrols two-step verification, promote them once, by hand:
 --   update profiles set role = 'admin', status = 'approved' where mobile = '91XXXXXXXXXX';
 
+-- ============================================================ owners can only change what they are allowed to change
+-- These triggers run as the caller. Trusted server code (service role) and staff pass through; app users are held to the rules.
+create or replace function guard_owner_writes() returns trigger language plpgsql set search_path = public as $$
+declare ns text; nread boolean; own uuid;
+begin
+  if current_user not in ('authenticated','anon') then return coalesce(new, old); end if;
+  if is_staff(array['admin','kyc']) then return coalesce(new, old); end if;
+
+  if tg_table_name = 'technician_requests' then
+    if tg_op = 'INSERT' then new.status := 'requested'; new.technician_name := null; new.ack_due := null; new.visit_due := null; new.owner_id := auth.uid(); end if;
+    return new;
+  elsif tg_table_name = 'operator_requests' then
+    if tg_op = 'INSERT' then new.status := 'requested'; new.success_posted := false; new.owner_id := auth.uid(); end if;
+    return new;
+  elsif tg_table_name = 'parking_requests' then
+    if tg_op = 'INSERT' then new.status := 'requested'; new.admin_note := null; new.owner_id := auth.uid(); return new; end if;
+    ns := new.status; new := old;                                  -- the only thing an owner may do: cancel their own waiting request
+    if old.status = 'requested' and ns = 'cancelled' then new.status := 'cancelled'; end if;
+    return new;
+  elsif tg_table_name = 'notifications' then
+    nread := new.read; new := old; new.read := nread;               -- only the read tick can change
+    return new;
+  elsif tg_table_name = 'equipment_photos' then
+    select owner_id into own from equipment where id = coalesce(new.equipment_id, old.equipment_id);
+    if tg_op = 'INSERT' then
+      if new.path not like own::text || '/%' then raise exception 'That file does not belong to you'; end if;
+      new.flagged := false; new.flag_reason := null; return new;
+    end if;
+    new.equipment_id := old.equipment_id; new.path := old.path; new.flagged := old.flagged; new.flag_reason := old.flag_reason; return new;
+  elsif tg_table_name = 'equipment_proofs' then
+    select owner_id into own from equipment where id = coalesce(new.equipment_id, old.equipment_id);
+    if tg_op = 'INSERT' then
+      if new.path not like own::text || '/%' then raise exception 'That file does not belong to you'; end if;
+      return new;
+    end if;
+    new := old; return new;
+  elsif tg_table_name = 'kyc_documents' then
+    -- documents are locked once the account is sent for review
+    if coalesce((select status from profiles where id = auth.uid()), '') not in ('draft','rejected') then raise exception 'Your documents are locked while RIGR reviews them'; end if;
+    if tg_op = 'DELETE' then return old; end if;
+    if new.path not like auth.uid()::text || '/%' then raise exception 'That file does not belong to you'; end if;
+    new.owner_id := auth.uid();
+    return new;
+  end if;
+  return coalesce(new, old);
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['technician_requests','operator_requests','parking_requests','notifications','equipment_photos','equipment_proofs','kyc_documents'] loop
+    execute format('drop trigger if exists owner_guard on %I', t);
+    execute format('create trigger owner_guard before insert or update or delete on %I for each row execute function guard_owner_writes()', t);
+  end loop;
+end $$;
+
+-- Changing the photos or proof of a LIVE machine sends it back for a check (or pauses it if it no longer meets the go-live rule).
+create or replace function machine_files_changed() returns trigger language plpgsql security definer set search_path = public as $$
+declare eid uuid := coalesce(new.equipment_id, old.equipment_id);
+begin
+  if auth.role() = 'service_role' or is_staff(array['admin']) then return null; end if;
+  update equipment set status = case when equipment_ready(eid) then 'pending' else 'paused' end where id = eid and status = 'live';
+  return null;
+end $$;
+drop trigger if exists photos_changed on equipment_photos;
+create trigger photos_changed after insert or update or delete on equipment_photos for each row execute function machine_files_changed();
+drop trigger if exists proofs_changed on equipment_proofs;
+create trigger proofs_changed after insert or update or delete on equipment_proofs for each row execute function machine_files_changed();
+
 -- ============================================================ capacity checks for the admin panel
 create table if not exists app_settings (key text primary key, value text not null);
 alter table app_settings enable row level security;
@@ -704,4 +793,4 @@ grant execute on all functions in schema public to authenticated, service_role;
 alter default privileges in schema public revoke all on tables from anon;
 alter default privileges in schema public revoke execute on functions from public, anon;
 -- Server-only tables are not reachable by signed-in users either.
-revoke all on otp_codes, usage_counter, post_log from anon, authenticated;
+revoke all on otp_codes, usage_counter, post_log, job_runs from anon, authenticated;

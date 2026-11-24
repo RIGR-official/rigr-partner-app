@@ -16,11 +16,11 @@ export function evaluateHealth(h, limitsIn = {}) {
   const out = [];
   const add = (level, key, title, detail, tab) => out.push({ level, key, title, detail, tab });
 
-  // Community names. Every new owner uses one, and holds up to 9 for 24 hours while registering.
+  // Community names. Every new owner uses one for good, and holds up to 9 for 24 hours while registering.
   const spare = Math.max(0, h.names_free - 9);
-  if (h.names_free <= 0) add('red', 'names', 'No community names left', 'New owners cannot finish sign-up. Upload a names CSV now.', 'settings');
-  else if (h.names_free <= L.names_critical) add('red', 'names', `Only ${h.names_free} community names left`, `Enough for roughly ${spare} more owners. Upload more names in Settings.`, 'settings');
-  else if (h.names_free <= L.names_warn) add('amber', 'names', `${h.names_free} community names left`, `Enough for roughly ${spare} more owners. Plan a new names CSV soon.`, 'settings');
+  if (h.names_free <= 0) add('red', 'names', 'No community names left', 'New owners cannot finish sign-up. Upload more words (column A and column B) now.', 'settings');
+  else if (h.names_free <= L.names_critical) add('red', 'names', `Only ${h.names_free} community names left`, `Enough for roughly ${spare} more owners. Upload more words in Settings.`, 'settings');
+  else if (h.names_free <= L.names_warn) add('amber', 'names', `${h.names_free} community names left`, `Enough for roughly ${spare} more owners. Add more words soon.`, 'settings');
 
   // Storage and database against the plan limits
   const sp = pct(h.storage_bytes, L.storage_limit_mb * 1048576);

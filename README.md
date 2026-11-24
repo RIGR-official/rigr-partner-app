@@ -25,7 +25,7 @@ With the Supabase variables left blank the app runs in **demo mode**: data stays
    * First staff account: Authentication > Users > Add user (email + password). Then in the SQL editor:
      `insert into profiles (id, business_name, role, status) values ('<that user id>', 'RIGR Admin', 'admin', 'approved');`
      On first login the screen shows a QR code to set up the authenticator app.
-2. **Community names**: Admin > Settings > upload your names CSV (one name per line, or two columns that join into one name).
+2. **Community names**: in the Supabase SQL editor run `supabase/seed_nicknames.sql` once (200 first words x 200 second words = 40,000 names, from your nicknames sheet). Later you can add more words in Admin > Settings (CSV, column A x column B). A name an owner has taken is permanent and can never be reused, even if the owner leaves.
 3. **Netlify**: new site from this GitHub repo. Add the variables from `.env.example` (Site settings > Environment variables). Never commit real keys.
    * `VITE_*` values are public by design (the Supabase anon key is safe in the browser because of the row rules). Everything else is server-only.
 4. **Anthropic**: create an API key, set a monthly spending limit in the console, confirm the exact model name and put it in `ANTHROPIC_MODEL`.
@@ -36,8 +36,8 @@ With the Supabase variables left blank the app runs in **demo mode**: data stays
 
 ## Tests
 
-* `npm test` : unit tests (validation, disguised-number handling, capacity alerts).
-* `bash tests/db/run.sh` : builds a throw-away Postgres, loads `supabase/schema.sql` and checks that owners cannot see or change each other's data, that logged-out visitors get nothing, and that staff need two-step verification.
+* `npm test` : unit tests (validation, disguised-number handling, capacity alerts, name lists) and attacks on the server functions (no login, forged token, bad input).
+* `bash tests/db/run.sh` : builds a throw-away Postgres, loads `supabase/schema.sql` and checks that owners cannot see or change each other's data, cannot edit their community name, identity details, documents, requests, parking notes or photo flags, that logged-out visitors get nothing, and that staff need two-step verification.
 
 ## Where things are
 

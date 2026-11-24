@@ -81,3 +81,12 @@ export async function whatsappTemplate(to, template, params, { button = false, l
   });
   if (!res.ok) throw new Error(`WhatsApp ${res.status}`);
 }
+
+// Scheduled jobs must not be repeatable by anyone who finds their address: each may run only once per interval.
+export async function claimRun(name, minHours) {
+  const sb = sbAdmin();
+  await sb.from('job_runs').upsert({ name }, { onConflict: 'name', ignoreDuplicates: true });
+  const cutoff = new Date(Date.now() - minHours * 3600e3).toISOString();
+  const { data } = await sb.from('job_runs').update({ last_run: new Date().toISOString() }).eq('name', name).lt('last_run', cutoff).select('name');
+  return !!data?.length;
+}

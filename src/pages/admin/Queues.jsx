@@ -397,22 +397,27 @@ export function Settings({ me }) {
   const [loc, setLoc] = useState({ name: '', address: '', map_url: '', slots: 10, max_days: 7 });
   const [e, setE] = useState({ category: EQUIPMENT_TYPES[0], week_start: new Date().toISOString().slice(0, 10), total: '' });
 
+  // Two columns: every word in column A is joined to every word in column B (200 x 200 = 40,000 names).
+  // One column: each line is a full name. Names that already exist, taken or not, are skipped, never changed.
   const importCsv = async (file) => {
     if (!file || !(await need())) return;
     const text = await file.text();
-    const taken = new Set((pool || []).map((p) => p.alias.toLowerCase()));
-    const out = []; let skipped = 0;
+    const clean = (v) => String(v || '').replace(/^"|"$/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+    const a = new Set(); const b = new Set(); const single = new Set();
     for (const line of text.split(/\r?\n/)) {
-      const cells = line.split(',').map((c) => c.trim().replace(/^"|"$/g, '')).filter(Boolean);
-      if (!cells.length) continue;
-      const alias = cells.join('').replace(/[^\p{L}\p{N}_]/gu, '');   // one column, or two columns joined into one name
-      if (alias.length < 4 || alias.length > 24 || /^(alias|name|first|word)/i.test(cells[0]) && out.length === 0 && /alias|name|first/i.test(cells[0])) { skipped++; continue; }
-      if (taken.has(alias.toLowerCase())) { skipped++; continue; }
-      taken.add(alias.toLowerCase()); out.push({ alias, status: 'free' });
+      const cells = line.split(',').map(clean);
+      if (cells[0]) (cells.length > 1 && cells[1] ? a.add(cells[0]) : single.add(cells[0]));
+      if (cells.length > 1 && cells[1]) b.add(cells[1]);
     }
-    if (out.length) await db.from('alias_pool').insert(out);
-    await audit(me, 'import_aliases', `${out.length}`);
-    setMsg(`Added ${out.length} names. Skipped ${skipped} (duplicates, too short or header).`);
+    const wanted = new Set(single);
+    for (const x of a) for (const y of b) wanted.add(x + y);
+    if (wanted.size > 100000) { setMsg('That would make over 100,000 names. Please upload fewer words.'); return; }
+    const have = new Set((await db.from('alias_pool').select({})).map((p) => p.alias.toLowerCase()));
+    const rows = []; let skipped = 0;
+    for (const n of wanted) { if (n.length < 4 || n.length > 30 || have.has(n.toLowerCase())) { skipped++; continue; } have.add(n.toLowerCase()); rows.push({ alias: n, status: 'free' }); }
+    for (let i = 0; i < rows.length; i += 2000) await db.from('alias_pool').insert(rows.slice(i, i + 2000));
+    await audit(me, 'import_aliases', `${rows.length}`);
+    setMsg(`${a.size && b.size ? `${a.size} x ${b.size} words. ` : ''}Added ${rows.length} new names. Skipped ${skipped} that already exist or are invalid. Names already taken by owners were not touched.`);
   };
   const addLoc = async (ev) => { ev.preventDefault(); if (!loc.name.trim()) return; await db.from('parking_locations').insert({ ...loc, slots: Number(loc.slots), max_days: Number(loc.max_days), active: true }); setLoc({ ...loc, name: '', address: '', map_url: '' }); };
   const saveEnq = async (ev) => { ev.preventDefault(); if (e.total === '') return; await db.from('enquiry_weekly').delete({ eq: { category: e.category, week_start: e.week_start } }); await db.from('enquiry_weekly').insert({ category: e.category, week_start: e.week_start, total: Number(e.total) }); await audit(me, 'set_enquiries', e.category); setE({ ...e, total: '' }); };
@@ -423,7 +428,7 @@ export function Settings({ me }) {
         {[['storage_limit_mb', 'File storage limit (MB)'], ['db_limit_mb', 'Database limit (MB)'], ['ai_monthly_cap', 'Message checks per month'], ['names_warn', 'Warn when free names are below'], ['names_critical', 'Urgent when free names are below']].map(([k, label]) => (
           <div key={k} className="row between"><label htmlFor={`lim-${k}`} style={{ margin: 0 }}>{label}</label><input id={`lim-${k}`} type="number" style={{ width: 130 }} defaultValue={(lim || []).find((r) => r.key === k)?.value ?? DEFAULT_LIMITS[k]} onBlur={(e) => saveLimit(k, e.target.value)} key={`${k}-${(lim || []).find((r) => r.key === k)?.value}`} /></div>
         ))}</section>
-      <section className="card stack"><h2>Community names</h2><p className="small muted">{(pool || []).filter((p) => p.status === 'free').length} free names. Upload a CSV: one name per line, or two columns that join into one name (for example Steady,Bucket becomes SteadyBucket).</p>
+      <section className="card stack"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
         <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
       <section className="card stack"><h2>Enquiry counts (this is what the public teaser shows, only if above 12)</h2>
         <form onSubmit={saveEnq} className="row wrap-r"><select aria-label="Category" value={e.category} onChange={(x) => setE({ ...e, category: x.target.value })} style={{ width: 'auto' }}>{EQUIPMENT_TYPES.map((c) => <option key={c}>{c}</option>)}</select><input aria-label="Week start" type="date" value={e.week_start} onChange={(x) => setE({ ...e, week_start: x.target.value })} style={{ width: 'auto' }} /><input aria-label="Real number of enquiries" type="number" placeholder="Real count" value={e.total} onChange={(x) => setE({ ...e, total: x.target.value })} style={{ width: 120 }} /><button className="btn small primary">Save</button></form>
