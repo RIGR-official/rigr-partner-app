@@ -1,0 +1,82 @@
+// Turns disguised text into plain text so the moderation agent (and the demo checker) can read it.
+// This step never decides anything. It only cleans the text; the AI agent makes every moderation decision.
+
+const LOOKALIKE = {
+  // letters and symbols that stand in for digits
+  o: '0', O: '0', 'ο': '0', 'о': '0', 'О': '0', 'Ｏ': '0', 'ø': '0',
+  l: '1', I: '1', '|': '1', 'і': '1', 'ӏ': '1', 'ⅼ': '1',
+  z: '2', Z: '2',
+  s: '5', S: '5', '$': '5',
+  b: '6', g: '9', q: '9',
+};
+
+const NUMBER_WORDS = {
+  zero: '0', shunya: '0', sunya: '0', one: '1', ek: '1', two: '2', do: '2', three: '3', teen: '3', tin: '3',
+  four: '4', char: '4', chaar: '4', five: '5', panch: '5', paanch: '5', six: '6', chhe: '6', chhah: '6', che: '6',
+  seven: '7', saat: '7', sat: '7', eight: '8', aath: '8', ath: '8', nine: '9', nau: '9', nav: '9',
+};
+
+const DEV_DIGITS = '०१२३४५६७८९';
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const EMOJI_KEYCAP = /([0-9])️?⃣/g;
+const INVISIBLE = /[​-‏‪-‮⁠-⁤﻿­]/g;
+
+export function normalize(input) {
+  let t = String(input ?? '').normalize('NFKC').replace(INVISIBLE, '');
+  t = t.replace(EMOJI_KEYCAP, '$1');
+  t = t.replace(/[०-९]/g, (c) => String(DEV_DIGITS.indexOf(c)));
+  t = t.replace(/[٠-٩]/g, (c) => String(ARABIC_DIGITS.indexOf(c)));
+  // number words (English and Hindi, Roman script) become digits
+  t = t.replace(/[A-Za-z]+/g, (w) => (NUMBER_WORDS[w.toLowerCase()] !== undefined ? ` ${NUMBER_WORDS[w.toLowerCase()]} ` : w));
+  return t;
+}
+
+// A second view of the text where look-alike letters inside digit-heavy runs become digits.
+// Example: "98l2O56789" -> "9812056789". Used only to help the agent see hidden numbers.
+export function digitView(input) {
+  const t = normalize(input);
+  const chars = [...t];
+  const out = [];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (/[0-9]/.test(c)) { out.push(c); continue; }
+    const neighbourDigit = /[0-9]/.test(chars[i - 1] ?? '') || /[0-9]/.test(chars[i + 1] ?? '');
+    if (LOOKALIKE[c] !== undefined && neighbourDigit) { out.push(LOOKALIKE[c]); continue; }
+    out.push(c);
+  }
+  return out.join('');
+}
+
+export function digitsOnly(input) {
+  return digitView(input).replace(/[^0-9]/g, '');
+}
+
+// The text with everything except letters and digits removed, so "n-i-n-e" or "9 8 1 2" collapse.
+export function squashed(input) {
+  return digitView(input).toLowerCase().replace(/[^a-z0-9ऀ-ॿ]/g, '');
+}
+
+export function maskOffensive(text, words = []) {
+  let t = String(text ?? '');
+  for (const w of words) {
+    const re = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    t = t.replace(re, (m) => m[0] + '*'.repeat(Math.max(0, m.length - 1)));
+  }
+  return t;
+}
+
+export const ALLOWED_LINK_HOSTS = ['rigr.in'];
+
+export function findLinks(input) {
+  const t = String(input ?? '');
+  const re = /((?:https?:\/\/|www\.)[^\s]+|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|in|co|net|org|io|app|me|link|ly|xyz|info|biz)\b[^\s]*)/gi;
+  return [...t.matchAll(re)].map((m) => m[0]);
+}
+
+export function isAllowedLink(link) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    return ALLOWED_LINK_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch { return false; }
+}

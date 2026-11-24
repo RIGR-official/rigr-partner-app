@@ -1,0 +1,83 @@
+// Shared helpers for the server functions. Nothing here runs in the browser.
+import { createClient } from '@supabase/supabase-js';
+import crypto from 'node:crypto';
+
+export const env = (k, d = '') => process.env[k] || d;
+let admin;
+export const sbAdmin = () => (admin ||= createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } }));
+
+export const json = (obj, status = 200, headers = {}) =>
+  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+export const fail = (status, message) => json({ error: message }, status);
+
+export async function readJson(req, maxBytes = 20000) {
+  const text = await req.text();
+  if (text.length > maxBytes) throw Object.assign(new Error('Too large'), { status: 413 });
+  try { return text ? JSON.parse(text) : {}; } catch { throw Object.assign(new Error('Bad request'), { status: 400 }); }
+}
+
+// Decode the caller's token and load their profile. The token is verified by Supabase, never trusted as-is.
+export async function authed(req) {
+  const h = req.headers.get('authorization') || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : '';
+  if (!token) return null;
+  const { data, error } = await sbAdmin().auth.getUser(token);
+  if (error || !data?.user) return null;
+  const { data: profile } = await sbAdmin().from('profiles').select('*').eq('id', data.user.id).maybeSingle();
+  if (!profile) return null;
+  let aal = 'aal1';
+  try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal || 'aal1'; } catch { /* ignore */ }
+  return { user: data.user, profile, aal, token };
+}
+export const isStaffRole = (ctx, roles) => !!ctx && roles.includes(ctx.profile.role) && ctx.aal === 'aal2';
+
+export const hmac = (value) => crypto.createHmac('sha256', env('OTP_PEPPER', 'dev-only-pepper')).update(String(value)).digest('hex');
+export const safeEqual = (a, b) => { const x = Buffer.from(a); const y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+// Cheap in-memory throttle per function instance (a second layer sits in the database for OTP and posts).
+const hits = new Map();
+export function throttle(key, limit, windowMs) {
+  const now = Date.now();
+  const arr = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  if (arr.length >= limit) { hits.set(key, arr); return false; }
+  arr.push(now); hits.set(key, arr);
+  if (hits.size > 5000) hits.clear();
+  return true;
+}
+export const ipOf = (req) => req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+
+export async function audit(actor_id, action, target) {
+  await sbAdmin().from('audit_log').insert({ actor_id, action, target }).catch(() => {});
+}
+
+// Web push with generic wording only. Failures never break the caller.
+export async function pushTo(userId, title, body, url = '/app/me') {
+  try {
+    if (!env('VAPID_PRIVATE_KEY')) return;
+    const webpush = (await import('web-push')).default;
+    webpush.setVapidDetails(env('VAPID_SUBJECT', 'mailto:rent@rigr.in'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
+    const { data: subs } = await sbAdmin().from('push_subscriptions').select('*').eq('user_id', userId);
+    await Promise.all((subs || []).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url })).catch(async (e) => {
+      if (e.statusCode === 404 || e.statusCode === 410) await sbAdmin().from('push_subscriptions').delete().eq('id', s.id);
+    })));
+  } catch { /* ignore */ }
+}
+export async function notifyUser(userId, text, kind = 'status', refId = null) {
+  await sbAdmin().from('notifications').insert({ user_id: userId, kind, ref_id: refId, text });
+  await pushTo(userId, 'RIGR', text, refId && kind === 'reply' ? `/app/community/t/${refId}` : '/app/me');
+}
+
+export async function whatsappTemplate(to, template, params, { button = false, lang = 'en' } = {}) {
+  const res = await fetch(`https://graph.facebook.com/v21.0/${env('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env('WHATSAPP_TOKEN')}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp', to, type: 'template',
+      template: { name: template, language: { code: lang }, components: [
+        { type: 'body', parameters: params.map((p) => ({ type: 'text', text: String(p) })) },
+        ...(button ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: String(params[0]) }] }] : []),
+      ] },
+    }),
+  });
+  if (!res.ok) throw new Error(`WhatsApp ${res.status}`);
+}

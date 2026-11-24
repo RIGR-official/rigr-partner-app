@@ -1,0 +1,440 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { db } from '../../lib/db.js';
+import { useRows } from '../../lib/auth.jsx';
+import { compressImage } from '../../lib/img.js';
+import { validGstin, validPan } from '../../lib/validate.js';
+import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
+import { DEFAULT_LIMITS } from '../../../shared/health.js';
+import { Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind } from '../../components/ui.jsx';
+
+const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
+const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
+const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
+const Empty = ({ children = 'Nothing waiting.' }) => <p className="muted center card">{children}</p>;
+
+// Asks for a fresh authenticator code before showing sensitive documents (trusted devices included).
+function useReverify() {
+  const [ask, setAsk] = useState(null);
+  const ok = useRef(0);
+  const need = () => new Promise((res) => {
+    if (Date.now() - ok.current < 10 * 60 * 1000) { res(true); return; }
+    setAsk({ res });
+  });
+  const dialog = ask ? <ReverifyDialog onDone={(v) => { if (v) ok.current = Date.now(); ask.res(v); setAsk(null); }} /> : null;
+  return [need, dialog];
+}
+function ReverifyDialog({ onDone }) {
+  const [code, setCode] = useState(''); const [err, setErr] = useState('');
+  const go = async (e) => { e.preventDefault(); try { await db.auth.mfaVerify(code.trim()); onDone(true); } catch { setErr('That code did not work.'); } };
+  return (
+    <Sheet title="Confirm it is you" onClose={() => onDone(false)}>
+      <form onSubmit={go} className="stack"><p className="small muted">Enter your authenticator code to open sensitive documents.</p>
+        <input aria-label="6-digit code" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+        {err && <div className="field-error">{err}</div>}<button className="btn primary block" disabled={code.length < 6}>Confirm</button></form>
+    </Sheet>
+  );
+}
+async function openDoc(need, bucket, path) {
+  if (!(await need())) return;
+  const r = await db.callFn('doc-url', { bucket, path }); // short-lived link; every view is logged on the server
+  if (r.url) window.open(r.url, '_blank', 'noopener');
+}
+function Img({ path }) {
+  const [u, setU] = useState('');
+  useEffect(() => { let on = true; db.url('machine-photos', path).then((x) => on && setU(x)).catch(() => {}); return () => { on = false; }; }, [path]);
+  return u ? <img src={u} alt="" loading="lazy" /> : <div className="ph-img" />;
+}
+const useOwners = () => { const { rows } = useRows('profiles'); return useMemo(() => new Map((rows || []).map((p) => [p.id, p])), [rows]); };
+const who = (owners, id) => { const p = owners.get(id); return p ? `${p.business_name || 'Owner'}${p.mobile ? ` (+${p.mobile})` : ''}` : 'Owner'; };
+
+// ------------------------------------------------------------------ owners
+export function Owners({ me }) {
+  const { rows } = useRows('profiles', { eq: { status: 'pending' } });
+  const { rows: docs } = useRows('kyc_documents');
+  const { rows: alias } = useRows('alias_pool');
+  const [need, dlg] = useReverify();
+  const [rej, setRej] = useState({});
+  const approve = async (p) => { await db.from('profiles').update({ status: 'approved', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
+  const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
+  if (!rows) return <Spinner />;
+  return (
+    <div className="stack">{dlg}<h1>Owner approvals</h1>
+      {rows.length === 0 ? <Empty /> : rows.map((p) => {
+        const pan = validPan(p.pan); const g = validGstin(p.gstin || '', p.pan || '');
+        const mine = (docs || []).filter((d) => d.owner_id === p.id);
+        return (
+          <article key={p.id} className="card stack">
+            <div className="row between"><strong>{p.business_name}</strong><span className="small muted">+{p.mobile} · community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
+            <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin}</span><Chip kind={g ? 'bad' : 'ok'}>{g ? 'check failed' : 'check ok'}</Chip>{p.email && <span>{p.email}</span>}</div>
+            <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc(need, 'owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
+            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < 4} onClick={() => approve(p)}>Approve</button>
+              <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
+              <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ machines
+export function Machines({ me }) {
+  const { rows: all } = useRows('equipment', { order: ['created_at', false] });
+  const { rows: photos } = useRows('equipment_photos');
+  const { rows: proofs } = useRows('equipment_proofs');
+  const owners = useOwners();
+  const [need, dlg] = useReverify();
+  const [why, setWhy] = useState({});
+  const [adding, setAdding] = useState(false);
+  const pending = (all || []).filter((m) => m.status === 'pending');
+  const setStatus = async (m, status, reason = null) => { await db.from('equipment').update({ status, reject_reason: reason }, { eq: { id: m.id } }); await audit(me, `machine_${status}`, m.id); notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.'); };
+  if (!all) return <Spinner />;
+  const Card = ({ m, review }) => {
+    const ph = (photos || []).filter((p) => p.equipment_id === m.id); const pr = (proofs || []).filter((p) => p.equipment_id === m.id);
+    return (
+      <article className="card stack">
+        <div className="row between"><strong>{m.make_model}</strong><div className="row"><Chip kind={statusKind(m.status)}>{m.status}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div></div>
+        <div className="small muted">{who(owners, m.owner_id)} · {m.type} · {m.city} · {fmtMoney(m.monthly_rate)}/month · {m.year || ''}</div>
+        <div className="small">Reg {m.reg_number || '-'} · Serial {m.serial_number || '-'}</div>
+        <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>
+        <div className="row wrap-r">{pr.map((p) => <button key={p.id} className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.toUpperCase()}</button>)}</div>
+        <FileAdder m={m} me={me} />
+        <div className="row wrap-r">
+          {review && <><button className="btn primary" onClick={() => setStatus(m, 'live')}>Set live</button><input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => setWhy({ ...why, [m.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} /><button className="btn" disabled={!(why[m.id] || '').trim()} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button></>}
+          {m.status === 'live' && <button className="btn" onClick={() => setStatus(m, 'paused')}>Pause</button>}
+          {m.status === 'draft' && m.added_by_admin && <button className="btn" onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).catch((e) => alert(e.message))}>Send to review</button>}
+        </div>
+      </article>
+    );
+  };
+  return (
+    <div className="stack">{dlg}
+      <div className="row between"><h1>Machine requests</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add machine for an owner</button></div>
+      {pending.length === 0 ? <Empty /> : pending.map((m) => <Card key={m.id} m={m} review />)}
+      <h2>Other machines</h2>
+      {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <Card key={m.id} m={m} />)}
+      {adding && <AddMachine me={me} owners={[...owners.values()].filter((p) => p.role === 'owner' && p.status === 'approved')} onClose={() => setAdding(false)} />}
+    </div>
+  );
+}
+function FileAdder({ m, me }) {
+  const [busy, setBusy] = useState(false);
+  const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alert(e.message); } setBusy(false); };
+  const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path }); } catch (e) { alert(e.message); } setBusy(false); };
+  return (
+    <div className="row wrap-r small">
+      <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhoto([...e.target.files])} /></label>
+      {['rc', 'insurance', 'invoice'].map((k) => <label key={k} className="btn small">+ {k.toUpperCase()}<input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} /></label>)}
+    </div>
+  );
+}
+function AddMachine({ me, owners, onClose }) {
+  const [f, setF] = useState({ owner_id: owners[0]?.id || '', type: EQUIPMENT_TYPES[0], make_model: '', city: 'Delhi', monthly_rate: '', year: '' });
+  const [err, setErr] = useState('');
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async (e) => {
+    e.preventDefault(); if (!f.owner_id || !f.make_model.trim()) { setErr('Choose an owner and enter the make and model.'); return; }
+    try { const [row] = await db.from('equipment').insert({ ...f, make_model: f.make_model.trim(), monthly_rate: f.monthly_rate ? Number(f.monthly_rate) : null, year: f.year ? Number(f.year) : null, status: 'draft', available: true, added_by_admin: true }); await audit(me, 'admin_add_machine', row.id); onClose(); } catch (x) { setErr(x.message); }
+  };
+  return (
+    <Sheet title="Add machine for an owner" onClose={onClose}>
+      <form onSubmit={save} className="stack">
+        <p className="small muted">It shows in the owner's app straight away, tagged “Added by RIGR”. It needs 3 photos, a rate and proof like any other machine before it can go live.</p>
+        <div><label htmlFor="ao">Owner</label><select id="ao" value={f.owner_id} onChange={set('owner_id')}>{owners.map((o) => <option key={o.id} value={o.id}>{o.business_name} (+{o.mobile})</option>)}</select></div>
+        <div><label htmlFor="at">Type</label><select id="at" value={f.type} onChange={set('type')}>{EQUIPMENT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div><label htmlFor="am">Make and model</label><input id="am" value={f.make_model} onChange={set('make_model')} /></div>
+        <div className="grid2"><div><label htmlFor="ac">City</label><select id="ac" value={f.city} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select></div><div><label htmlFor="ar">Monthly rate (₹)</label><input id="ar" type="number" value={f.monthly_rate} onChange={set('monthly_rate')} /></div></div>
+        {err && <div className="field-error">{err}</div>}<button className="btn primary block">Add</button>
+      </form>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------ technician
+// 2 business hours = Monday to Saturday, 9:00 to 18:00 (editable here).
+export function addBusinessHours(start, hours) {
+  const d = new Date(start); let left = hours * 60;
+  const open = (x) => x.getDay() !== 0 && x.getHours() >= 9 && x.getHours() < 18;
+  while (left > 0) { d.setMinutes(d.getMinutes() + 1); if (open(d)) left -= 1; }
+  return d;
+}
+export function Technician({ me }) {
+  const { rows } = useRows('technician_requests', { order: ['created_at', false] });
+  const { rows: machines } = useRows('equipment');
+  const owners = useOwners();
+  const [names, setNames] = useState({});
+  const set = async (r, status, extra = {}) => { await db.from('technician_requests').update({ status, ...extra }, { eq: { id: r.id } }); await audit(me, `tech_${status}`, r.id); notify(r.owner_id, status === 'assigned' ? 'A RIGR technician is assigned to your request.' : 'Your technician request was updated.'); };
+  if (!rows) return <Spinner />;
+  const active = rows.filter((r) => !['closed', 'declined'].includes(r.status));
+  return (
+    <div className="stack"><h1>Technician requests</h1>
+      {active.length === 0 ? <Empty /> : active.map((r) => {
+        const ack = addBusinessHours(r.created_at, 2); const visit = new Date(new Date(r.created_at).getTime() + 48 * 3600e3);
+        const late = r.status === 'requested' ? ack < new Date() : visit < new Date() && r.status !== 'visited';
+        return (
+          <article key={r.id} className="card stack">
+            <div className="row between"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip>{r.status}</Chip></div></div>
+            <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
+            {r.details && <p>{r.details}</p>}
+            <div className="small">Acknowledge by {ack.toLocaleString('en-IN')} · Visit by {visit.toLocaleString('en-IN')} {late && <Chip kind="bad">Overdue</Chip>}</div>
+            <div className="row wrap-r">
+              <input aria-label="Technician name" placeholder="Technician name" value={names[r.id] ?? r.technician_name ?? ''} onChange={(e) => setNames({ ...names, [r.id]: e.target.value })} style={{ maxWidth: 200 }} />
+              <button className="btn small" disabled={!(names[r.id] ?? r.technician_name)} onClick={() => set(r, 'assigned', { technician_name: names[r.id] ?? r.technician_name })}>Assign</button>
+              <button className="btn small" onClick={() => set(r, 'visited')}>Visited</button><button className="btn small" onClick={() => set(r, 'closed')}>Close</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ operator
+export function Operator({ me }) {
+  const { rows } = useRows('operator_requests', { order: ['created_at', false] });
+  const { rows: machines } = useRows('equipment');
+  const owners = useOwners();
+  const set = async (r, status) => {
+    await db.from('operator_requests').update({ status }, { eq: { id: r.id } });
+    await audit(me, `operator_${status}`, r.id);
+    if (status === 'provided' && r.show_success && !r.success_posted) {
+      const m = machines?.find((x) => x.id === r.equipment_id);
+      // Success story: no name, no community name, no salary, no city.
+      await db.from('threads').insert({ room_id: 'general', author_id: null, kind: 'success', pinned: false, status: 'ok', title: `Operator found for a ${m?.type || 'machine'}`, body: `An owner asked RIGR for a ${m?.type || 'machine'} operator, and RIGR connected them. Need one too? Request an operator from your Equipment tab.`, reply_count: 0, last_activity: new Date().toISOString() });
+      await db.from('operator_requests').update({ success_posted: true }, { eq: { id: r.id } });
+    }
+    notify(r.owner_id, status === 'provided' ? 'RIGR has found an operator for you. We will share the details with you.' : 'Your operator request was updated.');
+  };
+  if (!rows) return <Spinner />;
+  const active = rows.filter((r) => !['closed', 'declined'].includes(r.status));
+  return (
+    <div className="stack"><h1>Operator requests</h1>
+      {active.length === 0 ? <Empty /> : active.map((r) => (
+        <article key={r.id} className="card stack">
+          <div className="row between"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model}</strong><Chip>{r.status}</Chip></div>
+          <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
+          {r.notes && <p>{r.notes}</p>}
+          <div className="small">{r.show_success ? 'Owner agreed to a success story.' : 'No success story.'}</div>
+          <div className="row wrap-r"><button className="btn small" onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" onClick={() => set(r, 'closed')}>Close</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button></div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ parking
+export function Parking({ me }) {
+  const { rows } = useRows('parking_requests', { eq: { status: 'requested' } });
+  const { rows: locs } = useRows('parking_locations');
+  const { rows: machines } = useRows('equipment');
+  const owners = useOwners();
+  const [note, setNote] = useState({});
+  const set = async (r, status) => { await db.from('parking_requests').update({ status, admin_note: note[r.id] || null }, { eq: { id: r.id } }); await audit(me, `parking_${status}`, r.id); notify(r.owner_id, status === 'approved' ? 'Your parking request is approved.' : 'Your parking request was declined.'); };
+  if (!rows) return <Spinner />;
+  return (
+    <div className="stack"><h1>Parking requests</h1>
+      {rows.length === 0 ? <Empty /> : rows.map((r) => (
+        <article key={r.id} className="card stack">
+          <strong>{locs?.find((l) => l.id === r.location_id)?.name}</strong>
+          <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'} · {fmtDate(r.from_date)} to {fmtDate(r.to_date)}</div>
+          <div className="row wrap-r"><input aria-label="Note to owner" placeholder="Note to owner (optional)" value={note[r.id] || ''} onChange={(e) => setNote({ ...note, [r.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} /><button className="btn primary" onClick={() => set(r, 'approved')}>Approve</button><button className="btn" onClick={() => set(r, 'declined')}>Decline</button></div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ flagged chat
+export function Chat({ me }) {
+  const { rows: threads } = useRows('threads', { eq: { status: 'held' } });
+  const { rows: msgs } = useRows('messages', { eq: { status: 'held' } });
+  const { rows: reports } = useRows('reports', { order: ['created_at', false], limit: 30 });
+  const { rows: allMsgs } = useRows('messages');
+  const { rows: events } = useRows('moderation_events', { order: ['created_at', false], limit: 30 });
+  const owners = useOwners();
+  const approve = async (table, x) => { await db.from(table).update({ status: 'ok' }, { eq: { id: x.id } }); await audit(me, 'approve_held', x.id); };
+  const remove = async (table, x, strike) => {
+    await db.from(table).delete({ eq: { id: x.id } });
+    if (strike) { const p = owners.get(x.author_id); const n = (p?.strikes || 0) + 1; await db.from('profiles').update({ strikes: n, ...(n === 2 ? { muted_until: new Date(Date.now() + 24 * 3600e3).toISOString() } : {}) }, { eq: { id: x.author_id } }); notify(x.author_id, n === 1 ? 'A reminder about the community rules.' : 'You are muted for 24 hours for breaking the community rules.'); }
+    await audit(me, strike ? 'delete_and_strike' : 'delete_held', x.id);
+  };
+  const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };
+  const Row = ({ table, x, title }) => (
+    <article className="card stack">
+      <div className="small muted">{who(owners, x.author_id)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
+      {title && <strong>{title}</strong>}<p>{x.body}</p>
+      <div className="row wrap-r"><button className="btn primary small" onClick={() => approve(table, x)}>Approve</button><button className="btn small" onClick={() => remove(table, x, false)}>Delete</button><button className="btn small" onClick={() => remove(table, x, true)}>Delete and strike</button></div>
+    </article>
+  );
+  if (!threads || !msgs) return <Spinner />;
+  return (
+    <div className="stack"><h1>Flagged chat</h1>
+      <p className="small muted">Abusive and sexual messages are blocked before they reach this screen. Only borderline items waiting for a decision are shown here.</p>
+      <h2>Held for review</h2>
+      {threads.length + msgs.length === 0 ? <Empty /> : <>{threads.map((x) => <Row key={x.id} table="threads" x={x} title={x.title} />)}{msgs.map((x) => <Row key={x.id} table="messages" x={x} />)}</>}
+      <h2>Reported by owners</h2>
+      {!reports || reports.length === 0 ? <Empty>No reports.</Empty> : reports.map((r) => { const m = allMsgs?.find((x) => x.id === r.message_id); return m ? (
+        <article key={r.id} className="card stack"><div className="small muted">Reported message by {who(owners, m.author_id)}</div><p>{m.body}</p>
+          <div className="row wrap-r"><button className="btn small" onClick={() => dismiss(r)}>Dismiss</button><button className="btn small" onClick={async () => { await remove('messages', m, false); }}>Delete</button><button className="btn small" onClick={async () => { await remove('messages', m, true); }}>Delete and strike</button></div></article>) : null; })}
+      <h2>Blocked automatically (category only)</h2>
+      <table className="table"><thead><tr><th>When</th><th>Who</th><th>Verdict</th><th>Category</th></tr></thead><tbody>{(events || []).map((e) => <tr key={e.id}><td>{fmtDate(e.created_at)}</td><td>{who(owners, e.author_id)}</td><td>{e.verdict}</td><td>{e.category || '-'}</td></tr>)}</tbody></table>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ flagged photos
+export function Photos({ me }) {
+  const { rows } = useRows('equipment_photos', { eq: { flagged: true } });
+  const { rows: machines } = useRows('equipment');
+  const owners = useOwners();
+  if (!rows) return <Spinner />;
+  return (
+    <div className="stack"><h1>Flagged photos</h1>
+      <p className="small muted">Photos that may show a phone number or contact details. Nude or abusive images are rejected automatically and never appear here.</p>
+      {rows.length === 0 ? <Empty /> : rows.map((p) => { const m = machines?.find((x) => x.id === p.equipment_id); return (
+        <article key={p.id} className="card stack"><div className="small muted">{m?.make_model} · {who(owners, m?.owner_id)} · {p.flag_reason}</div><div className="photo-grid"><div className="photo"><Img path={p.path} /></div></div>
+          <div className="row"><button className="btn primary small" onClick={async () => { await db.from('equipment_photos').update({ flagged: false }, { eq: { id: p.id } }); await audit(me, 'photo_ok', p.id); }}>Looks fine</button>
+            <button className="btn small" onClick={async () => { await db.from('equipment_photos').delete({ eq: { id: p.id } }); await audit(me, 'photo_removed', p.id); notify(m.owner_id, 'A photo was removed from your machine. Please add another.'); }}>Remove photo</button></div></article>); })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ expert questions
+export function Expert({ me }) {
+  const { rows: threads } = useRows('threads', { eq: { kind: 'expert' } });
+  const { rows: msgs } = useRows('messages');
+  const { rows: all } = useRows('profiles');
+  const [text, setText] = useState({}); const [err, setErr] = useState('');
+  const isStaffId = (id) => (all || []).some((p) => p.id === id && ['admin', 'expert'].includes(p.role));
+  const open = useMemo(() => {
+    const ids = new Set((threads || []).map((t) => t.id));
+    const inThreads = (msgs || []).filter((m) => ids.has(m.thread_id) && m.status === 'ok');
+    return inThreads.filter((m) => !isStaffId(m.author_id) && !inThreads.some((r) => r.parent_id === m.id && isStaffId(r.author_id)));
+  }, [threads, msgs, all]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reply = async (m) => {
+    setErr(''); const body = (text[m.id] || '').trim(); if (!body) return;
+    const res = await db.callFn('post', { threadId: m.thread_id, parentId: m.id, text: body, autoTag: m.author_id });
+    if (res.ok === false) { setErr('This reply was blocked by the rules (for example it mentions a rate or contact detail).'); return; }
+    setText({ ...text, [m.id]: '' });
+  };
+  const newDay = async () => {
+    const old = (threads || []).filter((t) => t.pinned); for (const t of old) await db.from('threads').update({ pinned: false }, { eq: { id: t.id } });
+    await db.from('threads').insert({ room_id: 'breakdown-support', author_id: me.id, kind: 'expert', pinned: true, status: 'ok', title: `Ask an expert: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`, body: 'Post your breakdown question here. A RIGR technician answers the same business day.', reply_count: 0, last_activity: new Date().toISOString() });
+  };
+  if (!threads || !msgs) return <Spinner />;
+  return (
+    <div className="stack"><div className="row between"><h1>Expert questions</h1>{me.role !== 'expert' && <button className="btn" onClick={newDay}>Start today's thread</button>}</div>
+      <p className="small muted">Your replies show a “RIGR Expert” badge. Rates and contact details are still blocked.</p>
+      {err && <div className="field-error">{err}</div>}
+      {open.length === 0 ? <Empty>No unanswered questions.</Empty> : open.map((m) => (
+        <article key={m.id} className="card stack"><p>{m.body}</p>
+          <textarea aria-label="Your answer" rows={3} maxLength={500} value={text[m.id] || ''} onChange={(e) => setText({ ...text, [m.id]: e.target.value })} />
+          <div className="row"><button className="btn primary small" onClick={() => reply(m)}>Reply as RIGR Expert</button></div></article>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ orders and advices
+export function Orders({ me }) {
+  const { rows } = useRows('orders', { order: ['created_at', false], limit: 50 });
+  const { rows: machines } = useRows('equipment');
+  const owners = useOwners();
+  const [adding, setAdding] = useState(false);
+  const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.'); };
+  const upd = (o, patch) => db.from('orders').update(patch, { eq: { id: o.id } });
+  if (!rows) return <Spinner />;
+  return (
+    <div className="stack"><div className="row between"><h1>Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
+      <p className="small muted">Once the ERPNext link is switched on, orders and advices arrive automatically (ERP reference). Until then, add them here.</p>
+      {rows.length === 0 ? <Empty>No orders.</Empty> : rows.map((o) => (
+        <article key={o.id} className="card stack">
+          <div className="row between"><strong>{o.order_no}</strong><strong>{fmtMoney(o.amount)}</strong></div>
+          <div className="small muted">{who(owners, o.owner_id)} · {machines?.find((m) => m.id === o.equipment_id)?.make_model} · {o.site_city} · {fmtDate(o.start_date)} to {fmtDate(o.end_date)}</div>
+          <div className="row wrap-r">
+            <select aria-label="Order status" value={o.order_status} onChange={(e) => upd(o, { order_status: e.target.value })} style={{ width: 'auto' }}>{['confirmed', 'in_progress', 'completed', 'cancelled'].map((s) => <option key={s}>{s}</option>)}</select>
+            <select aria-label="Payment status" value={o.payment_status} onChange={(e) => upd(o, { payment_status: e.target.value })} style={{ width: 'auto' }}><option>pending</option><option>paid</option></select>
+            <label className="btn small">{o.advice_path ? 'Replace advice PDF' : 'Upload advice PDF'}<input className="sr" type="file" accept="application/pdf" onChange={(e) => upAdvice(o, e.target.files[0])} /></label>
+          </div>
+        </article>
+      ))}
+      {adding && <AddOrder me={me} owners={[...owners.values()].filter((p) => p.role === 'owner' && p.status === 'approved')} machines={machines || []} onClose={() => setAdding(false)} />}
+    </div>
+  );
+}
+function AddOrder({ me, owners, machines, onClose }) {
+  const [f, setF] = useState({ owner_id: owners[0]?.id || '', equipment_id: '', order_no: '', site_city: '', site_type: '', start_date: '', end_date: '', amount: '' });
+  const [err, setErr] = useState('');
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const mine = machines.filter((m) => m.owner_id === f.owner_id);
+  const save = async (e) => { e.preventDefault(); if (!f.owner_id || !f.order_no.trim()) { setErr('Choose an owner and enter the order number.'); return; }
+    try { const [row] = await db.from('orders').insert({ ...f, equipment_id: f.equipment_id || null, start_date: f.start_date || null, end_date: f.end_date || null, amount: f.amount ? Number(f.amount) : null }); await audit(me, 'add_order', row.id); onClose(); } catch (x) { setErr(x.message); } };
+  return (
+    <Sheet title="Add order" onClose={onClose}>
+      <form onSubmit={save} className="stack">
+        <div><label htmlFor="oo">Owner</label><select id="oo" value={f.owner_id} onChange={set('owner_id')}>{owners.map((o) => <option key={o.id} value={o.id}>{o.business_name}</option>)}</select></div>
+        <div><label htmlFor="om">Machine</label><select id="om" value={f.equipment_id} onChange={set('equipment_id')}><option value="">Not linked</option>{mine.map((m) => <option key={m.id} value={m.id}>{m.make_model}</option>)}</select></div>
+        <div className="grid2"><div><label htmlFor="on1">Order no</label><input id="on1" value={f.order_no} onChange={set('order_no')} /></div><div><label htmlFor="oa">Amount (₹)</label><input id="oa" type="number" value={f.amount} onChange={set('amount')} /></div></div>
+        <div className="grid2"><div><label htmlFor="oc">Site city</label><input id="oc" value={f.site_city} onChange={set('site_city')} /></div><div><label htmlFor="ost">Site type</label><input id="ost" value={f.site_type} onChange={set('site_type')} placeholder="e.g. Highway" /></div></div>
+        <div className="grid2"><div><label htmlFor="os1">From</label><input id="os1" type="date" value={f.start_date} onChange={set('start_date')} /></div><div><label htmlFor="oe">To</label><input id="oe" type="date" value={f.end_date} onChange={set('end_date')} /></div></div>
+        <p className="small muted">Do not enter the renter's name anywhere. Owners never see it.</p>
+        {err && <div className="field-error">{err}</div>}<button className="btn primary block">Add</button>
+      </form>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------ settings
+export function Settings({ me }) {
+  const { rows: locs } = useRows('parking_locations');
+  const { rows: enq } = useRows('enquiry_weekly', { order: ['week_start', false], limit: 30 });
+  const { rows: pool } = useRows('alias_pool');
+  const { rows: staff } = useRows('profiles');
+  const [need, dlg] = useReverify();
+  const { rows: lim } = useRows('app_settings');
+  const saveLimit = async (k, v) => { const n = String(Math.max(0, Number(v) || 0)); await db.from('app_settings').delete({ eq: { key: k } }); await db.from('app_settings').insert({ key: k, value: n }); await audit(me, 'set_limit', `${k}=${n}`); };
+  const [msg, setMsg] = useState('');
+  const [loc, setLoc] = useState({ name: '', address: '', map_url: '', slots: 10, max_days: 7 });
+  const [e, setE] = useState({ category: EQUIPMENT_TYPES[0], week_start: new Date().toISOString().slice(0, 10), total: '' });
+
+  const importCsv = async (file) => {
+    if (!file || !(await need())) return;
+    const text = await file.text();
+    const taken = new Set((pool || []).map((p) => p.alias.toLowerCase()));
+    const out = []; let skipped = 0;
+    for (const line of text.split(/\r?\n/)) {
+      const cells = line.split(',').map((c) => c.trim().replace(/^"|"$/g, '')).filter(Boolean);
+      if (!cells.length) continue;
+      const alias = cells.join('').replace(/[^\p{L}\p{N}_]/gu, '');   // one column, or two columns joined into one name
+      if (alias.length < 4 || alias.length > 24 || /^(alias|name|first|word)/i.test(cells[0]) && out.length === 0 && /alias|name|first/i.test(cells[0])) { skipped++; continue; }
+      if (taken.has(alias.toLowerCase())) { skipped++; continue; }
+      taken.add(alias.toLowerCase()); out.push({ alias, status: 'free' });
+    }
+    if (out.length) await db.from('alias_pool').insert(out);
+    await audit(me, 'import_aliases', `${out.length}`);
+    setMsg(`Added ${out.length} names. Skipped ${skipped} (duplicates, too short or header).`);
+  };
+  const addLoc = async (ev) => { ev.preventDefault(); if (!loc.name.trim()) return; await db.from('parking_locations').insert({ ...loc, slots: Number(loc.slots), max_days: Number(loc.max_days), active: true }); setLoc({ ...loc, name: '', address: '', map_url: '' }); };
+  const saveEnq = async (ev) => { ev.preventDefault(); if (e.total === '') return; await db.from('enquiry_weekly').delete({ eq: { category: e.category, week_start: e.week_start } }); await db.from('enquiry_weekly').insert({ category: e.category, week_start: e.week_start, total: Number(e.total) }); await audit(me, 'set_enquiries', e.category); setE({ ...e, total: '' }); };
+  const setRole = async (p, role) => { if (!(await need())) return; await db.from('profiles').update({ role }, { eq: { id: p.id } }); await audit(me, `role_${role}`, p.id); };
+  return (
+    <div className="stack">{dlg}<h1>Settings</h1>
+      <section className="card stack"><h2>Limits and alerts</h2><p className="small muted">The alert panel at the top warns you as these fill up. Change them when you upgrade a plan.</p>
+        {[['storage_limit_mb', 'File storage limit (MB)'], ['db_limit_mb', 'Database limit (MB)'], ['ai_monthly_cap', 'Message checks per month'], ['names_warn', 'Warn when free names are below'], ['names_critical', 'Urgent when free names are below']].map(([k, label]) => (
+          <div key={k} className="row between"><label htmlFor={`lim-${k}`} style={{ margin: 0 }}>{label}</label><input id={`lim-${k}`} type="number" style={{ width: 130 }} defaultValue={(lim || []).find((r) => r.key === k)?.value ?? DEFAULT_LIMITS[k]} onBlur={(e) => saveLimit(k, e.target.value)} key={`${k}-${(lim || []).find((r) => r.key === k)?.value}`} /></div>
+        ))}</section>
+      <section className="card stack"><h2>Community names</h2><p className="small muted">{(pool || []).filter((p) => p.status === 'free').length} free names. Upload a CSV: one name per line, or two columns that join into one name (for example Steady,Bucket becomes SteadyBucket).</p>
+        <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
+      <section className="card stack"><h2>Enquiry counts (this is what the public teaser shows, only if above 12)</h2>
+        <form onSubmit={saveEnq} className="row wrap-r"><select aria-label="Category" value={e.category} onChange={(x) => setE({ ...e, category: x.target.value })} style={{ width: 'auto' }}>{EQUIPMENT_TYPES.map((c) => <option key={c}>{c}</option>)}</select><input aria-label="Week start" type="date" value={e.week_start} onChange={(x) => setE({ ...e, week_start: x.target.value })} style={{ width: 'auto' }} /><input aria-label="Real number of enquiries" type="number" placeholder="Real count" value={e.total} onChange={(x) => setE({ ...e, total: x.target.value })} style={{ width: 120 }} /><button className="btn small primary">Save</button></form>
+        <p className="small muted">Enter real counts only.</p>
+        <table className="table"><tbody>{(enq || []).map((r) => <tr key={`${r.category}${r.week_start}`}><td>{r.category}</td><td>{fmtDate(r.week_start)}</td><td>{r.total}</td></tr>)}</tbody></table></section>
+      <section className="card stack"><h2>Parking locations</h2>
+        {(locs || []).map((l) => <div key={l.id} className="row between"><span>{l.name} <span className="small muted">{l.address}</span></span><button className="btn small" onClick={() => db.from('parking_locations').update({ active: !l.active }, { eq: { id: l.id } })}>{l.active ? 'Close' : 'Open'}</button></div>)}
+        <form onSubmit={addLoc} className="stack"><input aria-label="Yard name" placeholder="Yard name" value={loc.name} onChange={(x) => setLoc({ ...loc, name: x.target.value })} /><input aria-label="Address" placeholder="Address" value={loc.address} onChange={(x) => setLoc({ ...loc, address: x.target.value })} /><input aria-label="Map link" placeholder="Map link (optional)" value={loc.map_url} onChange={(x) => setLoc({ ...loc, map_url: x.target.value })} />
+          <div className="grid2"><input aria-label="Slots" type="number" value={loc.slots} onChange={(x) => setLoc({ ...loc, slots: x.target.value })} /><input aria-label="Max days" type="number" value={loc.max_days} onChange={(x) => setLoc({ ...loc, max_days: x.target.value })} /></div><button className="btn small">Add yard</button></form></section>
+      <section className="card stack"><h2>Staff roles</h2><p className="small muted">New staff sign up as an account in Supabase first (see README), then you set the role here. A fresh authenticator code is needed.</p>
+        {(staff || []).filter((p) => p.role !== 'owner').map((p) => <div key={p.id} className="row between"><span>{p.business_name || p.email}</span><select aria-label="Role" value={p.role} onChange={(x) => setRole(p, x.target.value)} style={{ width: 'auto' }}><option>admin</option><option>kyc</option><option>moderator</option><option>expert</option></select></div>)}</section>
+    </div>
+  );
+}

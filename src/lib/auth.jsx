@@ -1,0 +1,47 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { db } from './db.js';
+
+const Ctx = createContext(null);
+export const useAuth = () => useContext(Ctx);
+const STAFF = ['admin', 'kyc', 'moderator', 'expert'];
+
+export function AuthProvider({ children }) {
+  const [state, setState] = useState({ loading: true, session: null, profile: null, alias: null, mfa: null });
+
+  const load = useCallback(async () => {
+    const session = await db.auth.getSession();
+    if (!session) { setState({ loading: false, session: null, profile: null, alias: null, mfa: null }); return; }
+    const [profile] = await db.from('profiles').select({ eq: { id: session.user.id } }).catch(() => []);
+    let alias = null;
+    if (profile?.alias_id) {
+      const [a] = await db.from('alias_pool').select({ eq: { id: profile.alias_id } }).catch(() => []);
+      alias = a?.alias || null;
+    }
+    const mfa = profile && STAFF.includes(profile.role) ? await db.auth.mfaState().catch(() => null) : null;
+    setState({ loading: false, session, profile: profile || null, alias, mfa });
+  }, []);
+
+  useEffect(() => {
+    load();
+    const off1 = db.authOnChange(() => load());
+    const off2 = db.subscribe(['profiles'], () => load());
+    return () => { off1(); off2(); };
+  }, [load]);
+
+  const value = useMemo(() => ({ ...state, refresh: load, isStaff: !!state.profile && STAFF.includes(state.profile.role) }), [state, load]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+// Small hook: load rows now and again whenever the table changes (this is what makes things "appear immediately").
+export function useRows(tableName, opts, deps = []) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  const reload = useCallback(() => {
+    db.from(tableName).select(opts).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
+  }, [tableName, JSON.stringify(opts)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    reload();
+    return db.subscribe([tableName], reload);
+  }, [reload, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { rows, error, reload };
+}

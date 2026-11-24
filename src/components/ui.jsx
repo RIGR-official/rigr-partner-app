@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Link } from 'react-router-dom';
+import { t, useLang, setLang, getLang } from '../lib/i18n.js';
+import { DEMO } from '../lib/config.js';
+import { countOpen, shouldShowBanner, canPromptNatively, installNow, isIos, isInAppBrowser, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
+
+export function Toast({ msg, onDone }) {
+  useEffect(() => { if (!msg) return undefined; const id = setTimeout(onDone, 3200); return () => clearTimeout(id); }, [msg, onDone]);
+  return msg ? <div className="toast" role="status">{msg}</div> : null;
+}
+export function useToast() {
+  const [msg, setMsg] = useState('');
+  return [msg, setMsg, <Toast key="t" msg={msg} onDone={() => setMsg('')} />];
+}
+
+export function Sheet({ title, onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus(); const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+  return (
+    <div className="sheet-back" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
+        <div className="row between"><h2>{title}</h2><button className="linkbtn" onClick={onClose} aria-label="Close">✕</button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function LangSwitch() {
+  useLang();
+  return (
+    <button className="linkbtn" onClick={() => setLang(getLang() === 'en' ? 'hi' : 'en')} aria-label={t('Language')}>{getLang() === 'en' ? 'हिन्दी' : 'English'}</button>
+  );
+}
+
+export function PolicyFooter() {
+  useLang();
+  return (
+    <div className="footer">
+      <p>RIGR keeps everything on this platform. Sharing phone numbers, outside links or rates, abuse and misuse lead to a block.</p>
+      <Link to="/privacy">{t('Privacy policy')}</Link> · <Link to="/terms">{t('Usage terms')}</Link>
+    </div>
+  );
+}
+
+const Icon = ({ d }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+export function TabBar({ unread = 0 }) {
+  useLang();
+  const tabs = [
+    ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
+    ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
+    ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
+    ['/app/parking', 'Parking', 'M5 4h8a4 4 0 0 1 0 8H8v8H5zM8 7v2h5a1 1 0 0 0 0-2z'],
+  ];
+  return (
+    <nav className="tabbar" aria-label="Main">
+      {tabs.map(([to, label, d]) => (
+        <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>
+          <Icon d={d} />{t(label)}
+          {label === 'Community' && unread > 0 && <span className="dot" aria-label={`${unread} new`}>{unread > 9 ? '9+' : unread}</span>}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+// Appears on every third open, only when the app is not installed.
+export function InstallBanner({ withBar = true }) {
+  useLang();
+  const [show, setShow] = useState(false);
+  const [, force] = useState(0);
+  useEffect(() => {
+    const n = countOpen();
+    let alive = true;
+    (async () => {
+      if (!shouldShowBanner(n)) return;
+      if (await alreadyInstalledOnAndroid()) return;
+      if (alive) setShow(true);
+    })();
+    return onInstallChange(() => force((x) => x + 1));
+  }, []);
+  if (!show) return null;
+  const native = canPromptNatively();
+  return (
+    <div className={`banner ${withBar ? '' : 'nobar'}`} role="dialog" aria-label={t('Add to home screen')}>
+      <strong>{t('Add to home screen')}</strong>
+      {isInAppBrowser() ? (
+        <p className="small">Open this page in Chrome or Safari to add RIGR to your home screen.</p>
+      ) : isIos() ? (
+        <p className="small">Tap the Share icon, then “Add to Home Screen”. It opens like an app and lets you get notifications.</p>
+      ) : native ? (
+        <p className="small">Open RIGR in one tap, like an app, from your home screen.</p>
+      ) : (
+        <p className="small">Use your browser menu and choose “Install app” or “Add to Home screen”.</p>
+      )}
+      <div className="row wrap-r">
+        {native && !isIos() && <button className="btn primary" onClick={async () => { const ok = await installNow(); if (ok) setShow(false); }}>{t('Add')}</button>}
+        {isIos() && <button className="btn" onClick={() => { markAlreadyAdded(); setShow(false); }}>{t('Already added')}</button>}
+        <button className="btn" onClick={() => setShow(false)}>{t('Not now')}</button>
+      </div>
+    </div>
+  );
+}
+
+export function DemoFlag() {
+  return DEMO ? <div className="demo-flag">DEMO MODE: data stays in this browser only. OTP code is 123456.</div> : null;
+}
+
+export const Spinner = () => <div className="skel" aria-busy="true" aria-label="Loading" />;
+export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+export const fmtMoney = (n) => (n || n === 0 ? `₹${Number(n).toLocaleString('en-IN')}` : '');
+export function Chip({ kind = '', children }) { return <span className={`chip ${kind}`}>{children}</span>; }
+export function statusKind(s) { return ['live', 'approved', 'paid', 'completed', 'provided', 'closed', 'visited'].includes(s) ? 'ok' : ['rejected', 'declined', 'suspended', 'cancelled', 'blocked'].includes(s) ? 'bad' : ['draft', 'paused'].includes(s) ? '' : 'warn'; }

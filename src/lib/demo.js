@@ -1,0 +1,246 @@
+// DEMO MODE data layer. Everything lives in this browser (localStorage). Nothing is sent anywhere.
+// It mirrors the Supabase tables so the same screens run in both modes.
+import { demoModerate } from './demoModerate.js';
+
+const KEY = 'rigr_demo_v2';
+const SESSION = 'rigr_demo_session';
+const ADJ = ['Swift', 'Steady', 'Bold', 'Iron', 'Silver', 'Rapid', 'Mighty', 'Calm', 'Bright', 'Sturdy', 'Prime', 'Noble'];
+const NOUN = ['Crane', 'Bucket', 'Piston', 'Gear', 'Anvil', 'Boom', 'Track', 'Hammer', 'Bolt', 'Girder', 'Dozer', 'Lift'];
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+const nowIso = () => new Date().toISOString();
+const listeners = new Set();
+let bc = null;
+try { bc = new BroadcastChannel('rigr-demo'); bc.onmessage = (e) => emit(e.data, true); } catch { /* not supported */ }
+
+function emit(table, fromOther) {
+  listeners.forEach((l) => { if (l.tables.includes(table) || l.tables.includes('*')) l.cb(table); });
+  if (!fromOther && bc) { try { bc.postMessage(table); } catch { /* ignore */ } }
+}
+
+function seed() {
+  const aliasPool = [];
+  for (const a of ADJ) for (const n of NOUN) aliasPool.push({ id: uid(), alias: `${a}${n}`, status: 'free', held_by: null, held_until: null, offered_at: null, taken_by: null });
+  const expertAlias = { id: uid(), alias: 'RIGR Expert', status: 'taken', held_by: null, held_until: null, offered_at: null, taken_by: 'u_expert' };
+  aliasPool.push(expertAlias);
+  const rooms = [
+    { id: 'general', name: 'General', description: 'Open conversation for all owners', sort: 1 },
+    { id: 'delhi-ncr', name: 'Delhi NCR', description: 'Local conditions, restrictions and sites', sort: 2 },
+    { id: 'breakdown-support', name: 'Breakdown Support', description: 'Ask an expert, fix a breakdown', sort: 3 },
+    { id: 'excavator-technical', name: 'Excavator - Technical', description: 'Technical questions on excavators', sort: 4 },
+  ];
+  const t1 = uid();
+  const m1 = uid();
+  return {
+    profiles: [
+      { id: 'u_expert', mobile: null, business_name: 'RIGR', alias_id: expertAlias.id, status: 'approved', role: 'expert', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() },
+    ],
+    alias_pool: aliasPool,
+    rooms,
+    threads: [
+      { id: t1, room_id: 'breakdown-support', author_id: 'u_expert', title: 'Ask an expert: today\'s thread', body: 'Post your breakdown question here. A RIGR technician replies the same business day. (Demo thread)', kind: 'expert', pinned: true, status: 'ok', reply_count: 1, last_activity: nowIso(), created_at: nowIso() },
+    ],
+    messages: [
+      { id: m1, thread_id: t1, parent_id: null, author_id: 'u_expert', body: 'Tip: if the hydraulic arm is slow when cold, check the oil level before anything else. (Demo message)', status: 'ok', solved: false, helpful_count: 0, tagged: [], created_at: nowIso() },
+    ],
+    kyc_documents: [], equipment: [], equipment_photos: [], equipment_proofs: [], orders: [],
+    technician_requests: [], operator_requests: [],
+    parking_locations: [{ id: uid(), name: 'RIGR Yard, Gurugram (sample)', address: 'Sample address, Gurugram', map_url: '', slots: 20, max_days: 7, active: true }],
+    parking_requests: [], helpful_marks: [], blocks: [], moderation_events: [], reports: [], notifications: [],
+    push_subscriptions: [], audit_log: [],
+    enquiry_weekly: [],
+    _files: {},
+  };
+}
+
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch { /* fall through */ }
+  const d = seed();
+  save(d);
+  return d;
+}
+function save(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* quota */ } }
+
+const matches = (row, f = {}) => Object.entries(f).every(([k, v]) => (Array.isArray(v) ? v.includes(row[k]) : row[k] === v));
+
+// Same defaults the real database applies on insert.
+const DEFAULTS = {
+  equipment: { status: 'draft', available: true, added_by_admin: false },
+  technician_requests: { status: 'requested', urgency: 'planned' },
+  operator_requests: { status: 'requested', show_success: false, success_posted: false },
+  parking_requests: { status: 'requested' },
+  orders: { order_status: 'confirmed', payment_status: 'pending' },
+  equipment_photos: { flagged: false }, notifications: { read: false },
+  parking_locations: { active: true }, alias_pool: { status: 'free' },
+};
+function table(name) {
+  return {
+    async select({ eq, neq, order, limit, filter } = {}) {
+      const d = load();
+      const source = name === 'authors'
+        ? d.profiles.filter((p) => p.alias_id).map((p) => ({ id: p.id, alias: d.alias_pool.find((a) => a.id === p.alias_id)?.alias, is_expert: ['expert', 'admin'].includes(p.role) }))
+        : (d[name] || []);
+      let rows = source.filter((r) => matches(r, eq));
+      if (neq) rows = rows.filter((r) => Object.entries(neq).every(([k, v]) => r[k] !== v));
+      if (filter) rows = rows.filter(filter);
+      if (order) { const [col, asc = true] = order; rows = [...rows].sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * (asc ? 1 : -1)); }
+      if (limit) rows = rows.slice(0, limit);
+      return structuredClone(rows);
+    },
+    async insert(row) {
+      const d = load();
+      const rows = (Array.isArray(row) ? row : [row]).map((r) => ({ id: uid(), created_at: nowIso(), ...(DEFAULTS[name] || {}), ...r }));
+      d[name] = [...(d[name] || []), ...rows];
+      save(d); emit(name);
+      return structuredClone(rows);
+    },
+    async update(patch, { eq } = {}) {
+      const d = load();
+      const hit = [];
+      d[name] = (d[name] || []).map((r) => { if (matches(r, eq)) { const n = { ...r, ...patch }; hit.push(n); return n; } return r; });
+      save(d); emit(name);
+      return structuredClone(hit);
+    },
+    async delete({ eq } = {}) {
+      const d = load();
+      d[name] = (d[name] || []).filter((r) => !matches(r, eq));
+      save(d); emit(name);
+      return [];
+    },
+  };
+}
+
+const sessionUser = () => { try { return localStorage.getItem(SESSION); } catch { return null; } };
+
+export const demo = {
+  mode: 'demo',
+  auth: {
+    async getSession() { const id = sessionUser(); return id ? { user: { id } } : null; },
+    onChange(cb) { const h = () => this.getSession().then(cb); window.addEventListener('rigr-auth', h); return () => window.removeEventListener('rigr-auth', h); },
+    async sendOtp() { return { ok: true, demoCode: '123456' }; },
+    async verifyOtp(mobile, code) {
+      if (code !== '123456') throw new Error('Wrong code. In demo mode the code is 123456.');
+      const d = load();
+      let p = d.profiles.find((x) => x.mobile === mobile);
+      if (!p) {
+        p = { id: uid(), mobile, business_name: null, pan: null, gstin: null, email: null, alias_id: null, alias_refreshes: 0, status: 'draft', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() };
+        d.profiles.push(p); save(d); emit('profiles');
+      }
+      localStorage.setItem(SESSION, p.id);
+      window.dispatchEvent(new Event('rigr-auth'));
+      return { user: { id: p.id } };
+    },
+    async staffLogin(email, password) {
+      if (!email || !password) throw new Error('Enter email and password.');
+      const d = load();
+      let p = d.profiles.find((x) => x.email === email && x.role === 'admin');
+      if (!p) { p = { id: uid(), mobile: null, business_name: 'RIGR Admin', email, alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() }; d.profiles.push(p); save(d); }
+      sessionStorage.setItem('rigr_demo_aal2', '');
+      localStorage.setItem(SESSION, p.id);
+      window.dispatchEvent(new Event('rigr-auth'));
+      return { user: { id: p.id } };
+    },
+    async trustDevice() { localStorage.setItem('rigr_demo_trusted', String(Date.now() + 30 * 86400000)); return true; },
+    async mfaState() { const trusted = Number(localStorage.getItem('rigr_demo_trusted') || 0) > Date.now();
+      return { enrolled: true, aal2: trusted || sessionStorage.getItem('rigr_demo_aal2') === '1' }; },
+    async mfaVerify(code) { if (code !== '123456') throw new Error('Wrong code. In demo mode the code is 123456.'); sessionStorage.setItem('rigr_demo_aal2', '1'); return true; },
+    async signOut() { localStorage.removeItem(SESSION); sessionStorage.removeItem('rigr_demo_aal2'); window.dispatchEvent(new Event('rigr-auth')); },
+    async signOutEverywhere() { return this.signOut(); },
+  },
+  from: table,
+  async rpc(name, args = {}) {
+    const d = load();
+    const me = sessionUser();
+    const mine = () => d.alias_pool.filter((a) => a.held_by === me && a.status === 'held').sort((a, b) => (b.offered_at || '').localeCompare(a.offered_at || ''));
+    const grab = () => {
+      const free = d.alias_pool.filter((a) => a.status === 'free').sort(() => Math.random() - 0.5).slice(0, 3);
+      const stamp = nowIso();
+      free.forEach((a) => { a.status = 'held'; a.held_by = me; a.offered_at = stamp; });
+    };
+    if (name === 'offer_aliases') { if (!mine().length) grab(); save(d); return structuredClone(mine()); }
+    if (name === 'more_aliases') {
+      const p = d.profiles.find((x) => x.id === me);
+      if ((p.alias_refreshes || 0) < 2) { grab(); p.alias_refreshes = (p.alias_refreshes || 0) + 1; }
+      save(d); return structuredClone(mine());
+    }
+    if (name === 'choose_alias') {
+      const a = d.alias_pool.find((x) => x.id === args.pick && x.held_by === me);
+      if (!a) throw new Error('That name is no longer available');
+      a.status = 'taken'; a.taken_by = me;
+      d.alias_pool.forEach((x) => { if (x.held_by === me && x.status === 'held') { x.status = 'free'; x.held_by = null; x.offered_at = null; } });
+      d.profiles.find((x) => x.id === me).alias_id = a.id;
+      save(d); emit('profiles'); return true;
+    }
+    if (name === 'admin_health') {
+      const bytes = Object.values(d._files).reduce((n, f) => n + Math.round(String(f).length * 0.75), 0);
+      const pend = d.profiles.filter((x) => x.status === 'pending');
+      const hrs = pend.length ? (Date.now() - Math.min(...pend.map((x) => new Date(x.created_at)))) / 3600e3 : 0;
+      return {
+        names_free: d.alias_pool.filter((a) => a.status === 'free').length, names_taken: d.alias_pool.filter((a) => a.status === 'taken').length,
+        storage_bytes: bytes, db_bytes: JSON.stringify(d).length, owners_total: d.profiles.filter((x) => x.role === 'owner').length,
+        owners_pending: pend.length, oldest_pending_hours: hrs, tech_overdue: d.technician_requests.filter((r) => r.status === 'requested' && Date.now() - new Date(r.created_at) > 4 * 3600e3).length,
+        ai_calls: 0, held_items: d.threads.filter((t) => t.status === 'held').length + d.messages.filter((m) => m.status === 'held').length,
+        flagged_photos: d.equipment_photos.filter((p) => p.flagged).length, parking_old: d.parking_requests.filter((r) => r.status === 'requested' && Date.now() - new Date(r.created_at) > 2 * 86400e3).length,
+      };
+    }
+    if (name === 'mark_solved') {
+      const m = d.messages.find((x) => x.id === args.msg);
+      const t = d.threads.find((x) => x.id === m?.thread_id);
+      const me2 = sessionUser();
+      const role = d.profiles.find((p) => p.id === me2)?.role;
+      if (!m || !(t?.author_id === me2 || ['expert', 'admin'].includes(role))) throw new Error('Not allowed');
+      m.solved = true; save(d); emit('messages'); return true;
+    }
+    throw new Error(`Unknown function ${name}`);
+  },
+  async upload(bucket, path, blob) {
+    const d = load();
+    const dataUrl = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+    d._files[`${bucket}/${path}`] = dataUrl;
+    try { save(d); } catch { /* ignore */ }
+    return path;
+  },
+  async url(bucket, path) { return load()._files[`${bucket}/${path}`] || ''; },
+  subscribe(tables, cb) { const l = { tables, cb }; listeners.add(l); return () => listeners.delete(l); },
+  // Server functions, simulated in the browser
+  async callFn(name, body) {
+    const d = load();
+    const me = sessionUser();
+    if (name === 'moderate') return demoModerate(body.text);
+    if (name === 'post') {
+      const verdict = demoModerate(body.text + (body.title ? ` ${body.title}` : ''));
+      d.moderation_events.push({ id: uid(), author_id: me, masked_text: '(demo)', verdict: verdict.v, category: verdict.c, created_at: nowIso() });
+      if (verdict.v === 'block') { save(d); emit('moderation_events'); return { ok: false, verdict }; }
+      const status = verdict.v === 'hold' ? 'held' : 'ok';
+      const tagged = [...new Set([...(body.autoTag ? [body.autoTag] : []), ...(body.tagged || []).slice(0, 3)])];
+      if (body.title) {
+        const row = { id: uid(), room_id: body.roomId, author_id: me, title: body.title, body: body.text, kind: 'post', pinned: false, status, reply_count: 0, last_activity: nowIso(), created_at: nowIso() };
+        d.threads.push(row);
+        save(d); emit('threads'); return { ok: true, verdict, id: row.id };
+      }
+      const row = { id: uid(), thread_id: body.threadId, parent_id: body.parentId || null, author_id: me, body: body.text, status, solved: false, helpful_count: 0, tagged, created_at: nowIso() };
+      d.messages.push(row);
+      if (status === 'ok') {
+        const thread = d.threads.find((t) => t.id === body.threadId);
+        if (thread) { thread.reply_count = (thread.reply_count || 0) + 1; thread.last_activity = nowIso(); }
+        const parent = body.parentId ? d.messages.find((m) => m.id === body.parentId) : null;
+        const notify = new Set([...tagged, thread?.author_id, parent?.author_id].filter((x) => x && x !== me));
+        notify.forEach((u) => !(d.thread_mutes || []).some((m) => m.user_id === u && m.thread_id === body.threadId && u === thread?.author_id) && d.notifications.push({ id: uid(), user_id: u, kind: 'reply', ref_id: body.threadId, text: 'New reply to your thread', read: false, created_at: nowIso() }));
+      }
+      save(d); emit('messages'); emit('notifications');
+      return { ok: true, verdict, id: row.id };
+    }
+    if (name === 'photo-check') return { ok: true };
+    if (name === 'notify') {
+      d.notifications.push({ id: uid(), user_id: body.userId, kind: body.kind || 'status', ref_id: body.refId || null, text: body.text, read: false, created_at: nowIso() });
+      save(d); emit('notifications'); return { ok: true };
+    }
+    if (name === 'doc-url') {
+      d.audit_log.push({ id: uid(), actor_id: me, action: 'view_document', target: `${body.bucket}/${body.path}`, created_at: nowIso() });
+      save(d); return { url: d._files[`${body.bucket}/${body.path}`] || '' };
+    }
+    if (name === 'teaser') {
+      return { demo: true, enquiries: [], };
+    }
+    throw new Error(`Unknown function ${name}`);
+  },
+};

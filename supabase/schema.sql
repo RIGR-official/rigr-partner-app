@@ -1,0 +1,707 @@
+-- RIGR Owners app: database schema, row-level security, and helper functions.
+-- Run this once in the Supabase SQL editor of the NEW project created for this app.
+-- Safe to re-run: every object uses "if not exists" or "create or replace".
+-- NOT yet tested against a live Supabase project. Run it on a fresh project first.
+
+create extension if not exists pgcrypto;
+
+-- ============================================================ people
+create table if not exists alias_pool (
+  id uuid primary key default gen_random_uuid(),
+  alias text not null unique,
+  status text not null default 'free' check (status in ('free','held','taken')),
+  held_by uuid,
+  held_until timestamptz,
+  offered_at timestamptz,
+  taken_by uuid
+);
+
+create table if not exists profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  mobile text unique,
+  business_name text,
+  pan text,
+  gstin text,
+  email text,
+  alias_id uuid references alias_pool(id),
+  alias_refreshes int not null default 0,
+  status text not null default 'draft' check (status in ('draft','pending','approved','rejected','suspended')),
+  reject_reason text,
+  role text not null default 'owner' check (role in ('owner','admin','kyc','moderator','expert')),
+  lang text not null default 'en' check (lang in ('en','hi')),
+  digest_opt_in boolean not null default true,
+  strikes int not null default 0,
+  muted_until timestamptz,
+  created_at timestamptz not null default now()
+);
+
+-- (the `authors` view is created further down, after the helper functions it uses)
+
+create table if not exists kyc_documents (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references profiles(id) on delete cascade,
+  kind text not null check (kind in ('pan','gst','cheque','address')),
+  path text not null,
+  created_at timestamptz not null default now()
+);
+
+-- ============================================================ role helpers
+create or replace function my_role() returns text language sql stable security definer set search_path = public as $$
+  select role from profiles where id = auth.uid()
+$$;
+
+-- Staff roles must be signed in with two-step verification (aal2).
+create or replace function is_staff(roles text[]) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role = any(roles))
+         and coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
+$$;
+
+create or replace function is_approved() returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and status = 'approved')
+$$;
+
+-- Other owners may only ever see the alias, never the profile row.
+create or replace view authors as
+  select p.id, a.alias, (p.role in ('expert','admin')) as is_expert
+  from profiles p join alias_pool a on a.id = p.alias_id
+  where is_approved() or is_staff(array['admin','moderator','expert']);
+
+-- ============================================================ equipment
+create table if not exists equipment (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references profiles(id) on delete cascade,
+  type text not null,
+  make_model text not null,
+  capacity numeric,
+  capacity_unit text,
+  year int,
+  city text,
+  state text,
+  monthly_rate numeric,               -- one monthly rate; diesel, driver stay and transport are excluded
+  available boolean not null default true,
+  status text not null default 'draft' check (status in ('draft','pending','live','paused','rejected')),
+  reject_reason text,
+  added_by_admin boolean not null default false,
+  reg_number text,
+  serial_number text,
+  insurance_expiry date,
+  fitness_expiry date,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists equipment_photos (
+  id uuid primary key default gen_random_uuid(),
+  equipment_id uuid not null references equipment(id) on delete cascade,
+  path text not null,
+  flagged boolean not null default false,
+  flag_reason text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists equipment_proofs (
+  id uuid primary key default gen_random_uuid(),
+  equipment_id uuid not null references equipment(id) on delete cascade,
+  kind text not null check (kind in ('rc','insurance','invoice')),
+  path text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Go-live rule: at least 3 photos, a rate, and proof of ownership
+-- (registration certificate, or current insurance plus the purchase invoice).
+create or replace function equipment_ready(eid uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select
+    (select count(*) from equipment_photos where equipment_id = eid) >= 3
+    and coalesce((select monthly_rate from equipment where id = eid), 0) > 0
+    and (
+      exists (select 1 from equipment_proofs where equipment_id = eid and kind = 'rc')
+      or (exists (select 1 from equipment_proofs where equipment_id = eid and kind = 'insurance')
+          and exists (select 1 from equipment_proofs where equipment_id = eid and kind = 'invoice'))
+    )
+$$;
+
+create or replace function enforce_equipment_rules() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  -- Owners can never set 'live' themselves; they can only submit for review.
+  if new.status in ('live','pending') and not equipment_ready(new.id) then
+    raise exception 'A machine needs 3 photos, a rate and proof of ownership first';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists equipment_rules on equipment;
+create trigger equipment_rules before update on equipment
+  for each row when (new.status is distinct from old.status and new.status in ('live','pending'))
+  execute function enforce_equipment_rules();
+
+-- ============================================================ orders
+create table if not exists orders (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references profiles(id) on delete cascade,
+  equipment_id uuid references equipment(id) on delete set null,
+  order_no text not null,
+  erp_ref text,                        -- ERPNext document name, filled when the ERPNext link is switched on
+  site_city text,
+  site_type text,
+  start_date date,
+  end_date date,
+  amount numeric,
+  order_status text not null default 'confirmed' check (order_status in ('confirmed','in_progress','completed','cancelled')),
+  payment_status text not null default 'pending' check (payment_status in ('pending','paid')),
+  advice_path text,
+  created_at timestamptz not null default now()
+);
+
+-- ============================================================ requests
+create table if not exists technician_requests (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references profiles(id) on delete cascade,
+  equipment_id uuid not null references equipment(id) on delete cascade,
+  problem_type text not null,
+  details text,
+  urgency text not null default 'planned',
+  city text,
+  preferred_time text,
+  status text not null default 'requested' check (status in ('requested','assigned','visited','closed','declined')),
+  technician_name text,
+  ack_due timestamptz,
+  visit_due timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists operator_requests (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references profiles(id) on delete cascade,
+  equipment_id uuid not null references equipment(id) on delete cascade,
+  skill text,
+  shift text,
+  start_date date,
+  duration text,
+  city text,
+  language text,
+  notes text,
+  show_success boolean not null default false,
+  success_posted boolean not null default false,
+  status text not null default 'requested' check (status in ('requested','matching','provided','closed','declined')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists parking_locations (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  address text,
+  map_url text,
+  slots int not null default 0,
+  max_days int not null default 7,
+  active boolean not null default true
+);
+
+create table if not exists parking_requests (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references profiles(id) on delete cascade,
+  equipment_id uuid references equipment(id) on delete set null,
+  location_id uuid not null references parking_locations(id),
+  from_date date not null,
+  to_date date not null,
+  status text not null default 'requested' check (status in ('requested','approved','declined','cancelled')),
+  admin_note text,
+  created_at timestamptz not null default now()
+);
+
+-- ============================================================ community
+create table if not exists rooms (
+  id text primary key,
+  name text not null,
+  description text,
+  sort int not null default 0
+);
+
+create table if not exists threads (
+  id uuid primary key default gen_random_uuid(),
+  room_id text not null references rooms(id),
+  author_id uuid references profiles(id),          -- null for posts written by RIGR itself
+  title text not null,
+  body text not null,
+  kind text not null default 'post' check (kind in ('post','expert','alert','success')),
+  pinned boolean not null default false,
+  status text not null default 'ok' check (status in ('ok','held')),
+  reply_count int not null default 0,
+  last_activity timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists thread_mutes (
+  user_id uuid references profiles(id) on delete cascade,
+  thread_id uuid references threads(id) on delete cascade,
+  primary key (user_id, thread_id)
+);
+
+create table if not exists messages (
+  id uuid primary key default gen_random_uuid(),
+  thread_id uuid not null references threads(id) on delete cascade,
+  parent_id uuid references messages(id) on delete cascade,
+  author_id uuid not null references profiles(id),
+  body text not null,
+  status text not null default 'ok' check (status in ('ok','held')),
+  solved boolean not null default false,
+  helpful_count int not null default 0,
+  tagged uuid[] not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists helpful_marks (
+  message_id uuid references messages(id) on delete cascade,
+  user_id uuid references profiles(id) on delete cascade,
+  primary key (message_id, user_id)
+);
+
+create table if not exists blocks (
+  blocker_id uuid references profiles(id) on delete cascade,
+  blocked_id uuid references profiles(id) on delete cascade,
+  primary key (blocker_id, blocked_id)
+);
+
+-- Blocked messages are never stored with their text visible to staff: only a masked copy and category.
+create table if not exists moderation_events (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid references profiles(id),
+  masked_text text,
+  verdict text not null check (verdict in ('allow','hold','block')),
+  category text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists reports (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid references messages(id) on delete cascade,
+  reporter_id uuid references profiles(id),
+  reason text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles(id) on delete cascade,
+  kind text not null,
+  ref_id uuid,
+  text text not null,                   -- generic wording only, never message text, rates or names
+  read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles(id) on delete cascade,
+  endpoint text not null unique,
+  keys jsonb not null,
+  created_at timestamptz not null default now()
+);
+
+-- Real weekly enquiry counts by machine type. Filled by the admin, or later synced from ERPNext / the website forms.
+create table if not exists enquiry_weekly (
+  category text not null,
+  week_start date not null,
+  total int not null default 0,
+  primary key (category, week_start)
+);
+
+create table if not exists audit_log (
+  id uuid primary key default gen_random_uuid(),
+  actor_id uuid,
+  action text not null,
+  target text,
+  created_at timestamptz not null default now()
+);
+
+-- ============================================================ server-only tables (no policies: only the service role can touch them)
+create table if not exists otp_codes (
+  mobile text primary key,
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts int not null default 0,
+  sent_at timestamptz[] not null default '{}'
+);
+alter table otp_codes enable row level security;
+
+create table if not exists usage_counter (
+  month text primary key,
+  calls int not null default 0
+);
+alter table usage_counter enable row level security;
+
+create table if not exists post_log (
+  user_id uuid not null,
+  at timestamptz not null default now()
+);
+create index if not exists post_log_user_at on post_log(user_id, at desc);
+alter table post_log enable row level security;
+
+-- ============================================================ community name offers
+-- First call gives 3 names; more_aliases() gives 3 more, at most twice (9 names in all).
+-- Offers are held for 24 hours so two owners never get the same name.
+create or replace function offer_aliases() returns setof alias_pool language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  update alias_pool set status='free', held_by=null, held_until=null where status='held' and held_until < now();
+  if not exists (select 1 from alias_pool where held_by = me and status = 'held') then
+    update alias_pool set status='held', held_by=me, held_until=now()+interval '24 hours', offered_at=now()
+    where id in (select id from alias_pool where status='free' order by random() limit 3 for update skip locked);
+  end if;
+  return query select * from alias_pool where held_by = me and status = 'held' order by offered_at desc, alias;
+end $$;
+
+create or replace function more_aliases() returns setof alias_pool language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); used int;
+begin
+  select alias_refreshes into used from profiles where id = me;
+  if used < 2 then
+    update alias_pool set status='held', held_by=me, held_until=now()+interval '24 hours', offered_at=now()
+    where id in (select id from alias_pool where status='free' order by random() limit 3 for update skip locked);
+    update profiles set alias_refreshes = alias_refreshes + 1 where id = me;
+  end if;
+  return query select * from alias_pool where held_by = me and status = 'held' order by offered_at desc, alias;
+end $$;
+
+create or replace function choose_alias(pick uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  update alias_pool set status='taken', taken_by=auth.uid(), held_until=null
+   where id = pick and held_by = auth.uid() and status='held';
+  if not found then raise exception 'That name is no longer available'; end if;
+  update profiles set alias_id = pick where id = auth.uid();
+  update alias_pool set status='free', held_by=null, held_until=null, offered_at=null where held_by = auth.uid() and status='held';
+end $$;
+
+create or replace function owns_live_machine(eid uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from equipment where id = eid and owner_id = auth.uid() and status = 'live')
+$$;
+
+create or replace function has_open_request(tbl text, eid uuid) returns boolean language plpgsql stable security definer set search_path = public as $$
+declare r boolean;
+begin
+  if tbl = 'technician_requests' then
+    select exists (select 1 from technician_requests where equipment_id = eid and status in ('requested','assigned','visited')) into r;
+  else
+    select exists (select 1 from operator_requests where equipment_id = eid and status in ('requested','matching')) into r;
+  end if;
+  return r;
+end $$;
+
+-- ============================================================ row-level security
+alter table alias_pool enable row level security;
+alter table profiles enable row level security;
+alter table kyc_documents enable row level security;
+alter table equipment enable row level security;
+alter table equipment_photos enable row level security;
+alter table equipment_proofs enable row level security;
+alter table orders enable row level security;
+alter table technician_requests enable row level security;
+alter table operator_requests enable row level security;
+alter table parking_locations enable row level security;
+alter table parking_requests enable row level security;
+alter table rooms enable row level security;
+alter table threads enable row level security;
+alter table messages enable row level security;
+alter table helpful_marks enable row level security;
+alter table blocks enable row level security;
+alter table moderation_events enable row level security;
+alter table reports enable row level security;
+alter table notifications enable row level security;
+alter table push_subscriptions enable row level security;
+alter table enquiry_weekly enable row level security;
+alter table audit_log enable row level security;
+
+-- Anonymous visitors get NOTHING from any table. The teaser comes from a server function.
+
+-- profiles: own row, and staff
+drop policy if exists p_self_read on profiles;
+create policy p_self_read on profiles for select using (id = auth.uid() or is_staff(array['admin','kyc','moderator']));
+drop policy if exists p_self_insert on profiles;
+create policy p_self_insert on profiles for insert with check (id = auth.uid() and role = 'owner' and status = 'draft');
+drop policy if exists p_self_update on profiles;
+create policy p_self_update on profiles for update using (id = auth.uid()) with check (id = auth.uid());
+
+-- Owners may change only their own details. Role, status (beyond submitting), strikes and mutes are staff-only.
+-- Runs as the caller (not the definer) so trusted server code and the alias functions pass through, while app users are held to the rules.
+create or replace function guard_profile_update() returns trigger language plpgsql set search_path = public as $$
+begin
+  if current_user not in ('authenticated','anon') then return new; end if;
+  if is_staff(array['admin','kyc']) then return new; end if;
+  new.role := old.role;
+  new.strikes := old.strikes;
+  new.muted_until := old.muted_until;
+  new.reject_reason := old.reject_reason;
+  new.alias_id := old.alias_id;
+  new.alias_refreshes := old.alias_refreshes;
+  new.mobile := old.mobile;                      -- the login number can never be changed from the app
+  if old.status in ('pending','approved','suspended') then   -- identity details are frozen once submitted
+    new.business_name := old.business_name; new.pan := old.pan; new.gstin := old.gstin;
+  end if;
+  if new.status is distinct from old.status then
+    if not (old.status in ('draft','rejected') and new.status = 'pending') then new.status := old.status; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists profile_guard on profiles;
+create trigger profile_guard before update on profiles for each row execute function guard_profile_update();
+
+drop policy if exists p_staff_update on profiles;
+create policy p_staff_update on profiles for update using (is_staff(array['admin','kyc'])) with check (is_staff(array['admin','kyc']));
+
+drop policy if exists alias_read_own on alias_pool;
+create policy alias_read_own on alias_pool for select using (held_by = auth.uid() or taken_by = auth.uid() or is_staff(array['admin','moderator']));
+drop policy if exists alias_admin_all on alias_pool;
+create policy alias_admin_all on alias_pool for all using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+
+drop policy if exists kyc_own on kyc_documents;
+create policy kyc_own on kyc_documents for all using (owner_id = auth.uid() or is_staff(array['admin','kyc'])) with check (owner_id = auth.uid() or is_staff(array['admin','kyc']));
+
+-- equipment: owner and admin only. Owners can create and edit, but never set 'live' (the trigger plus this check).
+drop policy if exists eq_read on equipment;
+create policy eq_read on equipment for select using (owner_id = auth.uid() or is_staff(array['admin']));
+drop policy if exists eq_insert on equipment;
+create policy eq_insert on equipment for insert with check ((owner_id = auth.uid() and status = 'draft' and not added_by_admin and is_approved()) or is_staff(array['admin']));
+drop policy if exists eq_update on equipment;
+create policy eq_update on equipment for update using (owner_id = auth.uid() or is_staff(array['admin']))
+  with check (owner_id = auth.uid() or is_staff(array['admin']));
+drop policy if exists eq_delete on equipment;
+create policy eq_delete on equipment for delete using ((owner_id = auth.uid() and status = 'draft') or is_staff(array['admin']));
+
+-- Owners can switch availability freely. Any other edit to a live machine sends it back to review.
+-- Only staff can mark a machine live, rejected, or change who owns it.
+create or replace function guard_equipment_update() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if is_staff(array['admin']) or auth.role() = 'service_role' then return new; end if;
+  new.owner_id := old.owner_id;
+  new.added_by_admin := old.added_by_admin;
+  new.reject_reason := old.reject_reason;
+  if new.status in ('live','rejected') and new.status is distinct from old.status then new.status := old.status; end if;
+  if old.status = 'live' and new.status = 'live' and (
+       new.type is distinct from old.type or new.make_model is distinct from old.make_model
+    or new.capacity is distinct from old.capacity or new.year is distinct from old.year
+    or new.city is distinct from old.city or new.monthly_rate is distinct from old.monthly_rate) then
+    new.status := 'pending';
+  end if;
+  return new;
+end $$;
+drop trigger if exists equipment_guard on equipment;
+create trigger equipment_guard before update on equipment for each row execute function guard_equipment_update();
+
+drop policy if exists eqp_all on equipment_photos;
+create policy eqp_all on equipment_photos for all
+  using (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))))
+  with check (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))));
+drop policy if exists eqpr_all on equipment_proofs;
+create policy eqpr_all on equipment_proofs for all
+  using (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))))
+  with check (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))));
+
+-- orders: owner reads; staff manages
+drop policy if exists ord_read on orders;
+create policy ord_read on orders for select using (owner_id = auth.uid() or is_staff(array['admin']));
+drop policy if exists ord_admin on orders;
+create policy ord_admin on orders for all using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+
+-- requests: owner creates and reads own; admin manages. Requests only for Live machines of the owner.
+drop policy if exists tr_read on technician_requests;
+create policy tr_read on technician_requests for select using (owner_id = auth.uid() or is_staff(array['admin']));
+drop policy if exists tr_insert on technician_requests;
+create policy tr_insert on technician_requests for insert with check (
+  owner_id = auth.uid() and owns_live_machine(equipment_id) and not has_open_request('technician_requests', equipment_id));
+drop policy if exists tr_admin on technician_requests;
+create policy tr_admin on technician_requests for update using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+
+drop policy if exists or_read on operator_requests;
+create policy or_read on operator_requests for select using (owner_id = auth.uid() or is_staff(array['admin']));
+drop policy if exists or_insert on operator_requests;
+create policy or_insert on operator_requests for insert with check (
+  owner_id = auth.uid() and owns_live_machine(equipment_id) and not has_open_request('operator_requests', equipment_id));
+drop policy if exists or_admin on operator_requests;
+create policy or_admin on operator_requests for update using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+
+drop policy if exists pl_read on parking_locations;
+create policy pl_read on parking_locations for select using (is_approved() or is_staff(array['admin']));
+drop policy if exists pl_admin on parking_locations;
+create policy pl_admin on parking_locations for all using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+
+drop policy if exists pr_read on parking_requests;
+create policy pr_read on parking_requests for select using (owner_id = auth.uid() or is_staff(array['admin']));
+drop policy if exists pr_insert on parking_requests;
+create policy pr_insert on parking_requests for insert with check (owner_id = auth.uid() and is_approved());
+drop policy if exists pr_update on parking_requests;
+create policy pr_update on parking_requests for update using ((owner_id = auth.uid() and status = 'requested') or is_staff(array['admin']))
+  with check ((owner_id = auth.uid() and status in ('requested','cancelled')) or is_staff(array['admin']));
+
+-- community: approved owners read; writes go through the server function (service role), which runs moderation first
+drop policy if exists rooms_read on rooms;
+create policy rooms_read on rooms for select using (is_approved() or is_staff(array['admin','moderator']));
+drop policy if exists rooms_admin on rooms;
+create policy rooms_admin on rooms for all using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+
+drop policy if exists thr_read on threads;
+create policy thr_read on threads for select using ((is_approved() and (status = 'ok' or author_id = auth.uid())) or is_staff(array['admin','moderator','expert']));
+drop policy if exists msg_read on messages;
+create policy msg_read on messages for select using (
+  (is_approved() and (status = 'ok' or author_id = auth.uid())
+    and not exists (select 1 from blocks b where b.blocker_id = auth.uid() and b.blocked_id = messages.author_id))
+  or is_staff(array['admin','moderator','expert']));
+drop policy if exists msg_staff on messages;
+create policy msg_staff on messages for update using (is_staff(array['admin','moderator'])) with check (is_staff(array['admin','moderator']));
+drop policy if exists thr_staff on threads;
+create policy thr_staff on threads for all using (is_staff(array['admin','moderator'])) with check (is_staff(array['admin','moderator']));
+
+-- Owners can delete their own messages and threads.
+drop policy if exists msg_delete_own on messages;
+create policy msg_delete_own on messages for delete using (author_id = auth.uid());
+drop policy if exists thr_delete_own on threads;
+create policy thr_delete_own on threads for delete using (author_id = auth.uid());
+
+-- Audit log: every staff action and every document view is recorded. Only the super admin can read it.
+drop policy if exists audit_insert on audit_log;
+create policy audit_insert on audit_log for insert with check (actor_id = auth.uid() and is_staff(array['admin','kyc','moderator','expert']));
+drop policy if exists audit_read on audit_log;
+create policy audit_read on audit_log for select using (is_staff(array['admin']));
+
+alter table thread_mutes enable row level security;
+drop policy if exists tm_own on thread_mutes;
+create policy tm_own on thread_mutes for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Keep reply counts on the thread so lists stay light.
+create or replace function sync_reply_count() returns trigger language plpgsql security definer set search_path = public as $$
+declare tid uuid := coalesce(new.thread_id, old.thread_id);
+begin
+  update threads set
+    reply_count = (select count(*) from messages where thread_id = tid and status = 'ok'),
+    last_activity = now()
+  where id = tid;
+  return null;
+end $$;
+drop trigger if exists reply_count_trg on messages;
+create trigger reply_count_trg after insert or delete or update of status on messages for each row execute function sync_reply_count();
+
+drop policy if exists hm_own on helpful_marks;
+create policy hm_own on helpful_marks for all using (user_id = auth.uid()) with check (user_id = auth.uid() and is_approved());
+drop policy if exists blk_own on blocks;
+create policy blk_own on blocks for all using (blocker_id = auth.uid()) with check (blocker_id = auth.uid());
+
+drop policy if exists mod_staff on moderation_events;
+create policy mod_staff on moderation_events for select using (is_staff(array['admin','moderator']));
+drop policy if exists rep_insert on reports;
+create policy rep_insert on reports for insert with check (reporter_id = auth.uid() and is_approved());
+drop policy if exists rep_staff on reports;
+create policy rep_staff on reports for select using (is_staff(array['admin','moderator']));
+
+drop policy if exists n_own on notifications;
+create policy n_own on notifications for select using (user_id = auth.uid());
+drop policy if exists n_own_update on notifications;
+create policy n_own_update on notifications for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists ps_own on push_subscriptions;
+create policy ps_own on push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists enq_admin on enquiry_weekly;
+create policy enq_admin on enquiry_weekly for all using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+drop policy if exists audit_admin on audit_log;
+create policy audit_admin on audit_log for select using (is_staff(array['admin']));
+
+-- authors view and rooms are readable by approved owners
+grant select on authors to authenticated;
+grant execute on function offer_aliases() to authenticated;
+grant execute on function more_aliases() to authenticated;
+grant execute on function choose_alias(uuid) to authenticated;
+
+-- helpful marks keep a running count on the message
+create or replace function bump_helpful() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then update messages set helpful_count = helpful_count + 1 where id = new.message_id;
+  else update messages set helpful_count = greatest(helpful_count - 1, 0) where id = old.message_id; end if;
+  return null;
+end $$;
+drop trigger if exists helpful_count_trg on helpful_marks;
+create trigger helpful_count_trg after insert or delete on helpful_marks for each row execute function bump_helpful();
+
+-- the thread's author (or an expert) can mark an answer as solved
+create or replace function mark_solved(msg uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  update messages m set solved = true
+   where m.id = msg and exists (select 1 from threads t where t.id = m.thread_id and (t.author_id = auth.uid() or my_role() in ('expert','admin')));
+  if not found then raise exception 'Not allowed'; end if;
+end $$;
+grant execute on function mark_solved(uuid) to authenticated;
+
+-- ============================================================ storage buckets
+-- Run in the SQL editor. Paths are '<owner_id>/...' so each owner can only reach their own files.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
+  ('owner-docs','owner-docs', false, 5242880, array['image/jpeg','image/png','image/webp','application/pdf']),
+  ('machine-photos','machine-photos', false, 5242880, array['image/jpeg','image/png','image/webp','application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "owner files read" on storage.objects;
+create policy "owner files read" on storage.objects for select
+  using (bucket_id in ('owner-docs','machine-photos') and ((storage.foldername(name))[1] = auth.uid()::text or is_staff(array['admin','kyc'])));
+drop policy if exists "owner files write" on storage.objects;
+create policy "owner files write" on storage.objects for insert
+  with check (bucket_id in ('owner-docs','machine-photos') and ((storage.foldername(name))[1] = auth.uid()::text or is_staff(array['admin'])));
+
+-- ============================================================ seed data
+insert into rooms (id, name, description, sort) values
+  ('general','General','Open conversation for all owners',1),
+  ('delhi-ncr','Delhi NCR','Local conditions, restrictions and sites',2),
+  ('breakdown-support','Breakdown Support','Ask an expert, fix a breakdown',3),
+  ('excavator-technical','Excavator - Technical','Technical questions on excavators',4)
+on conflict (id) do nothing;
+
+-- After the first admin signs in and enrols two-step verification, promote them once, by hand:
+--   update profiles set role = 'admin', status = 'approved' where mobile = '91XXXXXXXXXX';
+
+-- ============================================================ capacity checks for the admin panel
+create table if not exists app_settings (key text primary key, value text not null);
+alter table app_settings enable row level security;
+drop policy if exists as_admin on app_settings;
+create policy as_admin on app_settings for all using (is_staff(array['admin'])) with check (is_staff(array['admin']));
+insert into app_settings(key, value) values ('storage_limit_mb','1024'),('db_limit_mb','500'),('ai_monthly_cap','200000'),('names_warn','40'),('names_critical','15') on conflict do nothing;
+
+create or replace function admin_health() returns json language plpgsql security definer set search_path = public, storage as $$
+begin
+  if not is_staff(array['admin','kyc','moderator']) then raise exception 'Not allowed'; end if;
+  return json_build_object(
+    'names_free',   (select count(*) from alias_pool where status = 'free'),
+    'names_taken',  (select count(*) from alias_pool where status = 'taken'),
+    'storage_bytes', coalesce((select sum((metadata->>'size')::bigint) from storage.objects), 0),
+    'db_bytes',     pg_database_size(current_database()),
+    'owners_total', (select count(*) from profiles where role = 'owner'),
+    'owners_pending', (select count(*) from profiles where status = 'pending'),
+    'oldest_pending_hours', coalesce((select extract(epoch from now() - min(created_at)) / 3600 from profiles where status = 'pending'), 0),
+    'tech_overdue', (select count(*) from technician_requests where status = 'requested' and created_at < now() - interval '4 hours'),
+    'ai_calls',     coalesce((select calls from usage_counter where month = to_char(now(), 'YYYY-MM')), 0),
+    'held_items',   (select count(*) from threads where status = 'held') + (select count(*) from messages where status = 'held'),
+    'flagged_photos', (select count(*) from equipment_photos where flagged),
+    'parking_old',  (select count(*) from parking_requests where status = 'requested' and created_at < now() - interval '2 days')
+  );
+end $$;
+
+-- Used by the daily alert function (service role only).
+create or replace function storage_and_db_bytes() returns json language sql security definer set search_path = public, storage as $$
+  select json_build_object('storage_bytes', coalesce((select sum((metadata->>'size')::bigint) from storage.objects), 0), 'db_bytes', pg_database_size(current_database()))
+$$;
+revoke execute on function storage_and_db_bytes() from public, anon, authenticated;
+grant execute on function storage_and_db_bytes() to service_role;
+
+-- ============================================================ realtime (screens update by themselves; Supabase applies the row rules to these too)
+do $$
+declare t text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array['profiles','equipment','equipment_photos','equipment_proofs','orders','technician_requests','operator_requests','parking_locations','parking_requests','rooms','threads','messages','helpful_marks','blocks','thread_mutes','reports','moderation_events','notifications','kyc_documents','alias_pool','enquiry_weekly','app_settings'] loop
+      begin execute format('alter publication supabase_realtime add table %I', t); exception when duplicate_object then null; end;
+    end loop;
+  end if;
+end $$;
+
+-- ============================================================ lock the front door
+-- Anonymous visitors get no table, view or function access at all (the teaser comes from a server function).
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+revoke execute on all functions in schema public from public, anon;
+grant execute on all functions in schema public to authenticated, service_role;
+alter default privileges in schema public revoke all on tables from anon;
+alter default privileges in schema public revoke execute on functions from public, anon;
+-- Server-only tables are not reachable by signed-in users either.
+revoke all on otp_codes, usage_counter, post_log from anon, authenticated;

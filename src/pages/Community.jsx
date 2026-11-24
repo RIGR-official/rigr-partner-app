@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { db } from '../lib/db.js';
+import { useAuth, useRows } from '../lib/auth.jsx';
+import { startVoice, voiceSupported } from '../lib/voice.js';
+import { getLang, t, useLang } from '../lib/i18n.js';
+import { Chip, Spinner, fmtDate, useToast } from '../components/ui.jsx';
+
+const MAX = 500;
+const BLOCK_TEXT = {
+  abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
+  contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
+  link: 'Links to outside websites are not allowed. Only rigr.in links can be shared.',
+  rates: "Rates can't be discussed here. Please ask RIGR.", business: 'Please do not name your own business here.', spam: 'This looks like spam.',
+};
+const ago = (d) => { const s = Math.max(1, (Date.now() - new Date(d)) / 1000); if (s < 60) return 'now'; if (s < 3600) return `${Math.floor(s / 60)}m`; if (s < 86400) return `${Math.floor(s / 3600)}h`; return fmtDate(d); };
+
+function useAuthors() {
+  const { rows } = useRows('authors');
+  return useMemo(() => {
+    const byId = new Map((rows || []).map((a) => [a.id, a]));
+    const byAlias = new Map((rows || []).map((a) => [a.alias.toLowerCase(), a]));
+    return { list: rows || [], byId, byAlias };
+  }, [rows]);
+}
+
+// ------------------------------------------------------------------ composer
+// Checks the draft while typing so the verdict is ready when Send is pressed. The server checks again every time.
+function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors, selfId }) {
+  useLang();
+  const [title, setTitle] = useState('');
+  const [text, setText] = useState('');
+  const [check, setCheck] = useState(null);       // {text, v, c}
+  const [listening, setListening] = useState(false);
+  const [cool, setCool] = useState(false);
+  const [err, setErr] = useState('');
+  const stop = useRef(null);
+  const taRef = useRef(null);
+  const seq = useRef(0);
+
+  const full = `${title} ${text}`.trim();
+  useEffect(() => {
+    if (!full) { setCheck(null); return undefined; }
+    const my = ++seq.current;
+    const id = setTimeout(async () => {
+      try {
+        const r = await Promise.race([db.callFn('moderate', { text: full }), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 3000))]);
+        if (my === seq.current) setCheck({ text: full, v: r.v, c: r.c });
+      } catch { if (my === seq.current) setCheck({ text: full, v: 'unknown' }); }
+    }, 450);
+    return () => clearTimeout(id);
+  }, [full]);
+
+  const manualTags = useMemo(() => {
+    const names = [...text.matchAll(/@([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase());
+    return [...new Set(names)].map((n) => authors.byAlias.get(n)).filter((a) => a && a.id !== selfId);
+  }, [text, authors, selfId]);
+  const tooManyTags = manualTags.length > 3;
+
+  const typing = /@([\p{L}\p{N}_]*)$/u.exec(text);
+  const suggestions = typing ? authors.list.filter((a) => a.id !== selfId && a.alias.toLowerCase().startsWith(typing[1].toLowerCase())).slice(0, 5) : [];
+  const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
+
+  const blocked = check && check.text === full && check.v === 'block';
+  const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !tooManyTags && !cool;
+
+  const mic = () => {
+    if (listening) { stop.current?.(); return; }
+    setListening(true);
+    const base = text ? `${text} ` : '';
+    stop.current = startVoice({
+      lang: getLang() === 'hi' ? 'hi-IN' : 'en-IN',
+      onText: (tx) => setText((base + tx).slice(0, MAX)),
+      onEnd: () => setListening(false),
+      onError: () => { setListening(false); setErr('Voice typing is not available here. You can type instead.'); },
+    });
+  };
+
+  const send = async (e) => {
+    e.preventDefault();
+    if (!canSend) return;
+    setErr(''); setCool(true); setTimeout(() => setCool(false), 3000); // about one message per 3 seconds
+    const payload = { title: title.trim(), text: text.trim(), tagged: manualTags.slice(0, 3).map((a) => a.id) };
+    setTitle(''); setText(''); setCheck(null);
+    const res = await onSend(payload);
+    if (res && res.ok === false) { setText(payload.text); setTitle(payload.title); setErr(BLOCK_TEXT[res.verdict?.c] || 'This message cannot be posted.'); }
+  };
+
+  return (
+    <form className="composer stack" onSubmit={send} noValidate>
+      {replyTo && <div className="row between small"><span>Replying to <b>@{replyTo}</b></span><button type="button" className="linkbtn" onClick={onCancel}>{t('Cancel')}</button></div>}
+      {withTitle && <input aria-label="Title" placeholder="Title" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />}
+      <div className="row" style={{ alignItems: 'flex-end' }}>
+        <textarea ref={taRef} className="grow" aria-label="Message" rows={withTitle ? 3 : 2} maxLength={MAX} placeholder={replyTo ? 'Write a reply' : 'Write here. Use @ to tag someone.'} value={text} onChange={(e) => setText(e.target.value)} />
+        {voiceSupported() && <button type="button" className={`btn icon ${listening ? 'primary' : ''}`} onClick={mic} aria-pressed={listening} aria-label="Voice typing">{listening ? '■' : '🎤'}</button>}
+        <button className="btn primary" disabled={!canSend}>{t('Send')}</button>
+      </div>
+      {suggestions.length > 0 && <div className="suggest" role="listbox">{suggestions.map((a) => <button type="button" key={a.id} role="option" onClick={() => pick(a)}>@{a.alias}</button>)}</div>}
+      <div className="row between small muted"><span>{text.length}/{MAX}</span><span>{tooManyTags ? 'You can tag up to 3 people.' : ''}</span></div>
+      {blocked && <div className="field-error" role="alert">{BLOCK_TEXT[check.c] || 'This message cannot be posted.'}</div>}
+      {err && !blocked && <div className="field-error" role="alert">{err}</div>}
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ rooms
+export default function Community() {
+  useLang();
+  const { rows: rooms } = useRows('rooms', { order: ['sort', true] });
+  const { rows: notes } = useRows('notifications', { eq: { read: false } });
+  return (
+    <div className="stack">
+      <div className="row between"><h1>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
+      <p className="small muted">Owners only. You appear by your community name. Please do not share phone numbers, rates or outside links.</p>
+      {(notes || []).length > 0 && <div className="alert-ok small">You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
+      {!rooms ? <Spinner /> : rooms.map((r) => (
+        <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ one room
+export function Room() {
+  useLang();
+  const { roomId } = useParams();
+  const { profile } = useAuth();
+  const nav = useNavigate();
+  const authors = useAuthors();
+  const { rows: rooms } = useRows('rooms');
+  const room = rooms?.find((r) => r.id === roomId);
+  const { rows: threads } = useRows('threads', { eq: { room_id: roomId, status: 'ok' }, limit: 200 }, [roomId]);
+  const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
+  const [composing, setComposing] = useState(false);
+  const [toast, setToast, toastEl] = useToast();
+  const blocked = new Set((blocks || []).map((b) => b.blocked_id));
+  const [mine, setMine] = useState(null);
+  const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned) || (b.last_activity || b.created_at).localeCompare(a.last_activity || a.created_at)).slice(0, 20), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const post = async ({ title, text, tagged }) => {
+    const res = await db.callFn('post', { roomId, title, text, tagged });
+    if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/t/${res.id}`); }
+    return res;
+  };
+  return (
+    <div className="stack">
+      {toastEl}
+      <div className="row"><Link to="/app/community" className="linkbtn" aria-label="Back">←</Link><h1>{room?.name || ''}</h1></div>
+      {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
+        : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => setComposing(false)} />}
+      {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
+        const a = authors.byId.get(th.author_id);
+        return (
+          <Link key={th.id} to={`/app/community/t/${th.id}`} className="card thread">
+            <div className="row wrap-r">{th.pinned && <Chip kind="orange">Pinned</Chip>}{th.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
+            <strong>{th.title}</strong>
+            <span className="small muted">{a?.alias || 'RIGR'} · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ one thread
+function buildTree(msgs, sort) {
+  const kids = new Map();
+  msgs.forEach((m) => { const k = m.parent_id || 'root'; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(m); });
+  const cmp = sort === 'helpful' ? (a, b) => (b.helpful_count - a.helpful_count) || a.created_at.localeCompare(b.created_at) : (a, b) => b.created_at.localeCompare(a.created_at);
+  kids.get('root')?.sort(cmp);
+  kids.forEach((v, k) => { if (k !== 'root') v.sort((a, b) => a.created_at.localeCompare(b.created_at)); });
+  return kids;
+}
+
+export function ThreadView() {
+  useLang();
+  const { threadId } = useParams();
+  const { profile, isStaff } = useAuth();
+  const authors = useAuthors();
+  const { rows: ths } = useRows('threads', { eq: { id: threadId } }, [threadId]);
+  const { rows: msgs } = useRows('messages', { eq: { thread_id: threadId }, limit: 300 }, [threadId]);
+  const { rows: marks, reload: reloadMarks } = useRows('helpful_marks', { eq: { user_id: profile.id } });
+  const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
+  const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { user_id: profile.id, thread_id: threadId } }, [threadId]);
+  const [sort, setSort] = useState('helpful');
+  const [replyTo, setReplyTo] = useState(null); // message
+  const [pending, setPending] = useState([]);
+  const [open, setOpen] = useState({});
+  const [toast, setToast, toastEl] = useToast();
+  const thread = ths?.[0];
+  const blocked = useMemo(() => new Set((blocks || []).map((b) => b.blocked_id)), [blocks]);
+
+  useEffect(() => { // mark this thread's notifications read
+    db.from('notifications').update({ read: true }, { eq: { user_id: profile.id, ref_id: threadId, read: false } }).catch(() => {});
+  }, [threadId, profile.id]);
+
+  const visible = useMemo(() => (msgs || []).filter((m) => !blocked.has(m.author_id) && (m.status === 'ok' || m.author_id === profile.id)), [msgs, blocked, profile.id]);
+  const tree = useMemo(() => buildTree(visible, sort), [visible, sort]);
+  if (!ths || !msgs) return <Spinner />;
+  if (!thread) return <div className="stack"><Link to="/app/community" className="linkbtn">← Back</Link><p className="muted">This post is not available.</p></div>;
+
+  const isOP = (id) => id === thread.author_id;
+  const iAmOP = thread.author_id === profile.id;
+  const muted = (mutes || []).length > 0;
+
+  const send = async ({ text, tagged }) => {
+    const target = replyTo;
+    const parentId = target ? (target.depth >= 2 ? target.parent_id : target.id) : null;
+    const key = `p${Date.now()}`;
+    setPending((p) => [...p, { key, text, parentId, state: 'sent' }]); // single tick: instantly visible to the sender
+    setReplyTo(null);
+    const res = await db.callFn('post', { threadId, parentId, text, tagged, autoTag: target?.author_id });
+    setPending((p) => p.filter((x) => x.key !== key));
+    if (res.ok === false) return res;
+    if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
+    return res;
+  };
+
+  const markHelpful = async (m) => {
+    const has = (marks || []).some((x) => x.message_id === m.id);
+    if (has) await db.from('helpful_marks').delete({ eq: { message_id: m.id, user_id: profile.id } });
+    else await db.from('helpful_marks').insert({ message_id: m.id, user_id: profile.id });
+    reloadMarks();
+  };
+  const solve = async (m) => { try { await db.rpc('mark_solved', { msg: m.id }); setToast('Marked as the fix.'); } catch (e) { setToast(e.message); } };
+  const del = async (m) => { await db.from('messages').delete({ eq: { id: m.id } }); setToast('Deleted.'); };
+  const block = async (m) => { await db.from('blocks').insert({ blocker_id: profile.id, blocked_id: m.author_id }); setToast('Blocked. You will no longer see their messages.'); };
+  const report = async (m) => { await db.from('reports').insert({ message_id: m.id, reporter_id: profile.id, reason: 'reported' }); setToast('Reported to RIGR. Thank you.'); };
+  const toggleMute = async () => {
+    if (muted) await db.from('thread_mutes').delete({ eq: { user_id: profile.id, thread_id: threadId } });
+    else await db.from('thread_mutes').insert({ user_id: profile.id, thread_id: threadId });
+    reloadMutes();
+  };
+
+  const Node = ({ m, depth }) => {
+    const a = authors.byId.get(m.author_id);
+    const mine = m.author_id === profile.id;
+    const kids = tree.get(m.id) || [];
+    const key = m.id;
+    const collapsed = kids.length > 2 && !open[key];
+    const shown = collapsed ? kids.slice(0, 2) : kids;
+    const marked = (marks || []).some((x) => x.message_id === m.id);
+    const tagNames = (m.tagged || []).map((id) => authors.byId.get(id)?.alias).filter(Boolean);
+    const pend = pending.filter((p) => p.parentId === m.id);
+    return (
+      <div className={`msg d${Math.min(depth, 2)} ${m.solved ? 'solved' : ''}`}>
+        <div className="meta">
+          <b>{a?.alias || 'Member'}</b>
+          {isOP(m.author_id) && <Chip>OP</Chip>}
+          {a?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
+          {m.solved && <Chip kind="ok">Fix</Chip>}
+          <span className="muted">{ago(m.created_at)}</span>
+          {mine && <span className="ticks" aria-label={m.status === 'ok' ? 'Delivered' : 'Under review'}>{m.status === 'ok' ? '✓✓' : 'Under review'}</span>}
+        </div>
+        {tagNames.length > 0 && <div className="small tags">{tagNames.map((n) => `@${n}`).join(' ')}</div>}
+        <p>{m.body}</p>
+        <div className="row wrap-r small actions">
+          <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
+          <button className="linkbtn" onClick={() => setReplyTo({ ...m, depth, alias: a?.alias })}>{t('Reply')}</button>
+          {(iAmOP || isStaff) && !m.solved && !mine && <button className="linkbtn" onClick={() => solve(m)}>Mark as the fix</button>}
+          {mine ? <button className="linkbtn" onClick={() => del(m)}>{t('Delete')}</button> : (<><button className="linkbtn" onClick={() => block(m)}>Block</button><button className="linkbtn" onClick={() => report(m)}>Report</button></>)}
+        </div>
+        {shown.map((k) => <Node key={k.id} m={k} depth={depth + 1} />)}
+        {pend.map((p) => <PendingMsg key={p.key} p={p} depth={depth + 1} />)}
+        {collapsed && <button className="linkbtn small" onClick={() => setOpen({ ...open, [key]: true })}>Show {kids.length - 2} more {kids.length - 2 === 1 ? 'reply' : 'replies'}</button>}
+      </div>
+    );
+  };
+  const rootPending = pending.filter((p) => !p.parentId);
+  const a0 = authors.byId.get(thread.author_id);
+  const roots = tree.get('root') || [];
+
+  return (
+    <div className="stack">
+      {toastEl}
+      <div className="row between"><Link to={`/app/community/${thread.room_id}`} className="linkbtn">← Back</Link>{iAmOP && <button className="linkbtn" onClick={toggleMute}>{muted ? 'Unmute replies' : 'Mute replies'}</button>}</div>
+      <article className="card stack">
+        <div className="row wrap-r">{thread.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
+        <h1>{thread.title}</h1>
+        <div className="meta"><b>{a0?.alias || 'RIGR'}</b><Chip>OP</Chip>{a0?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}<span className="muted">{ago(thread.created_at)}</span></div>
+        <p>{thread.body}</p>
+      </article>
+      <div className="row between"><strong>{roots.length} {roots.length === 1 ? 'reply' : 'replies'}</strong>
+        <label className="small" style={{ margin: 0 }}>Sort <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ width: 'auto', padding: '.3rem' }}><option value="helpful">Most “This fixed it”</option><option value="new">Newest</option></select></label></div>
+      <Composer authors={authors} selfId={profile.id} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
+      {roots.map((m) => <Node key={m.id} m={m} depth={0} />)}
+      {rootPending.map((p) => <PendingMsg key={p.key} p={p} depth={0} />)}
+    </div>
+  );
+}
+
+function PendingMsg({ p, depth }) {
+  return (<div className={`msg d${Math.min(depth, 2)} pending`}><div className="meta"><b>You</b><span className="ticks" aria-label="Sending">✓</span></div><p>{p.text}</p></div>);
+}
+
+// ------------------------------------------------------------------ fixes library
+export function Fixes() {
+  useLang();
+  const { rows: solved } = useRows('messages', { eq: { solved: true, status: 'ok' } });
+  const { rows: threads } = useRows('threads');
+  const [q, setQ] = useState('');
+  const items = useMemo(() => {
+    const tm = new Map((threads || []).map((x) => [x.id, x]));
+    return (solved || []).map((m) => ({ m, th: tm.get(m.thread_id) })).filter((x) => x.th)
+      .filter((x) => !q || `${x.th.title} ${x.th.body} ${x.m.body}`.toLowerCase().includes(q.toLowerCase()));
+  }, [solved, threads, q]);
+  return (
+    <div className="stack">
+      <div className="row"><Link to="/app/community" className="linkbtn" aria-label="Back">←</Link><h1>Fixes library</h1></div>
+      <p className="small muted">Questions that were solved, with names removed. Search before you ask.</p>
+      <input type="search" aria-label="Search fixes" placeholder="Search, e.g. hydraulic, starter" value={q} onChange={(e) => setQ(e.target.value)} />
+      {!solved || !threads ? <Spinner /> : items.length === 0 ? <p className="muted center">No fixes found yet.</p> : items.slice(0, 20).map(({ m, th }) => (
+        <Link key={m.id} to={`/app/community/t/${th.id}`} className="card stack" style={{ color: 'inherit', textDecoration: 'none' }}>
+          <strong>{th.title}</strong><p className="small muted">{th.body}</p><p className="small"><Chip kind="ok">Fix</Chip> {m.body}</p>
+        </Link>
+      ))}
+    </div>
+  );
+}
