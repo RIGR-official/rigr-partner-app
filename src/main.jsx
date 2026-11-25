@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { AuthProvider } from './lib/auth.jsx';
 import { initInstall } from './lib/install.js';
+import { startTranslator } from './lib/i18n.js';
 import './styles.css';
 
 initInstall();
@@ -20,3 +21,5 @@ createRoot(document.getElementById('root')).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+startTranslator();

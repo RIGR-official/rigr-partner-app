@@ -28,9 +28,9 @@ export default function Orders() {
     <div className="stack">
       {toastEl}
       <h1>{t('Order History')}</h1>
-      <p className="small muted">The renter's name is not shown. RIGR handles the renter and sends you the payment advice.</p>
+      <p className="small muted">RIGR handles the renter and sends the payment advice.</p>
       {!orders ? <Spinner /> : orders.length === 0 ? (
-        <div className="card center"><p><strong>No orders yet.</strong></p><p className="small muted">When RIGR places one of your machines on hire, it shows up here with its payment advice.</p></div>
+        <div className="card center"><p><strong>No orders yet.</strong></p><p className="small muted">Orders appear here with payment advice.</p></div>
       ) : orders.map((o) => (
         <article key={o.id} className="card stack">
           <div className="row between"><strong>Order {o.order_no}</strong><strong>{fmtMoney(o.amount)}</strong></div>

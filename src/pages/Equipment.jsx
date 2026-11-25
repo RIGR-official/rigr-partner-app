@@ -51,7 +51,7 @@ export default function EquipmentList() {
       {toastEl}
       <div className="row between"><h1>{t('Equipment')}</h1><Link className="btn primary" to="/app/equipment/new">+ {t('Add machine')}</Link></div>
       {machines.length === 0 && (
-        <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add your first machine. It goes live after 3 photos, a monthly rate and proof of ownership, and a quick RIGR check.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
+        <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
       )}
       {machines.map((m) => {
         const ph = (photos || []).filter((p) => p.equipment_id === m.id);
@@ -120,7 +120,7 @@ function TechSheet({ machine, onClose }) {
   return (
     <Sheet title="Request a technician" onClose={onClose}>
       {done ? (
-        <div className="stack"><div className="alert-ok">Request sent. RIGR will acknowledge within 2 business hours and the visit is planned within 48 hours.</div><button className="btn primary block" onClick={onClose}>Done</button></div>
+        <div className="stack"><div className="alert-ok">Request sent. RIGR replies within 2 business hours.</div><button className="btn primary block" onClick={onClose}>Done</button></div>
       ) : (
         <form onSubmit={send} className="stack">
           <p className="small muted">{machine.make_model}. Visit and labour are free. Parts are not covered unless RIGR agrees otherwise.</p>
@@ -151,7 +151,7 @@ function OpSheet({ machine, onClose }) {
   return (
     <Sheet title="Request an operator" onClose={onClose}>
       {done ? (
-        <div className="stack"><div className="alert-ok">Request sent. RIGR will find a suitable operator and pass the contact details to you directly.</div><button className="btn primary block" onClick={onClose}>Done</button></div>
+        <div className="stack"><div className="alert-ok">Request sent. RIGR will find an operator.</div><button className="btn primary block" onClick={onClose}>Done</button></div>
       ) : (
         <form onSubmit={send} className="stack">
           <p className="small muted">{machine.make_model}. RIGR connects you with an operator at no fee. You pay the operator's monthly salary directly.</p>
@@ -233,7 +233,7 @@ export function EquipmentForm() {
         const path = await db.upload('machine-photos', `${profile.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
         const [row] = await db.from('equipment_photos').insert({ equipment_id: id, path });
         const chk = await db.callFn('photo-check', { photoId: row.id }).catch(() => ({}));
-        if (chk.rejected) setErr('One photo was removed because it is not allowed. Please upload a normal photo of the machine.');
+        if (chk.rejected) setErr('One photo was removed. Upload a normal machine photo.');
       }
       await reload();
     } catch (x) { setErr(x.message); }
@@ -279,7 +279,7 @@ export function EquipmentForm() {
         <div>
           <label htmlFor="rt">Monthly rate (₹)</label>
           <input id="rt" type="number" inputMode="numeric" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
-          <p className="hint">One monthly rate. Diesel, driver stay and transportation are excluded; RIGR shows those to the renter directly.</p>
+          <p className="hint">Monthly rate. Diesel, driver stay and transport are excluded.</p>
         </div>
         <details className="card"><summary><strong>Private details</strong> <span className="small muted">(only RIGR sees these)</span></summary>
           <div className="stack" style={{ marginTop: '.6rem' }}>
@@ -301,12 +301,12 @@ export function EquipmentForm() {
               {photos.map((p) => (<div key={p.id} className="photo"><Thumb path={p.path} alt="Machine" /><button type="button" className="x" aria-label="Remove photo" onClick={() => removePhoto(p)}>✕</button>{p.flagged && <span className="chip warn">Under review</span>}</div>))}
               {photos.length < 8 && (<label className="photo add">{busy === 'photo' ? '...' : '+ Add'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhotos(e.target.files)} /></label>)}
             </div>
-            <p className="hint">Clear photos of the whole machine, no phone numbers or writing on a board. Photos are shrunk on your phone and location data is removed.</p>
+            <p className="hint">Clear photos of the whole machine. No phone numbers.</p>
           </section>
 
           <section className="card stack">
             <h2>Proof of ownership</h2>
-            <p className="small muted">Registration certificate (RC), or current insurance copy in your business name together with the purchase invoice.</p>
+            <p className="small muted">RC, or insurance plus purchase invoice.</p>
             {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => (
               <div key={k} className="row between">
                 <div><strong className="small">{label}</strong><div>{has(k) ? <Chip kind="ok">Uploaded</Chip> : <Chip>Not added</Chip>}</div></div>
@@ -323,7 +323,7 @@ export function EquipmentForm() {
               <li className={r.proof ? 'done' : ''}>{r.proof ? '✔' : '○'} Proof of ownership</li>
             </ul>
             {m.status === 'pending' && <div className="alert-ok">RIGR is checking this machine. You will be told when it is live.</div>}
-            {m.status === 'live' && <div className="alert-ok">This machine is live. Changes to details or rate go back for a quick check.</div>}
+            {m.status === 'live' && <div className="alert-ok">Live. Changes need a quick RIGR check.</div>}
             {canSubmit && <button className="btn primary block" disabled={!!busy} onClick={submit}>Send for review</button>}
             {!r.ready && m.status !== 'live' && <p className="small muted">Finish the checklist to send this machine for review.</p>}
           </section>

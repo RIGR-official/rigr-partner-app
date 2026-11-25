@@ -26,6 +26,16 @@ export function Sheet({ title, onClose, children }) {
   );
 }
 
+export function Brand({ to = '/', admin = false, onLight = false }) {
+  const img = <img src={onLight ? '/rigr-logo-navy.svg' : '/rigr-logo-white.svg'} alt="RIGR" width="97" height="37" />;
+  return (
+    <span className="brand">
+      {to ? <Link to={to} aria-label="RIGR Home">{img}</Link> : img}
+      {admin && <small>Admin</small>}
+    </span>
+  );
+}
+
 export function LangSwitch() {
   useLang();
   return (
@@ -37,7 +47,7 @@ export function PolicyFooter() {
   useLang();
   return (
     <div className="footer">
-      <p>RIGR keeps everything on this platform. Sharing phone numbers, outside links or rates, abuse and misuse lead to a block.</p>
+      <p>Avoid Sharing Links, Phone Numbers, Rates for Your Own Security. Misuse or Abuse May Lead to a Block.</p>
       <Link to="/privacy">{t('Privacy policy')}</Link> · <Link to="/terms">{t('Usage terms')}</Link>
     </div>
   );
@@ -87,11 +97,11 @@ export function InstallBanner({ withBar = true }) {
       {isInAppBrowser() ? (
         <p className="small">Open this page in Chrome or Safari to add RIGR to your home screen.</p>
       ) : isIos() ? (
-        <p className="small">Tap the Share icon, then “Add to Home Screen”. It opens like an app and lets you get notifications.</p>
+        <p className="small">Tap Share, then “Add to Home Screen”.</p>
       ) : native ? (
         <p className="small">Open RIGR in one tap, like an app, from your home screen.</p>
       ) : (
-        <p className="small">Use your browser menu and choose “Install app” or “Add to Home screen”.</p>
+        <p className="small">Open the browser menu, then tap “Install App”.</p>
       )}
       <div className="row wrap-r">
         {native && !isIos() && <button className="btn primary" onClick={async () => { const ok = await installNow(); if (ok) setShow(false); }}>{t('Add')}</button>}

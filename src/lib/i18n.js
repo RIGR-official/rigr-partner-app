@@ -1,33 +1,96 @@
-// Screens are written in English; this table gives the Hindi. The English text itself is the key.
-// The Hindi wording is a first draft and needs a native-speaker review before launch.
+// Screens are written in English. hi.js holds the Hindi (everyday words). The English text is the key.
+// A small DOM pass translates every screen, so no text is missed; t() is still used where the text is built in code.
 import { useSyncExternalStore } from 'react';
+import { HI, HI_PATTERNS } from './hi.js';
 
-const HI = {
-  'Equipment': 'मशीनें', 'Community': 'समुदाय', 'Orders': 'ऑर्डर', 'Parking': 'पार्किंग',
-  'List Equipment': 'मशीन जोड़ें', 'Order History': 'ऑर्डर इतिहास', 'Free Parking': 'मुफ़्त पार्किंग',
-  'Add machine': 'मशीन जोड़ें', 'Available': 'उपलब्ध', 'Not available': 'उपलब्ध नहीं',
-  'Request technician (Free)': 'तकनीशियन बुलाएँ (मुफ़्त)', 'Request operator': 'ऑपरेटर बुलाएँ',
-  'Join': 'जुड़ें', 'Join with your mobile number': 'अपने मोबाइल नंबर से जुड़ें', 'Log in': 'लॉग इन',
-  'Mobile number': 'मोबाइल नंबर', 'Send code': 'कोड भेजें', 'Verify': 'जाँचें', 'Continue': 'आगे बढ़ें',
-  'Business name': 'व्यवसाय का नाम', 'Email (optional)': 'ईमेल (वैकल्पिक)', 'Submit': 'जमा करें',
-  'Save': 'सहेजें', 'Cancel': 'रद्द करें', 'Back': 'वापस', 'Send': 'भेजें', 'Reply': 'जवाब दें',
-  'Monthly rate (₹)': 'मासिक किराया (₹)', 'Diesel, driver stay and transportation are excluded; RIGR shows these directly.': 'डीज़ल, ड्राइवर का रहना और ढुलाई शामिल नहीं हैं; RIGR इन्हें सीधे दिखाता है।',
-  'Photos': 'फ़ोटो', 'Proof of ownership': 'मालिकाना हक़ का सबूत', 'Year': 'वर्ष', 'City': 'शहर',
-  'Download advice': 'पेमेंट एडवाइस डाउनलोड करें', 'Payment advice': 'पेमेंट एडवाइस',
-  'Add to home screen': 'होम स्क्रीन पर जोड़ें', 'Add': 'जोड़ें', 'Not now': 'अभी नहीं', 'Already added': 'पहले से जोड़ा है',
-  'Privacy policy': 'गोपनीयता नीति', 'Usage terms': 'उपयोग की शर्तें', 'Language': 'भाषा',
-  'Notifications': 'सूचनाएँ', 'Log out': 'लॉग आउट', 'Pending review': 'समीक्षा जारी है',
-  'Start a thread': 'नया थ्रेड शुरू करें', 'Title': 'शीर्षक', 'Write a message': 'संदेश लिखें',
-  'Speak': 'बोलकर लिखें', 'Listening...': 'सुन रहा है...', 'This fixed it': 'इससे हल हुआ',
-  'Request made': 'अनुरोध भेजा गया', 'Operator provided': 'ऑपरेटर उपलब्ध कराया गया',
-};
+const norm = (s) => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
+const HIL = Object.fromEntries(Object.entries(HI).map(([k, v]) => [norm(k), v]));
 
 let lang = 'en';
 try { lang = localStorage.getItem('rigr_lang') || 'en'; } catch { /* ignore */ }
 const subs = new Set();
-export function setLang(l) { lang = l; try { localStorage.setItem('rigr_lang', l); } catch { /* ignore */ } subs.forEach((f) => f()); }
+export function setLang(l) {
+  lang = l;
+  try { localStorage.setItem('rigr_lang', l); } catch { /* ignore */ }
+  subs.forEach((f) => f());
+  applyAll();
+}
 export const getLang = () => lang;
-export function t(en) { return lang === 'hi' ? HI[en] || en : en; }
+
+function lookup(en) {
+  const key = norm(en);
+  if (!key) return null;
+  if (HIL[key]) return HIL[key];
+  for (const [re, fn] of HI_PATTERNS) {
+    const m = String(en).trim().match(re);
+    if (m) return fn(m);
+  }
+  return null;
+}
+export function t(en) { return lang === 'hi' ? lookup(en) || en : en; }
 export function useLang() {
   return useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, () => lang);
+}
+
+// ---- DOM pass (text nodes and a few attributes) ----
+const textRec = new WeakMap(); // node -> { en, hi }
+const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'];
+const attrRec = new WeakMap(); // element -> { attr: { en, hi } }
+let busy = false;
+
+function doText(node) {
+  const v = node.nodeValue;
+  const rec = textRec.get(node);
+  if (lang !== 'hi') { if (rec && v === rec.hi) node.nodeValue = rec.en; textRec.delete(node); return; }
+  if (rec && v === rec.hi) return;
+  const lead = v.match(/^\s*/)[0]; const trail = v.match(/\s*$/)[0];
+  const hi = lookup(v);
+  if (hi) { const out = lead + hi + trail; textRec.set(node, { en: v, hi: out }); node.nodeValue = out; } else textRec.delete(node);
+}
+function doAttrs(el) {
+  let rec = attrRec.get(el);
+  for (const a of ATTRS) {
+    const v = el.getAttribute?.(a);
+    if (v == null) continue;
+    const r = rec?.[a];
+    if (lang !== 'hi') { if (r && v === r.hi) el.setAttribute(a, r.en); if (rec) delete rec[a]; continue; }
+    if (r && v === r.hi) continue;
+    const hi = lookup(v);
+    if (hi) { rec = rec || {}; rec[a] = { en: v, hi }; attrRec.set(el, rec); el.setAttribute(a, hi); } else if (rec) delete rec[a];
+  }
+}
+function walk(root) {
+  if (!root) return;
+  if (root.nodeType === 3) { doText(root); return; }
+  if (root.nodeType !== 1) return;
+  const tag = root.tagName;
+  if (tag === 'SCRIPT' || tag === 'STYLE' || root.hasAttribute('data-no-translate')) return;
+  doAttrs(root);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  let n = w.nextNode();
+  while (n) {
+    if (n.nodeType === 3) doText(n);
+    else if (!(n.tagName === 'SCRIPT' || n.tagName === 'STYLE' || n.hasAttribute('data-no-translate'))) doAttrs(n);
+    n = w.nextNode();
+  }
+}
+function applyAll() {
+  if (typeof document === 'undefined' || !document.body) return;
+  busy = true; walk(document.body); busy = false;
+  document.documentElement.lang = lang === 'hi' ? 'hi' : 'en';
+}
+export function startTranslator() {
+  if (typeof document === 'undefined' || !document.body) return;
+  applyAll();
+  new MutationObserver((list) => {
+    if (busy) return;
+    busy = true;
+    try {
+      for (const m of list) {
+        if (m.type === 'characterData') doText(m.target);
+        else if (m.type === 'attributes') doAttrs(m.target);
+        else m.addedNodes.forEach(walk);
+      }
+    } finally { busy = false; }
+  }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }

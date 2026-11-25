@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { DemoFlag, Spinner } from '../../components/ui.jsx';
+import { Brand, DemoFlag, Spinner } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings } from './Queues.jsx';
 
@@ -32,7 +32,7 @@ export default function Admin() {
   return (
     <div className="admin">
       <DemoFlag />
-      <header className="topbar"><span className="brand">RIG<b>R</b> <small>Admin</small></span><div className="row"><span className="small muted">{profile.role}</span><button className="linkbtn" onClick={() => db.auth.signOut()}>Log out</button></div></header>
+      <header className="topbar"><Brand to={null} admin /><div className="row"><span className="small muted">{profile.role}</span><button className="linkbtn" onClick={() => db.auth.signOut()}>Log out</button></div></header>
       <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} />
       <main className="wrap wide"><AdminAlerts go={setTab} role={profile.role} /><View me={profile} /></main>
     </div>
@@ -110,8 +110,8 @@ function StaffLogin({ notStaff }) {
   return (
     <main className="wrap nobar stack" style={{ maxWidth: 420, margin: '0 auto', paddingTop: '2rem' }}>
       <DemoFlag />
-      <span className="brand">RIG<b>R</b> <small>Admin</small></span>
-      <h1>Staff login</h1>
+      <Brand to={null} admin onLight />
+      <h1>Staff Login</h1>
       {notStaff && <div className="alert-error">This account is not a staff account.</div>}
       <form onSubmit={submit} className="stack">
         <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>

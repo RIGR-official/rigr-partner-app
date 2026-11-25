@@ -21,8 +21,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* top bar */
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: .6rem 1rem; padding-top: calc(.6rem + env(safe-area-inset-top, 0px)); }
-.topbar a, .topbar button { color: #fff; } .brand { font-weight: 800; letter-spacing: .04em; text-decoration: none; font-size: 1.15rem; }
-.brand b { color: var(--orange); }
+.topbar a, .topbar button { color: #fff; } .brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; line-height: 0; }
+.brand img { display: block; height: 37px; width: auto; }
+.brand small { font-size: .8rem; font-weight: 700; line-height: 1; opacity: .8; text-transform: capitalize; }
 .linkbtn { background: none; border: 0; padding: .5rem; min-height: 44px; cursor: pointer; text-decoration: underline; }
 
 /* buttons and forms */
@@ -170,3 +171,24 @@ table.table { display: block; overflow-x: auto; }
 
 .topbar .muted, .topbar .small { color: #c9d3e3; }
 :not(.switch) > input[type=checkbox], input[type=radio] { width: 22px; height: 22px; accent-color: var(--orange); flex: none; }
+
+/* Title Case on short interface text (headings, buttons, labels, chips, tabs) */
+h1, h2, h3, h4, .btn, button, label, .chip, .tabbar a, th, legend, summary, .lock-badge, .benefits-title { text-transform: capitalize; }
+.brand small, .benefits li { text-transform: capitalize; }
+
+/* Landing header with partner benefits */
+.hero h1 { text-transform: none; }
+.benefits-title { font-weight: 800; margin: .4rem 0 .4rem; color: #fff; }
+.benefits { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .45rem .75rem; }
+.benefits li { display: flex; gap: .45rem; align-items: center; font-weight: 600; font-size: .95rem; }
+.benefits li::before { content: ""; flex: none; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: var(--orange) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231a1205' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E") center / 70% no-repeat; }
+
+.miss-list { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.miss-list li { display: flex; gap: .55rem; align-items: center; font-weight: 600; }
+.miss-list li::before { content: ""; flex: none; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: var(--navy) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E") center / 70% no-repeat; }
+
+.footer a, .linkbtn, .topbar a { text-transform: capitalize; }
+.brand a { text-transform: none; }
+
+label.row, label.row span, label.row a { text-transform: none; }
+label.row:has(input[type=checkbox]:not([role])) { text-transform: none; }

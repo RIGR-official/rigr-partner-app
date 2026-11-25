@@ -5,7 +5,7 @@ import { DEMO } from '../lib/config.js';
 import { normMobile } from '../lib/validate.js';
 import { t, useLang } from '../lib/i18n.js';
 import { useAuth } from '../lib/auth.jsx';
-import { DemoFlag, LangSwitch } from '../components/ui.jsx';
+import { Brand, DemoFlag, LangSwitch } from '../components/ui.jsx';
 
 export default function Login() {
   useLang();
@@ -42,15 +42,15 @@ export default function Login() {
   return (
     <div>
       <DemoFlag />
-      <header className="topbar"><Link to="/" className="brand">RIG<b>R</b></Link><LangSwitch /></header>
+      <header className="topbar"><Brand /><LangSwitch /></header>
       <main className="wrap nobar stack">
         <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
         {!sent ? (
           <form onSubmit={send} className="stack" noValidate>
-            <div><label htmlFor="mob">{t('Mobile number')}</label><input id="mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={mobile} onChange={(e) => setMobile(e.target.value)} /><p className="hint">We send a one-time code on WhatsApp.</p></div>
+            <div><label htmlFor="mob">{t('Mobile number')}</label><input id="mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={mobile} onChange={(e) => setMobile(e.target.value)} /><p className="hint">Code comes on WhatsApp.</p></div>
             {err && <div className="field-error" role="alert">{err}</div>}
             <button className="btn primary block" disabled={busy}>{busy ? '...' : t('Send code')}</button>
-            {sp.get('join') && (<div className="card"><strong>Keep these ready</strong><ul className="small" style={{ margin: '.3rem 0 0', paddingLeft: '1.1rem' }}><li>PAN and GST number, with a photo of each</li><li>A cancelled cheque or bank proof</li><li>Business address proof</li></ul><p className="small muted">You can stop and finish later; we save your progress.</p></div>)}
+            {sp.get('join') && (<div className="card"><strong>Keep Ready</strong><ul className="small" style={{ margin: '.3rem 0 0', paddingLeft: '1.1rem' }}><li>PAN and GST (photo)</li><li>Cancelled cheque</li><li>Address proof</li></ul></div>)}
           </form>
         ) : (
           <form onSubmit={verify} className="stack" noValidate>

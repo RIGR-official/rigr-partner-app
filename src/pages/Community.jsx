@@ -111,7 +111,7 @@ export default function Community() {
   return (
     <div className="stack">
       <div className="row between"><h1>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
-      <p className="small muted">Owners only. You appear by your community name. Please do not share phone numbers, rates or outside links.</p>
+      <p className="small muted">Owners only. No phone numbers, rates or outside links.</p>
       {(notes || []).length > 0 && <div className="alert-ok small">You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
       {!rooms ? <Spinner /> : rooms.map((r) => (
         <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
@@ -307,7 +307,7 @@ export function Fixes() {
   return (
     <div className="stack">
       <div className="row"><Link to="/app/community" className="linkbtn" aria-label="Back">←</Link><h1>Fixes library</h1></div>
-      <p className="small muted">Questions that were solved, with names removed. Search before you ask.</p>
+      <p className="small muted">Solved questions. Search before you ask.</p>
       <input type="search" aria-label="Search fixes" placeholder="Search, e.g. hydraulic, starter" value={q} onChange={(e) => setQ(e.target.value)} />
       {!solved || !threads ? <Spinner /> : items.length === 0 ? <p className="muted center">No fixes found yet.</p> : items.slice(0, 20).map(({ m, th }) => (
         <Link key={m.id} to={`/app/community/t/${th.id}`} className="card stack" style={{ color: 'inherit', textDecoration: 'none' }}>

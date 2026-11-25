@@ -31,12 +31,12 @@ export default function Me() {
           </Link>
         ))}
         <button className="btn" onClick={doPush} disabled={pushBusy}>Turn on phone notifications</button>
-        <p className="hint">Notifications never show message text, names or rates. On iPhone, first add RIGR to your Home Screen.</p>
+        <p className="hint">On iPhone, add RIGR to your Home Screen first.</p>
       </section>
       <section className="card stack">
         <h2>Settings</h2>
         <div className="row between"><span>Language</span><div className="row"><button className={`btn small ${getLang() === 'en' ? 'primary' : ''}`} onClick={() => setLang('en')}>English</button><button className={`btn small ${getLang() === 'hi' ? 'primary' : ''}`} onClick={() => setLang('hi')}>हिन्दी</button></div></div>
-        <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" defaultChecked={profile.digest_opt_in} onChange={digest} /> Weekly WhatsApp digest</label>
+        <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" defaultChecked={profile.digest_opt_in} onChange={digest} /> Weekly WhatsApp Update</label>
       </section>
       <button className="btn block" onClick={out}>{t('Log out')}</button>
     </div>

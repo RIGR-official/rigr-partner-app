@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
 import { useLang } from './lib/i18n.js';
-import { DemoFlag, InstallBanner, LangSwitch, PolicyFooter, Spinner, TabBar } from './components/ui.jsx';
+import { Brand, DemoFlag, InstallBanner, LangSwitch, PolicyFooter, Spinner, TabBar } from './components/ui.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -43,7 +43,7 @@ function Shell() {
       <NoIndex />
       <DemoFlag />
       <header className="topbar">
-        <Link to="/app/equipment" className="brand">RIG<b>R</b></Link>
+        <Brand to="/app/equipment" />
         <div className="row"><LangSwitch /><Link to="/app/me" className="linkbtn" aria-label="Me and notifications">Me{(unread || []).length > 0 && <span className="dot inline">{unread.length}</span>}</Link></div>
       </header>
       <main className="wrap">

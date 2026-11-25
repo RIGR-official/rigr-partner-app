@@ -19,7 +19,7 @@ export default function Parking() {
   return (
     <div className="stack">
       <h1>{t('Parking')}</h1>
-      <p className="small muted">Free parking for your machines at RIGR-managed yards. Each request is approved by RIGR.</p>
+      <p className="small muted">Free parking at RIGR yards. RIGR approves each request.</p>
       {!locs ? <Spinner /> : locs.length === 0 ? <div className="card center"><p>No yards are open for requests right now.</p></div> : locs.map((l) => (
         <article key={l.id} className="card stack">
           <strong>{l.name}</strong>

@@ -5,7 +5,7 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { validPan, validGstin } from '../lib/validate.js';
 import { t, useLang } from '../lib/i18n.js';
-import { LangSwitch, Spinner } from '../components/ui.jsx';
+import { Brand, LangSwitch, Spinner } from '../components/ui.jsx';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
@@ -31,7 +31,7 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
   const go = (n) => setStep(n);
   return (
     <div>
-      <header className="topbar"><Link to="/" className="brand">RIG<b>R</b></Link><LangSwitch /></header>
+      <header className="topbar"><Brand /><LangSwitch /></header>
       <main className="wrap nobar stack">
         <div className="steps" aria-label={`Step ${current} of 4`}>{[1, 2, 3, 4].map((n) => <i key={n} className={n <= current ? 'on' : ''} />)}</div>
         {profile.status === 'rejected' && <div className="alert-error" role="alert"><strong>Please fix and send again.</strong> {profile.reject_reason}</div>}
@@ -71,7 +71,7 @@ function Details({ profile, refresh, next }) {
       <div><label htmlFor="pan">PAN</label><input id="pan" type="text" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={set('pan')} />{err.pan && <p className="field-error">{err.pan}</p>}</div>
       <div><label htmlFor="gst">GSTIN</label><input id="gst" type="text" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={set('gstin')} />{err.gstin && <p className="field-error">{err.gstin}</p>}</div>
       <div><label htmlFor="em">{t('Email (optional)')}</label><input id="em" type="email" value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}</div>
-      <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" checked={f.digest} onChange={set('digest')} /> Send me the weekly WhatsApp digest</label>
+      <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" checked={f.digest} onChange={set('digest')} /> Weekly WhatsApp Update</label>
       {!profile.business_name && (<label className="row" style={{ fontWeight: 400, alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} style={{ marginTop: 6 }} /> <span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
       {err.consent && <p className="field-error">{err.consent}</p>}
       <button className="btn primary block" disabled={busy}>{t('Continue')}</button>
@@ -88,7 +88,7 @@ function Documents({ profile, docs, reload, back, next }) {
     setBusy(kind); setErr('');
     try {
       const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
-      if (blob.size > 5 * 1024 * 1024) throw new Error('File is over 5 MB after shrinking. Please upload a clearer, smaller photo or PDF.');
+      if (blob.size > 5 * 1024 * 1024) throw new Error('File is over 5 MB. Upload a smaller photo or PDF.');
       const path = await db.upload('owner-docs', `${profile.id}/${kind}-${Date.now()}`, blob);
       await db.from('kyc_documents').insert({ owner_id: profile.id, kind, path });
       reload();
@@ -135,8 +135,8 @@ function Alias({ profile, refresh, back, next }) {
   return (
     <div className="stack">
       <h1>Pick your community name</h1>
-      <p className="muted">This is the only name other owners will see. It is locked once you confirm. Names are held for you for 24 hours.</p>
-      {offers && offers.length === 0 && <div className="alert-warn" role="alert"><strong>We are adding more community names.</strong> Your details are saved. Please come back in a little while; RIGR has been alerted.</div>}
+      <p className="muted">Other owners see only this name. It cannot be changed later.</p>
+      {offers && offers.length === 0 && <div className="alert-warn" role="alert"><strong>More Names Coming.</strong> Your details are saved. Please come back soon.</div>}
       {!offers ? <Spinner /> : (
         <div className="alias-list" role="radiogroup" aria-label="Community names">
           {offers.map((o, i) => (
@@ -160,7 +160,7 @@ function Review({ profile, refresh, back, done }) {
     <div className="stack">
       <h1>Ready to send</h1>
       <div className="card"><p><strong>{profile.business_name}</strong></p><p className="small muted">PAN {profile.pan} · GSTIN {profile.gstin}</p></div>
-      <p>RIGR checks your documents against these numbers. You will get a message when the review is done.</p>
+      <p>RIGR will review your documents and message you.</p>
       <div className="row"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" disabled={busy} onClick={submit}>{t('Submit')}</button></div>
     </div>
   );
