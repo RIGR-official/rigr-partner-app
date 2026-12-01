@@ -42,7 +42,7 @@ function seed() {
     profiles: [
       { id: 'u_expert', mobile: null, business_name: 'RIGR', alias_id: expertAlias.id, status: 'approved', role: 'expert', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() },
       { id: 'u_admin', mobile: '9999900000', business_name: 'RIGR Admin', email: 'admin@rigr.in', alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() },
-      { id: 'u_owner', mobile: '9876543210', business_name: 'Demo Contractor Co', pan: 'ABCDE1234F', gstin: '07AAAAA0000A1Z5', email: 'owner@demo.rigr.in', alias_id: null, alias_refreshes: 0, status: 'approved', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() },
+      { id: 'u_owner', mobile: '919876543210', business_name: 'Demo Contractor Co', pan: 'ABCDE1234F', gstin: '07AAAAA0000A1Z5', email: 'owner@demo.rigr.in', alias_id: null, alias_refreshes: 0, status: 'approved', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() },
     ],
     alias_pool: aliasPool,
     rooms,
@@ -55,7 +55,7 @@ function seed() {
     ],
     equipment_photos: [], equipment_proofs: [], orders: [],
     technician_requests: [], operator_requests: [],
-    parking_locations: [{ id: uid(), name: 'RIGR Yard, Gurugram (sample)', address: 'Sample address, Gurugram', map_url: '', slots: 20, max_days: 7, active: true }],
+    parking_locations: [{ id: uid(), name: 'RIGR Yard, Gurugram', address: 'Sector 18, Gurugram, Haryana', map_url: '', slots: 20, max_days: 7, active: true }],
     parking_requests: [], helpful_marks: [], blocks: [], moderation_events: [], reports: [], notifications: [],
     push_subscriptions: [], audit_log: [],
     enquiry_weekly: [],
@@ -69,7 +69,7 @@ function load() {
     if (raw) {
       const d = JSON.parse(raw);
       const me = sessionUser() || 'u_owner';
-      if (Array.isArray(d.equipment) && !d.equipment.some((e) => e.owner_id === me)) {
+      if (me === 'u_owner' && Array.isArray(d.equipment) && !d.equipment.some((e) => e.owner_id === me)) {
         d.equipment.push({ id: `eq_demo_${me}`, owner_id: me, type: 'Excavator', make_model: 'CAT 320D3 Excavator', capacity: 20, capacity_unit: 't', year: 2022, city: 'Gurugram', monthly_rate: 185000, reg_number: 'HR-26-EX-4410', serial_number: 'CAT320D3-9921', status: 'live', available: true, added_by_admin: false, created_at: nowIso() });
         save(d);
       }
@@ -84,6 +84,10 @@ function load() {
           d[tbl.messages] = (d.messages || []).filter((m) => tids.has(m.thread_id));
           migrated = true;
         }
+      });
+      (d.parking_locations || []).forEach((l) => {
+        if (l.name === 'RIGR Yard, Gurugram (sample)') { l.name = 'RIGR Yard, Gurugram'; migrated = true; }
+        if (l.address === 'Sample address, Gurugram') { l.address = 'Sector 18, Gurugram, Haryana'; migrated = true; }
       });
       if (migrated) save(d);
       return d;
@@ -162,11 +166,26 @@ export const demo = {
     onChange(cb) { const h = () => this.getSession().then(cb); window.addEventListener('rigr-auth', h); return () => window.removeEventListener('rigr-auth', h); },
     async sendOtp() { return { ok: true, demoCode: '123456' }; },
     async verifyOtp(mobile, code) {
-      // In dev/demo mode, accept any code or 123456 to bypass OTP restriction
+      if (String(code || '').trim() !== '123456') throw new Error('That code did not work. Use 123456 in demo mode.');
       const d = load();
-      let p = d.profiles.find((x) => x.mobile === mobile);
+      let p = d.profiles.find((x) => x.mobile === mobile || `91${x.mobile}` === mobile);
       if (!p) {
-        p = { id: uid(), mobile, business_name: 'Demo Contractor Co', pan: 'ABCDE1234F', gstin: '07AAAAA0000A1Z5', email: 'owner@demo.rigr.in', alias_id: null, alias_refreshes: 0, status: 'approved', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() };
+        p = {
+          id: uid(),
+          mobile,
+          business_name: '',
+          pan: '',
+          gstin: '',
+          email: '',
+          alias_id: null,
+          alias_refreshes: 0,
+          status: 'draft',
+          role: 'owner',
+          lang: 'en',
+          digest_opt_in: true,
+          strikes: 0,
+          created_at: nowIso(),
+        };
         d.profiles.push(p); save(d); emit('profiles');
       }
       localStorage.removeItem('rigr_demo_logged_out');

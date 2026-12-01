@@ -16,12 +16,19 @@ export default function Register() {
   const { session, profile, loading, refresh } = useAuth();
   const nav = useNavigate();
   const [step, setStep] = useState(null);
+  useEffect(() => {
+    const onBack = () => { if (profile?.status === 'draft') db.auth.signOut(); };
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, [profile?.status]);
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile) return <Navigate to="/login?join=1" replace />;
   if (profile.status === 'approved') return <Navigate to="/app/equipment" replace />;
   if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
   return <Wizard profile={profile} step={step} setStep={setStep} refresh={refresh} nav={nav} />;
 }
+
+const STEP_NAMES = ['Business', 'KYC Docs', 'Name', 'Review'];
 
 function Wizard({ profile, step, setStep, refresh, nav }) {
   const { rows: docs, reload } = useRows('kyc_documents', { eq: { owner_id: profile.id } });
@@ -30,15 +37,32 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
   const current = step ?? (!detailsDone ? 1 : !docsDone ? 2 : !profile.alias_id ? 3 : 4);
   const go = (n) => setStep(n);
   return (
-    <div>
+    <div className="reg-page">
       <header className="topbar"><Brand /><LangSwitch /></header>
       <main className="wrap nobar stack">
-        <div className="steps" aria-label={`Step ${current} of 4`}>{[1, 2, 3, 4].map((n) => <i key={n} className={n <= current ? 'on' : ''} />)}</div>
+        <section className="reg-stepper" aria-label={`Step ${current} of 4`}>
+          <div className="reg-progress-track" aria-hidden="true">
+            <div className="reg-progress-fill" style={{ width: `${(current / 4) * 100}%` }} />
+          </div>
+          <div className="reg-pills">
+            {STEP_NAMES.map((label, i) => {
+              const n = i + 1;
+              return (
+                <div key={label} className={`reg-pill ${n < current ? 'done' : n === current ? 'on' : ''}`}>
+                  <span className="reg-pill-n">{n < current ? '✓' : n}</span>
+                  <span>{label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
         {profile.status === 'rejected' && <div className="alert-error" role="alert"><strong>Please fix and send again.</strong> {profile.reject_reason}</div>}
-        {current === 1 && <Details profile={profile} refresh={refresh} next={() => go(2)} />}
-        {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
-        {current === 3 && <Alias profile={profile} refresh={refresh} back={() => go(2)} next={() => go(4)} />}
-        {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={() => nav('/app/status')} />}
+        <div className="reg-card">
+          {current === 1 && <Details profile={profile} refresh={refresh} next={() => go(2)} />}
+          {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
+          {current === 3 && <Alias profile={profile} refresh={refresh} back={() => go(2)} next={() => go(4)} />}
+          {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={() => nav('/app/status')} />}
+        </div>
       </main>
     </div>
   );
@@ -68,11 +92,13 @@ function Details({ profile, refresh, next }) {
     <form onSubmit={submit} className="stack" noValidate>
       <h1>Your business</h1>
       <div><label htmlFor="bn">{t('Business name')}</label><input id="bn" type="text" value={f.business_name} onChange={set('business_name')} />{err.business_name && <p className="field-error">{err.business_name}</p>}<p className="hint">Only RIGR sees this. Other owners see your community name.</p></div>
-      <div><label htmlFor="pan">PAN</label><input id="pan" type="text" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={set('pan')} />{err.pan && <p className="field-error">{err.pan}</p>}</div>
-      <div><label htmlFor="gst">GSTIN</label><input id="gst" type="text" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={set('gstin')} />{err.gstin && <p className="field-error">{err.gstin}</p>}</div>
+      <div className="grid2">
+        <div><label htmlFor="pan">PAN</label><input id="pan" type="text" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={set('pan')} />{err.pan && <p className="field-error">{err.pan}</p>}</div>
+        <div><label htmlFor="gst">GSTIN</label><input id="gst" type="text" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={set('gstin')} />{err.gstin && <p className="field-error">{err.gstin}</p>}</div>
+      </div>
       <div><label htmlFor="em">{t('Email (optional)')}</label><input id="em" type="email" value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}</div>
-      <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" checked={f.digest} onChange={set('digest')} /> Weekly WhatsApp Update</label>
-      {!profile.business_name && (<label className="row" style={{ fontWeight: 400, alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} style={{ marginTop: 6 }} /> <span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
+      <label className="reg-check-box"><input type="checkbox" checked={f.digest} onChange={set('digest')} /><span>Weekly WhatsApp Update</span></label>
+      {!profile.business_name && (<label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} style={{ marginTop: 4 }} /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
       {err.consent && <p className="field-error">{err.consent}</p>}
       <button className="btn primary block" disabled={busy}>{t('Continue')}</button>
     </form>
@@ -102,8 +128,8 @@ function Documents({ profile, docs, reload, back, next }) {
       <h1>Documents</h1>
       <p className="muted">Take a clear photo or choose a PDF. Only RIGR staff can open these.</p>
       {DOCS.map(([k, label]) => (
-        <div key={k} className="card row between">
-          <div><strong>{label}</strong><div className="small">{have(k) ? <span className="chip ok">Uploaded</span> : <span className="chip warn">Needed</span>}</div></div>
+        <div key={k} className={`reg-doc-card ${have(k) ? 'ok' : ''}`}>
+          <div><strong>{label}</strong><div className="small" style={{ marginTop: '.2rem' }}>{have(k) ? <span className="chip ok">Uploaded</span> : <span className="chip warn">Needed</span>}</div></div>
           <label className="btn small" style={{ marginBottom: 0 }}>{busy === k ? '...' : have(k) ? 'Replace' : 'Upload'}<input className="sr" type="file" accept="image/*,application/pdf" capture={undefined} onChange={(e) => upload(k, e.target.files[0])} /></label>
         </div>
       ))}

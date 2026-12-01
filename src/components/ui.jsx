@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useLocation } from 'react-router-dom';
 import { t, useLang, setLang, getLang } from '../lib/i18n.js';
 import { DEMO } from '../lib/config.js';
 import { countOpen, shouldShowBanner, canPromptNatively, installNow, isIos, isInAppBrowser, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
@@ -104,17 +104,20 @@ function CrownIcon() {
 
 export function TabBar({ unread = 0 }) {
   useLang();
+  const loc = useLocation();
   const tabs = [
     ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
     ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
     ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
     ['/app/parking', 'Membership benefit', null, <CrownIcon />],
   ];
+  const activeIdx = tabs.findIndex(([to]) => loc.pathname.startsWith(to));
   return (
-    <nav className="tabbar" aria-label="Main">
+    <nav className="tabbar" aria-label="Main" style={{ '--tab-idx': Math.max(0, activeIdx) }}>
+      {activeIdx >= 0 && <span className="tabbar-slider" aria-hidden="true" />}
       {tabs.map(([to, label, d, customIcon]) => (
         <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>
-          {customIcon || <Icon d={d} />}{t(label)}
+          {customIcon || <Icon d={d} />}<span>{t(label)}</span>
           {label === 'Community' && unread > 0 && <span className="dot" aria-label={`${unread} new`}>{unread > 9 ? '9+' : unread}</span>}
         </NavLink>
       ))}

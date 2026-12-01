@@ -60,7 +60,7 @@ function Shell() {
   if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (profile.status !== 'approved') return <Navigate to="/app/status" replace />;
   return (
-    <div>
+    <div className={hideTabBar ? '' : 'shell'}>
       <NoIndex />
       <DemoFlag />
       <header className="topbar">

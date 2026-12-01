@@ -21,7 +21,9 @@ export default function Login() {
   useEffect(() => { if (wait <= 0) return undefined; const id = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(id); }, [wait]);
 
   if (!loading && session && profile) {
-    return <Navigate to={profile.status === 'approved' ? '/app/equipment' : profile.status === 'pending' || profile.status === 'suspended' ? '/app/status' : '/register'} replace />;
+    if (profile.status === 'approved') return <Navigate to="/app/equipment" replace />;
+    if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
+    if (sp.get('join')) return <Navigate to="/register" replace />;
   }
 
   const send = async (e) => {
@@ -30,12 +32,6 @@ export default function Login() {
     if (!m) { setErr('Enter a 10-digit Indian mobile number.'); return; }
     setBusy(true); setErr('');
     try {
-      if (DEMO) {
-        // Dev / testing mode bypass: log in immediately without OTP
-        await db.auth.verifyOtp(m, '123456');
-        nav('/login', { replace: true });
-        return;
-      }
       await db.auth.sendOtp(m); setSent(true); setWait(30);
     } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -43,7 +39,10 @@ export default function Login() {
   const verify = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
-    try { await db.auth.verifyOtp(normMobile(mobile), code.trim()); nav('/login', { replace: true }); } catch (x) { setErr(x.message); }
+    try {
+      await db.auth.verifyOtp(normMobile(mobile), code.trim());
+      nav(sp.get('join') ? '/register' : '/login', { replace: true });
+    } catch (x) { setErr(x.message); }
     setBusy(false);
   };
 
@@ -58,7 +57,6 @@ export default function Login() {
             <div><label htmlFor="mob">{t('Mobile number')}</label><input id="mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={mobile} onChange={(e) => setMobile(e.target.value)} /><p className="hint">Code comes on WhatsApp.</p></div>
             {err && <div className="field-error" role="alert">{err}</div>}
             <button className="btn primary block" disabled={busy}>{busy ? '...' : t('Send code')}</button>
-            {sp.get('join') && (<div className="card"><strong>Keep Ready</strong><ul className="small" style={{ margin: '.3rem 0 0', paddingLeft: '1.1rem' }}><li>PAN and GST (photo)</li><li>Cancelled cheque</li><li>Address proof</li></ul></div>)}
           </form>
         ) : (
           <form onSubmit={verify} className="stack" noValidate>
