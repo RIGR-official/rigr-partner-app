@@ -44,7 +44,21 @@ function Shell() {
       <DemoFlag />
       <header className="topbar">
         <Brand to="/app/equipment" />
-        <div className="row"><LangSwitch /><Link to="/app/me" className="linkbtn" aria-label="Me and notifications">Me{(unread || []).length > 0 && <span className="dot inline">{unread.length}</span>}</Link></div>
+        <div className="row">
+          <LangSwitch />
+          <Link
+            to="/app/me"
+            className="linkbtn"
+            aria-label="Profile and notifications"
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', position: 'relative', minWidth: 44 }}
+          >
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20a8 8 0 0 1 16 0" />
+            </svg>
+            {(unread || []).length > 0 && <span className="dot inline" style={{ marginLeft: '.15rem' }}>{unread.length}</span>}
+          </Link>
+        </div>
       </header>
       <main className="wrap">
         <Suspense fallback={<Spinner />}><Outlet /></Suspense>

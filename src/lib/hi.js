@@ -18,6 +18,8 @@ export const HI = {
   'Join With Your Mobile Number': 'मोबाइल नंबर से जुड़ें',
   'Join': 'जुड़ें',
   'Log In': 'लॉग इन',
+  'Login': 'लॉग इन',
+  'Register': 'रजिस्टर करें',
   'Log out': 'लॉग आउट',
   'Enquiries RIGR Received This Week': 'इस हफ़्ते RIGR को मिली पूछताछ',
   'Members Only': 'सिर्फ़ मेंबर के लिए',

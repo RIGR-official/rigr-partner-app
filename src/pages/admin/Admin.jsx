@@ -32,7 +32,7 @@ export default function Admin() {
   return (
     <div className="admin">
       <DemoFlag />
-      <header className="topbar"><Brand to={null} admin /><div className="row"><span className="small muted">{profile.role}</span><button className="linkbtn" onClick={() => db.auth.signOut()}>Log out</button></div></header>
+      <header className="topbar"><Brand to={null} admin /><div className="row"><button className="linkbtn" onClick={() => db.auth.signOut()}>Log out</button></div></header>
       <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} />
       <main className="wrap wide"><AdminAlerts go={setTab} role={profile.role} /><View me={profile} /></main>
     </div>
