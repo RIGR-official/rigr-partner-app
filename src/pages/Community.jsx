@@ -411,8 +411,8 @@ function PendingMsg({ p }) {
 // ------------------------------------------------------------------ fixes library
 export function Fixes() {
   useLang();
-  const { rows: solved } = useRows('messages', { eq: { solved: true, status: 'ok' } });
-  const { rows: threads } = useRows('threads');
+  const { rows: solved } = useRows('messages', { eq: { solved: true, status: 'ok' }, order: ['created_at', false], limit: 50 });
+  const { rows: threads } = useRows('threads', { order: ['last_activity', false], limit: 50 });
   const [q, setQ] = useState('');
   const items = useMemo(() => {
     const tm = new Map((threads || []).map((x) => [x.id, x]));
