@@ -102,14 +102,17 @@ export default function Landing() {
 
         <section className="lp-section" aria-labelledby="miss">
           <div className="lp-section-head">
+            <span className="lp-sec-kicker">Partner Privileges</span>
             <h2 id="miss">What You Are Missing Out?</h2>
             <p className="small muted" style={{ margin: 0 }}>Everything verified RIGR equipment partners get inside the app:</p>
           </div>
           <div className="lp-feature-grid">
             {features.map((f) => (
               <article key={f.num} className="lp-feature-card">
-                <span className="lp-feature-num">{f.num}</span>
-                <h3>{f.title}</h3>
+                <div className="lp-feature-top">
+                  <span className="lp-feature-num">{f.num}</span>
+                  <h3>{f.title}</h3>
+                </div>
                 <p className="small muted" style={{ margin: 0 }}>{f.desc}</p>
               </article>
             ))}
@@ -118,9 +121,9 @@ export default function Landing() {
 
         <div className="lp-preview-grid">
           <section className="lp-card lp-preview-card" aria-labelledby="com">
-            <div className="row between" style={{ marginBottom: '.75rem' }}>
+            <div className="lp-preview-head">
               <h2 id="com" style={{ margin: 0 }}>{t('Community')}</h2>
-              <span className="chip">Example</span>
+              <span className="lp-badge-soft">Example</span>
             </div>
             <div className="fade-out">
               <div className="msg">
@@ -140,16 +143,16 @@ export default function Landing() {
           </section>
 
           <section className="lp-card lp-preview-card" aria-labelledby="ord">
-            <div className="row between" style={{ marginBottom: '.75rem' }}>
+            <div className="lp-preview-head">
               <h2 id="ord" style={{ margin: 0 }}>{t('Order History')}</h2>
-              <span className="chip">Sample</span>
+              <span className="lp-badge-soft">Sample</span>
             </div>
             <div className="lp-order-slip fade-out">
               <div className="row between">
                 <strong>Order #SAMPLE-104</strong>
-                <strong className="lp-amount">₹1,85,000</strong>
+                <span className="lp-amount-pill">₹1,85,000</span>
               </div>
-              <div className="small muted" style={{ marginTop: '.25rem' }}>Excavator · Gurugram · Highway Site · 30 Days</div>
+              <div className="small muted" style={{ marginTop: '.3rem' }}>Excavator · Gurugram · Highway Site · 30 Days</div>
             </div>
             <div className="lp-lock-box stack" style={{ gap: '.5rem', marginTop: '.6rem' }}>
               <span className="lock-badge">Members Only</span>
@@ -160,8 +163,11 @@ export default function Landing() {
           </section>
         </div>
 
-        <section className="lp-card lp-steps-card">
-          <h2 style={{ marginBottom: '1rem' }}>How To Join</h2>
+        <section className="lp-steps-card">
+          <div className="lp-steps-head">
+            <span className="lp-sec-kicker">Quick Onboarding</span>
+            <h2 style={{ margin: 0 }}>How To Join</h2>
+          </div>
           <ol className="lp-steps">
             <li>
               <span className="lp-step-num">1</span>

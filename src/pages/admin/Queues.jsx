@@ -79,15 +79,34 @@ export function Owners({ me }) {
 
 // ------------------------------------------------------------------ machines
 export function Machines({ me }) {
-  const { rows: all } = useRows('equipment', { order: ['created_at', false] });
+  const { rows: all, reload } = useRows('equipment', { order: ['created_at', false] });
   const { rows: photos } = useRows('equipment_photos');
   const { rows: proofs } = useRows('equipment_proofs');
   const owners = useOwners();
   const [need, dlg] = useReverify();
   const [why, setWhy] = useState({});
+  const [whyErr, setWhyErr] = useState({});
+  const [busyId, setBusyId] = useState('');
   const [adding, setAdding] = useState(false);
   const pending = (all || []).filter((m) => m.status === 'pending');
-  const setStatus = async (m, status, reason = null) => { await db.from('equipment').update({ status, reject_reason: reason }, { eq: { id: m.id } }); await audit(me, `machine_${status}`, m.id); notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.'); };
+  const setStatus = async (m, status, reason = null) => {
+    if (status === 'rejected' && !(reason || '').trim()) {
+      setWhyErr((e) => ({ ...e, [m.id]: 'Please enter a reason before sending back.' }));
+      return;
+    }
+    setWhyErr((e) => ({ ...e, [m.id]: '' }));
+    setBusyId(m.id);
+    try {
+      await db.from('equipment').update({ status, reject_reason: reason ? reason.trim() : null }, { eq: { id: m.id } });
+      await audit(me, `machine_${status}`, m.id);
+      notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.');
+      setWhy((w) => { const n = { ...w }; delete n[m.id]; return n; });
+      reload();
+    } catch (e) {
+      setWhyErr((er) => ({ ...er, [m.id]: e.message || 'Could not update machine.' }));
+    }
+    setBusyId('');
+  };
   if (!all) return <Spinner />;
   const Card = ({ m, review }) => {
     const ph = (photos || []).filter((p) => p.equipment_id === m.id); const pr = (proofs || []).filter((p) => p.equipment_id === m.id);
@@ -133,10 +152,25 @@ export function Machines({ me }) {
         <div className="adm-mc-footer">
           <FileAdder m={m} me={me} />
           {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin)) && (
-            <div className="row wrap-r adm-mc-actions">
-              {review && <><button className="btn primary small" onClick={() => setStatus(m, 'live')}>Set live</button><input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => setWhy({ ...why, [m.id]: e.target.value })} style={{ flex: 1, minWidth: 150, minHeight: 40 }} /><button className="btn danger small" disabled={!(why[m.id] || '').trim()} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button></>}
-              {m.status === 'live' && <button className="btn small" onClick={() => setStatus(m, 'paused')}>Pause</button>}
-              {m.status === 'draft' && m.added_by_admin && <button className="btn small" onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).catch((e) => alert(e.message))}>Send to review</button>}
+            <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
+              <div className="row wrap-r" style={{ gap: '.45rem' }}>
+                {review && (
+                  <>
+                    <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>
+                    <input
+                      aria-label="Reason"
+                      placeholder="Reason if sending back"
+                      value={why[m.id] || ''}
+                      onChange={(e) => { setWhy({ ...why, [m.id]: e.target.value }); if (whyErr[m.id]) setWhyErr({ ...whyErr, [m.id]: '' }); }}
+                      style={{ flex: 1, minWidth: 150, minHeight: 40 }}
+                    />
+                    <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
+                  </>
+                )}
+                {m.status === 'live' && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => setStatus(m, 'paused')}>Pause</button>}
+                {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alert(e.message))}>Send to review</button>}
+              </div>
+              {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
             </div>
           )}
         </div>
@@ -161,7 +195,7 @@ function FileAdder({ m, me }) {
   const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alert(e.message); } setBusy(false); };
   const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path }); } catch (e) { alert(e.message); } setBusy(false); };
   return (
-    <div className="row wrap-r small">
+    <div className="adm-mc-files small">
       <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhoto([...e.target.files])} /></label>
       {['rc', 'insurance', 'invoice'].map((k) => <label key={k} className="btn small">+ {k.toUpperCase()}<input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} /></label>)}
     </div>
