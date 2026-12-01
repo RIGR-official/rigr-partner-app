@@ -453,63 +453,63 @@ export function EquipmentForm() {
               const p = proofs.find((x) => x.kind === k);
               const fname = proofNames[k] || (p?.path ? p.path.split('/').pop() : '');
               return (
-                <div key={k} className="row between" style={{ gap: '.65rem', padding: '.55rem 0', borderBottom: k === 'invoice' ? 'none' : '1px solid #eef2f6' }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--navy)' }}>{label}</div>
-                    <div className="small" style={{ marginTop: '.15rem', color: p ? 'var(--ok)' : 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div key={k} className="stack" style={{ gap: '.4rem', padding: '.6rem 0', borderBottom: k === 'invoice' ? 'none' : '1px solid #eef2f6' }}>
+                  <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)' }}>{label}</div>
+                  <div className="row between" style={{ gap: '.5rem' }}>
+                    <div className="small" style={{ minWidth: 0, color: p ? 'var(--ok)' : 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {p ? `● ${fname || 'Uploaded'}` : 'Not added'}
                     </div>
-                  </div>
-                  <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
-                    <label
-                      className="btn small"
-                      style={{
-                        marginBottom: 0,
-                        minHeight: 34,
-                        padding: '0 .7rem',
-                        fontSize: '.8rem',
-                        borderRadius: 10,
-                        border: '1px solid #d7deea',
-                        background: '#f1f5f9',
-                        color: 'var(--navy)',
-                      }}
-                    >
-                      {busy === k ? '...' : p ? (
-                        <>
-                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></svg>
-                          Replace
-                        </>
-                      ) : (
-                        <>
-                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-                          Upload
-                        </>
-                      )}
-                      <input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} />
-                    </label>
-                    {p && (
-                      <button
-                        type="button"
-                        aria-label={`Remove ${label}`}
-                        disabled={busy === k}
-                        onClick={() => removeProof(k)}
+                    <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
+                      <label
+                        className="btn small"
                         style={{
-                          width: 34,
-                          height: 34,
+                          marginBottom: 0,
+                          minHeight: 34,
+                          padding: '0 .7rem',
+                          fontSize: '.8rem',
                           borderRadius: 10,
-                          border: '1px solid #fecdd3',
-                          background: '#fff1f2',
-                          color: '#be123c',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                          border: '1px solid #d7deea',
+                          background: '#f1f5f9',
+                          color: 'var(--navy)',
                         }}
                       >
-                        ✕
-                      </button>
-                    )}
+                        {busy === k ? '...' : p ? (
+                          <>
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></svg>
+                            Replace
+                          </>
+                        ) : (
+                          <>
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                            Upload
+                          </>
+                        )}
+                        <input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} />
+                      </label>
+                      {p && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${label}`}
+                          disabled={busy === k}
+                          onClick={() => removeProof(k)}
+                          style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: 10,
+                            border: '1px solid #fecdd3',
+                            background: '#fff1f2',
+                            color: '#be123c',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

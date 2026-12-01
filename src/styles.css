@@ -400,7 +400,7 @@ label.row:has(input[type=checkbox]:not([role])) { text-transform: none; }
   background: radial-gradient(circle at 85% 15%, rgba(244, 121, 32, 0.22), transparent 45%),
               linear-gradient(145deg, #0b1629 0%, #162847 60%, #1d355d 100%);
   color: #fff;
-  padding: 2rem 1rem 3.25rem;
+  padding: 1.75rem 1rem 1.85rem;
 }
 .lp-hero-inner { max-width: 52rem; margin: 0 auto; }
 .lp-eyebrow {
@@ -428,7 +428,7 @@ label.row:has(input[type=checkbox]:not([role])) { text-transform: none; }
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .55rem;
-  margin-bottom: 1.4rem;
+  margin-bottom: 0;
 }
 @media (min-width: 600px) {
   .lp-pill-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

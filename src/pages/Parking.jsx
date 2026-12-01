@@ -58,46 +58,8 @@ export default function Parking() {
               </span>
               <h1>{t('Membership benefit')}</h1>
             </div>
-            <p className="mp-sub">Exclusive privileges included with your RIGR Owner account.</p>
+            <p className="mp-sub">Exclusive Benefits for RIGR Partners</p>
           </div>
-          <span className="mp-member-badge">Active Member</span>
-        </div>
-
-        {/* Live Privilege Summary */}
-        <div className="mp-kpi-row">
-          <button type="button" className="mp-kpi" onClick={() => setActiveTab('parking')}>
-            <span className="mp-kpi-val">{locs ? locs.length : '—'}</span>
-            <span className="mp-kpi-label">Open Yards</span>
-          </button>
-          <button type="button" className="mp-kpi" onClick={() => setActiveTab('operator')}>
-            <span className="mp-kpi-val">{activeCount(opReqs, ['requested', 'matching', 'provided'])}</span>
-            <span className="mp-kpi-label">Operator Req.</span>
-          </button>
-          <button type="button" className="mp-kpi" onClick={() => setActiveTab('expert')}>
-            <span className="mp-kpi-val">{activeCount(techReqs, ['requested', 'assigned'])}</span>
-            <span className="mp-kpi-label">Service Req.</span>
-          </button>
-        </div>
-
-        {/* Segmented Filter Tabs */}
-        <div className="mp-tabs" role="tablist" aria-label="Benefit categories">
-          {[
-            ['all', 'All Benefits'],
-            ['parking', 'Book Free Parking'],
-            ['operator', 'Request Operator'],
-            ['expert', 'Expert Service'],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === key}
-              className={`mp-tab ${activeTab === key ? 'active' : ''}`}
-              onClick={() => setActiveTab(key)}
-            >
-              {t(label)}
-            </button>
-          ))}
         </div>
       </section>
 
@@ -106,12 +68,8 @@ export default function Parking() {
         <section className="mp-section" aria-labelledby="sec-parking">
           <div className="mp-sec-head">
             <div className="mp-sec-info">
-              <div className="mp-sec-icon parking" aria-hidden="true">P</div>
               <div className="grow">
                 <h2 id="sec-parking">{t('Book free parking')}</h2>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Free parking at secure RIGR yards for verified equipment. RIGR approves each request.
-                </p>
               </div>
             </div>
           </div>
@@ -177,11 +135,10 @@ export default function Parking() {
         <section className="mp-section" aria-labelledby="sec-operator">
           <div className="mp-sec-head">
             <div className="mp-sec-info">
-              <div className="mp-sec-icon operator" aria-hidden="true">OP</div>
               <div className="grow">
                 <h2 id="sec-operator">{t('Request operator')}</h2>
                 <p className="small muted" style={{ margin: 0 }}>
-                  RIGR matches you with vetted equipment operators. Zero placement fee — pay operator salary directly.
+                  Let RIGR Help You.
                 </p>
               </div>
             </div>
@@ -222,11 +179,10 @@ export default function Parking() {
         <section className="mp-section" aria-labelledby="sec-expert">
           <div className="mp-sec-head">
             <div className="mp-sec-info">
-              <div className="mp-sec-icon expert" aria-hidden="true">★</div>
               <div className="grow">
                 <h2 id="sec-expert">{t('Expert service')}</h2>
                 <p className="small muted" style={{ margin: 0 }}>
-                  Complimentary technician visit and labour by certified RIGR technicians for breakdown support and servicing.
+                  RIGR Technicians / Complimentary Service
                 </p>
               </div>
             </div>
