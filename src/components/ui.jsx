@@ -15,11 +15,26 @@ export function useToast() {
 
 export function Sheet({ title, onClose, children }) {
   const ref = useRef(null);
-  useEffect(() => { ref.current?.focus(); const h = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+  const [closing, setClosing] = useState(false);
+  const handleClose = () => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(() => onClose(), 210);
+  };
+  useEffect(() => {
+    ref.current?.focus();
+    const h = (e) => e.key === 'Escape' && handleClose();
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="sheet-back" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
-        <div className="row between"><h2>{title}</h2><button className="linkbtn" onClick={onClose} aria-label="Close">✕</button></div>
+    <div className={`sheet-back ${closing ? 'closing' : ''}`} onClick={handleClose}>
+      <div className={`sheet ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" aria-hidden="true" />
+        <div className="row between" style={{ marginBottom: '.4rem' }}>
+          <h2 style={{ margin: 0 }}>{title}</h2>
+          <button type="button" className="linkbtn" onClick={handleClose} aria-label="Close" style={{ textDecoration: 'none', fontSize: '1.1rem', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+        </div>
         {children}
       </div>
     </div>
@@ -156,9 +171,9 @@ export function useConfirm() {
     <Sheet title={req.title} onClose={() => close(false)}>
       <div className="stack">
         <p className="small muted" style={{ margin: 0 }}>{req.message}</p>
-        <div className="row" style={{ gap: '.6rem' }}>
-          <button type="button" className="btn grow" onClick={() => close(false)}>Cancel</button>
-          <button type="button" className="btn primary grow" onClick={() => close(true)}>{req.okText}</button>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
+          <button type="button" className="btn" style={{ whiteSpace: 'nowrap' }} onClick={() => close(false)}>Cancel</button>
+          <button type="button" className="btn primary" style={{ whiteSpace: 'nowrap', fontSize: '.86rem' }} onClick={() => close(true)}>{req.okText}</button>
         </div>
       </div>
     </Sheet>

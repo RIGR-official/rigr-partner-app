@@ -88,7 +88,6 @@ export default function Parking() {
           </div>
 
           <div className="stack" style={{ marginTop: '.5rem' }}>
-            <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Available Yards</h3>
             {!locs ? (
               <Spinner />
             ) : locs.length === 0 ? (
@@ -157,16 +156,10 @@ export default function Parking() {
           </div>
 
           {/* User's operator requests */}
-          <div className="stack" style={{ marginTop: '.5rem' }}>
-            <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Operator Requests</h3>
-            {!opReqs ? (
-              <Spinner />
-            ) : opReqs.length === 0 ? (
-              <div className="card center" style={{ background: '#f8fafc', padding: '1.2rem' }}>
-                <p className="small muted" style={{ margin: 0 }}>No active operator requests. Click "+ Request Operator" to hire skilled machine operators.</p>
-              </div>
-            ) : (
-              opReqs.map((r) => (
+          {(opReqs || []).length > 0 && (
+            <div className="stack" style={{ marginTop: '.5rem' }}>
+              <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Operator Requests</h3>
+              {opReqs.map((r) => (
                 <div key={r.id} className="card stack" style={{ background: '#fff' }}>
                   <div className="row between">
                     <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
@@ -184,9 +177,9 @@ export default function Parking() {
                     </button>
                   )}
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -206,16 +199,10 @@ export default function Parking() {
           </div>
 
           {/* User's expert service requests */}
-          <div className="stack" style={{ marginTop: '.5rem' }}>
-            <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Expert Service Requests</h3>
-            {!techReqs ? (
-              <Spinner />
-            ) : techReqs.length === 0 ? (
-              <div className="card center" style={{ background: '#f8fafc', padding: '1.2rem' }}>
-                <p className="small muted" style={{ margin: 0 }}>No expert service requests. If your equipment is down or needs maintenance, request a technician above.</p>
-              </div>
-            ) : (
-              techReqs.map((r) => (
+          {(techReqs || []).length > 0 && (
+            <div className="stack" style={{ marginTop: '.5rem' }}>
+              <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Expert Service Requests</h3>
+              {techReqs.map((r) => (
                 <div key={r.id} className="card stack" style={{ background: '#fff' }}>
                   <div className="row between">
                     <div>
@@ -240,9 +227,9 @@ export default function Parking() {
                     </button>
                   )}
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

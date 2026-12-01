@@ -139,9 +139,34 @@ textarea { min-height: 96px; resize: vertical; } input:focus, select:focus, text
 .banner.nobar { bottom: calc(.6rem + var(--safe-b)); } .banner .btn { min-height: 44px; } .banner .btn.primary { color: #1a1205; }
 @media (min-width: 900px) { .banner { left: auto; right: 1rem; width: 24rem; bottom: 1rem; } }
 .toast { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(var(--tab-h) + var(--safe-b) + 4.5rem); background: var(--dark); color: #fff; padding: .6rem 1rem; border-radius: 999px; max-width: 90vw; font-size: .9rem; }
-.sheet-back { position: fixed; z-index: 100; inset: 0; background: rgba(13,27,46,.55); display: flex; align-items: flex-end; justify-content: center; padding: 0 .6rem calc(var(--tab-h) + 1.25rem + var(--safe-b)); }
-.sheet { background: #fff; width: 100%; max-width: 32rem; border-radius: 18px; padding: 1.1rem 1rem; max-height: 85vh; overflow: auto; box-shadow: 0 12px 32px rgba(13, 27, 46, 0.25); }
-@media (min-width: 560px) { .sheet-back { align-items: center; padding-bottom: 1rem; } .sheet { border-radius: 18px; } }
+.sheet-back {
+  position: fixed; z-index: 120; inset: 0;
+  background: rgba(13, 27, 46, 0.5);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  display: flex; align-items: flex-end; justify-content: center;
+  padding: 0 .75rem calc(.75rem + var(--safe-b));
+  animation: liquidFade .24s ease-out both;
+}
+.sheet-back.closing { animation: liquidFadeOut .22s ease-in forwards; }
+.sheet {
+  background: #fff; width: 100%; max-width: 30rem;
+  border-radius: 24px;
+  padding: .75rem 1.2rem 1.25rem;
+  max-height: 85vh; overflow: auto;
+  box-shadow: 0 20px 50px rgba(13, 27, 46, 0.28);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  animation: liquidSheetUp .32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sheet h2 { font-size: 1.12rem; font-weight: 800; color: var(--navy); }
+.sheet .btn { min-height: 44px; border-radius: 12px; font-size: .92rem; }
+.sheet.closing { animation: liquidSheetDown .22s cubic-bezier(0.4, 0, 1, 1) forwards; }
+.sheet-handle { width: 40px; height: 4px; border-radius: 999px; background: #cbd5e1; margin: 0 auto .75rem; }
+@keyframes liquidFadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes liquidSheetDown {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(0, 36px, 0); }
+}
+@media (min-width: 560px) { .sheet-back { align-items: center; padding: 1rem; } .sheet { border-radius: 22px; } }
 
 /* teaser */
 .hero { background: linear-gradient(160deg, var(--navy), var(--dark)); color: #fff; padding: 2rem 1rem 2.5rem; }
