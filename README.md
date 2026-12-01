@@ -1,53 +1,91 @@
-# RIGR Owners app
+# RIGR Owners App
 
-A login-only, phone-first web app (PWA) for verified equipment owners: Equipment, Community, Orders, Parking, plus a logged-out teaser and an admin panel. Suggested address: `app.rigr.in`.
+A mobile-first, login-only web app (PWA) for verified heavy equipment owners in India. Includes Equipment management, Community rooms, Orders, Membership Benefits (Free Parking, Operator Support, Expert Service), a logged-out teaser landing page, and a Staff/Admin panel.
 
-* Front end: React + Vite (single-page app).
-* Server code: Netlify Functions (Node 22). There is no separate Node server to run.
-* Data, logins and files: Supabase (Postgres with row-level security, Auth, private Storage, Realtime).
-* Message and photo checking: Anthropic API (Claude Haiku). All moderation decisions are made by the AI agent; the app only cleans up the text before the agent sees it.
+---
 
-## Try it now (no accounts needed)
+## Tech Stack
 
-```
+- **Frontend:** React 19 + Vite 7 + React Router 7 (SPA / PWA)
+- **Serverless Backend:** Netlify Functions (Node 22)
+- **Database, Auth & Storage:** Supabase (Postgres with Row-Level Security, Auth, private Storage buckets, Realtime)
+- **AI Moderation:** Anthropic API (Claude Haiku) — all moderation decisions are made server-side before messages or photos are published
+- **Notifications:** WhatsApp Business (Meta Cloud API) + Web Push (`web-push`)
+
+---
+
+## Quick Start (Demo Mode)
+
+No Supabase or API keys are required to run locally:
+
+```bash
 npm install
 npm run dev
 ```
 
-With the Supabase variables left blank the app runs in **demo mode**: data stays in your browser, OTP code is `123456`, the admin authenticator code is `123456`. Open `/admin` for the staff panel. Demo mode is for looking and testing only; it is not secure and never used in production.
+With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `localStorage`):
+- **Pre-seeded Approved Owner:** Mobile `9876543210` with OTP `123456`
+- **New Owner Registration:** Open `/register` to walk through Business Details → KYC Documents → Community Name → Review
+- **Staff / Admin Panel:** Open `/admin` (any email/password, authenticator code `123456`)
 
-## Go-live steps
+---
 
-1. **Supabase** (new project, region Mumbai).
-   * SQL editor: run `supabase/schema.sql` once.
-   * Authentication > Providers: turn **off** "Allow new users to sign up" (accounts are created only by the server). Turn **on** multi-factor (TOTP).
-   * Storage: the schema creates two private buckets (`owner-docs`, `machine-photos`) with a 5 MB and file-type limit.
-   * First staff account: Authentication > Users > Add user (email + password). Then in the SQL editor:
-     `insert into profiles (id, business_name, role, status) values ('<that user id>', 'RIGR Admin', 'admin', 'approved');`
-     On first login the screen shows a QR code to set up the authenticator app.
-2. **Community names**: in the Supabase SQL editor run `supabase/seed_nicknames.sql` once (200 first words x 200 second words = 40,000 names, from your nicknames sheet). Later you can add more words in Admin > Settings (CSV, column A x column B). A name an owner has taken is permanent and can never be reused, even if the owner leaves.
-3. **Netlify**: new site from this GitHub repo. Add the variables from `.env.example` (Site settings > Environment variables). Never commit real keys.
-   * `VITE_*` values are public by design (the Supabase anon key is safe in the browser because of the row rules). Everything else is server-only.
-4. **Anthropic**: create an API key, set a monthly spending limit in the console, confirm the exact model name and put it in `ANTHROPIC_MODEL`.
-5. **WhatsApp Business (Meta Cloud API)**: get two templates approved: an authentication template for the login code (`WHATSAPP_OTP_TEMPLATE`, with a copy-code button) and, later, the weekly digest.
-6. **Phone notifications**: `npx web-push generate-vapid-keys`; put the public key in `VITE_VAPID_PUBLIC_KEY` and `VAPID_PUBLIC_KEY`, the private key in `VAPID_PRIVATE_KEY`.
-7. **Domain**: add `app.rigr.in` in Netlify and the CNAME at your DNS provider.
-8. Replace the draft wording in `src/pages/Legal.jsx` with text approved by your lawyer.
+## Key Features
+
+- **Landing & Teaser (`/`):** Logged-out overview with live weekly enquiry counts, blurred sample previews, and Login / Register actions.
+- **Equipment (`/app/equipment`):** Add, edit, and delete machinery with brand-specific vehicle dropdowns, calendar model year, monthly rate, photo uploads (with AI photo check), ownership proof uploads (`RC`, `Insurance`, `Invoice`), availability toggle, and Go-Live checklist.
+- **Community (`/app/community`):** Topic rooms (`General`, `Delhi NCR`, `Breakdown Support`, `Excavator - Technical`), each backed by its own dedicated database tables (`community_<room>_threads` & `community_<room>_messages`), server-side sorting, inline moderated message editing, deletion, helpful marks, and solved fixes library.
+- **Orders (`/app/orders`):** View confirmed orders and payment advices.
+- **Membership Benefits (`/app/parking`):** Book complimentary parking bays at RIGR yards, request vetted operators, and request complimentary technician/expert service visits.
+- **Admin Panel (`/admin`):** KYC approval queue, machine review queue, held-message moderation, flagged photos, parking/operator/technician requests, and system health alerts.
+
+---
+
+## Project Structure
+
+```text
+├── netlify/functions/   # Serverless endpoints (post, edit-message, moderate, send-otp, verify-otp, doc-url, photo-check, teaser, notify, digest, health-alert)
+├── shared/              # Shared logic used by browser & server (communityTables.js, nicknames.js, health.js, etc.)
+├── src/
+│   ├── components/      # Shared UI components (TabBar, BackBtn, Sheet, InstallBanner, etc.)
+│   ├── lib/             # Data layers (supa.js, demo.js), auth, i18n (en/hi), validation
+│   └── pages/           # Screens (Landing, Login, Register, Equipment, Community, Orders, Parking, Me, admin/)
+├── supabase/
+│   ├── schema.sql       # Full Postgres schema, per-community tables, RLS policies, triggers, storage buckets
+│   └── seed_nicknames.sql
+└── tests/               # Unit tests and DB RLS tests
+```
+
+---
+
+## Production Setup
+
+1. **Supabase** (create project, region Mumbai):
+   - Run `supabase/schema.sql` in the SQL Editor.
+   - Run `supabase/seed_nicknames.sql` once to seed the 40,000 community aliases.
+   - **Authentication > Providers:** Disable "Allow new users to sign up" (accounts are created server-side) and enable TOTP MFA for staff.
+   - **First Admin:** Create a user in Authentication > Users, then promote them in SQL Editor:
+     ```sql
+     insert into profiles (id, business_name, role, status)
+     values ('<user-id>', 'RIGR Admin', 'admin', 'approved');
+     ```
+2. **Netlify:**
+   - Connect this repository and configure environment variables from `.env.example` in **Site settings > Environment variables**. Never commit real keys.
+   - `VITE_*` variables are public by design; all other keys are server-only.
+3. **Anthropic:** Create an API key, set a monthly spending limit, and set `ANTHROPIC_MODEL`.
+4. **WhatsApp Business (Meta Cloud API):** Configure approved templates for OTP (`WHATSAPP_OTP_TEMPLATE`) and weekly digests.
+5. **Web Push:** Run `npx web-push generate-vapid-keys` and set `VITE_VAPID_PUBLIC_KEY`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
+6. **Legal:** Replace the draft wording in `src/pages/Legal.jsx` with counsel-approved terms before launch.
+
+---
 
 ## Tests
 
-* `npm test` : unit tests (validation, disguised-number handling, capacity alerts, name lists) and attacks on the server functions (no login, forged token, bad input).
-* `bash tests/db/run.sh` : builds a throw-away Postgres, loads `supabase/schema.sql` and checks that owners cannot see or change each other's data, cannot edit their community name, identity details, documents, requests, parking notes or photo flags, that logged-out visitors get nothing, and that staff need two-step verification.
-
-## Where things are
-
-* `src/pages` screens, `src/pages/admin` the admin queues, `src/lib` shared code (`demo.js` = demo data layer, `supa.js` = real one).
-* `netlify/functions` server code: `post.js` (the only way to create a message, moderation first), `moderate.js` (draft check while typing), `send-otp.js` / `verify-otp.js`, `doc-url.js` (short-lived private document links, every view logged), `photo-check.js`, `teaser.js`, `notify.js`, `digest.js` (weekly), `health-alert.js` (daily capacity alert).
-* `shared/` text clean-up for the agent and the capacity-alert rules (used by both browser and server).
-
-## Things to watch (see also the alerts panel at the top of the admin screen)
-
-* Supabase free plan: 1 GB files and 500 MB database; free projects are paused after a week of no activity. Move to a paid plan before launch.
-* Community names: each new owner uses one and holds up to 9 for 24 hours while signing up. The admin screen warns when the free names run low.
-* AI message-checking has a monthly call cap; when it is reached new messages are held for manual review (never let through).
-* Hindi screens are a first draft and need a native-speaker review.
+- **Unit & Function Tests:**
+  ```bash
+  npm test
+  ```
+- **Database RLS & Isolation Tests:**
+  ```bash
+  bash tests/db/run.sh
+  ```
