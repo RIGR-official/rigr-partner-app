@@ -1,6 +1,7 @@
 // The ONLY way a thread or message is created. Moderation runs first; the browser can never insert directly.
 import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from './_lib.js';
 import { maskText, moderate } from './_moderation.js';
+import { getCommunityTables } from '../../shared/communityTables.js';
 
 const DAILY_CAP = 150;
 const uuidRe = /^[0-9a-f-]{36}$/i;
@@ -27,23 +28,26 @@ export default async (req) => {
     const { count } = await sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since);
     if ((count || 0) >= DAILY_CAP) return fail(429, 'You have reached today\'s message limit.');
 
-    // where is it going
+    // where is it going (each community room uses its own dedicated tables)
     let thread = null; let parent = null; let room = null;
+    let tbl = getCommunityTables(String(b.roomId || ''));
     if (title) {
       const { data } = await sb.from('rooms').select('id').eq('id', String(b.roomId || '')).maybeSingle();
       if (!data) return fail(400, 'Unknown room.');
       room = data.id;
+      tbl = getCommunityTables(room);
     } else {
       if (!uuidRe.test(String(b.threadId || ''))) return fail(400, 'Unknown post.');
-      const { data } = await sb.from('threads').select('*').eq('id', b.threadId).maybeSingle();
+      const { data } = await sb.from(tbl.threads).select('*').eq('id', b.threadId).maybeSingle();
       if (!data || data.status !== 'ok') return fail(400, 'This post is not available.');
       thread = data;
+      tbl = getCommunityTables(thread.room_id || b.roomId);
       if (b.parentId) {
         if (!uuidRe.test(String(b.parentId))) return fail(400, 'Unknown reply target.');
-        const { data: p } = await sb.from('messages').select('id, thread_id, parent_id, author_id, status').eq('id', b.parentId).maybeSingle();
+        const { data: p } = await sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status').eq('id', b.parentId).maybeSingle();
         if (!p || p.thread_id !== thread.id || p.status !== 'ok') return fail(400, 'That message is not available.');
         let depth = 0; let cur = p;
-        while (cur.parent_id && depth < 5) { depth++; const { data: up } = await sb.from('messages').select('id, parent_id').eq('id', cur.parent_id).maybeSingle(); if (!up) break; cur = up; }
+        while (cur.parent_id && depth < 5) { depth++; const { data: up } = await sb.from(tbl.messages).select('id, parent_id').eq('id', cur.parent_id).maybeSingle(); if (!up) break; cur = up; }
         if (depth >= 3) return fail(400, 'Replies can go up to 3 levels.');
         parent = p;
       }
@@ -66,7 +70,7 @@ export default async (req) => {
     const tagged = [...new Set([...auto, ...manual])];
 
     // moderation
-    const { data: mine } = await sb.from('messages').select('body').eq('author_id', user.id).order('created_at', { ascending: false }).limit(20);
+    const { data: mine } = await sb.from(tbl.messages).select('body').eq('author_id', user.id).order('created_at', { ascending: false }).limit(20);
     const verdict = await moderate(title ? `${title}\n${text}` : text, (mine || []).map((m) => m.body).reverse());
     await sb.from('moderation_events').insert({ author_id: user.id, masked_text: verdict.v === 'allow' ? null : maskText(text), verdict: verdict.v, category: verdict.c });
     if (verdict.v === 'block') {
@@ -85,11 +89,11 @@ export default async (req) => {
 
     let id;
     if (title) {
-      const { data, error } = await sb.from('threads').insert({ room_id: room, author_id: user.id, title, body: text, kind: 'post', status }).select('id').single();
+      const { data, error } = await sb.from(tbl.threads).insert({ room_id: room, author_id: user.id, title, body: text, kind: 'post', status }).select('id').single();
       if (error) return fail(500, 'Could not post.');
       id = data.id;
     } else {
-      const { data, error } = await sb.from('messages').insert({ thread_id: thread.id, parent_id: parent?.id || null, author_id: user.id, body: text, status, tagged }).select('id').single();
+      const { data, error } = await sb.from(tbl.messages).insert({ thread_id: thread.id, parent_id: parent?.id || null, author_id: user.id, body: text, status, tagged }).select('id').single();
       if (error) return fail(500, 'Could not post.');
       id = data.id;
     }

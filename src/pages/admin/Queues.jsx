@@ -92,35 +92,54 @@ export function Machines({ me }) {
   const Card = ({ m, review }) => {
     const ph = (photos || []).filter((p) => p.equipment_id === m.id); const pr = (proofs || []).filter((p) => p.equipment_id === m.id);
     return (
-      <article className="card stack">
-        <div className="row between wrap-r">
-          <div>
+      <article className={`card adm-mc-card st-${m.status || 'draft'}`}>
+        <div className="adm-mc-head">
+          <div className="adm-mc-title">
             <strong>{m.make_model}</strong>
-            <div className="small muted">{who(owners, m.owner_id)} · {m.type} · {m.city}</div>
+            <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
+            <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}>
+              <span className="adm-mc-tag">{m.type}</span>
+              <span className="adm-mc-tag">{m.city}</span>
+            </div>
           </div>
-          <div className="row wrap-r">
+          <div className="row wrap-r" style={{ gap: '.35rem' }}>
             <Chip kind={statusKind(m.status)}>{m.status}</Chip>
             {m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}
           </div>
         </div>
-        <div className="row wrap-r small" style={{ background: '#f8fafc', padding: '.45rem .65rem', borderRadius: 8, gap: '.75rem', color: 'var(--navy)' }}>
-          <span><strong>{fmtMoney(m.monthly_rate)}</strong>/mo</span>
-          {m.year && <span>Year: <strong>{m.year}</strong></span>}
-          <span>Reg: <strong>{m.reg_number || '-'}</strong></span>
-          <span>Serial: <strong>{m.serial_number || '-'}</strong></span>
-        </div>
-        {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-        {pr.length > 0 && <div className="row wrap-r">{pr.map((p) => <button key={p.id} className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.toUpperCase()}</button>)}</div>}
-        <div style={{ borderTop: '1px solid #eef2f6', paddingTop: '.6rem' }}>
-          <FileAdder m={m} me={me} />
-        </div>
-        {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin)) && (
-          <div className="row wrap-r" style={{ borderTop: '1px solid #eef2f6', paddingTop: '.6rem' }}>
-            {review && <><button className="btn primary" onClick={() => setStatus(m, 'live')}>Set live</button><input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => setWhy({ ...why, [m.id]: e.target.value })} style={{ flex: 1, minWidth: 150 }} /><button className="btn danger" disabled={!(why[m.id] || '').trim()} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button></>}
-            {m.status === 'live' && <button className="btn" onClick={() => setStatus(m, 'paused')}>Pause</button>}
-            {m.status === 'draft' && m.added_by_admin && <button className="btn" onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).catch((e) => alert(e.message))}>Send to review</button>}
+
+        <div className="adm-mc-specs">
+          <div className="adm-mc-spec">
+            <span>Monthly Rate</span>
+            <strong>{fmtMoney(m.monthly_rate)}/mo</strong>
           </div>
-        )}
+          <div className="adm-mc-spec">
+            <span>Year</span>
+            <strong>{m.year || '-'}</strong>
+          </div>
+          <div className="adm-mc-spec">
+            <span>Reg No.</span>
+            <strong>{m.reg_number || '-'}</strong>
+          </div>
+          <div className="adm-mc-spec">
+            <span>Serial No.</span>
+            <strong>{m.serial_number || '-'}</strong>
+          </div>
+        </div>
+
+        {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
+        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button key={p.id} className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.toUpperCase()}</button>)}</div>}
+
+        <div className="adm-mc-footer">
+          <FileAdder m={m} me={me} />
+          {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin)) && (
+            <div className="row wrap-r adm-mc-actions">
+              {review && <><button className="btn primary small" onClick={() => setStatus(m, 'live')}>Set live</button><input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => setWhy({ ...why, [m.id]: e.target.value })} style={{ flex: 1, minWidth: 150, minHeight: 40 }} /><button className="btn danger small" disabled={!(why[m.id] || '').trim()} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button></>}
+              {m.status === 'live' && <button className="btn small" onClick={() => setStatus(m, 'paused')}>Pause</button>}
+              {m.status === 'draft' && m.added_by_admin && <button className="btn small" onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).catch((e) => alert(e.message))}>Send to review</button>}
+            </div>
+          )}
+        </div>
       </article>
     );
   };

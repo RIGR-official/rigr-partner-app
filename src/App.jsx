@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Component, lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
 import { useLang } from './lib/i18n.js';
@@ -21,6 +21,25 @@ const Parking = lazy(() => import('./pages/Parking.jsx'));
 const Me = lazy(() => import('./pages/Me.jsx'));
 const Admin = lazy(() => import('./pages/admin/Admin.jsx'));
 
+class PageBoundary extends Component {
+  constructor(props) { super(props); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.err) this.setState({ err: null }); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="card stack" role="alert">
+        <strong>Something went wrong on this screen.</strong>
+        <p className="small muted" style={{ margin: 0 }}>{this.state.err.message || 'Unexpected error'}</p>
+        <div className="row" style={{ gap: '.5rem' }}>
+          <button type="button" className="btn primary small" onClick={() => this.setState({ err: null })}>Try again</button>
+          <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button>
+        </div>
+      </div>
+    );
+  }
+}
+
 function NoIndex() {
   useEffect(() => {
     const m = document.createElement('meta'); m.name = 'robots'; m.content = 'noindex, nofollow';
@@ -36,6 +55,7 @@ function Shell() {
   const loc = useLocation();
   const { rows: unread } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const inCommunityRoom = loc.pathname.startsWith('/app/community/') && loc.pathname !== '/app/community/fixes';
+  const hideTabBar = inCommunityRoom || loc.pathname.startsWith('/app/equipment/');
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (profile.status !== 'approved') return <Navigate to="/app/status" replace />;
@@ -61,14 +81,16 @@ function Shell() {
           </Link>
         </div>
       </header>
-      <main className={`wrap ${inCommunityRoom ? 'nobar' : ''}`}>
+      <main className={`wrap ${hideTabBar ? 'nobar' : ''}`}>
         {loc.pathname.startsWith('/app/community') && <PolicyFooter />}
         <div key={loc.pathname} className="page-flow">
-          <Suspense fallback={<Spinner />}><Outlet /></Suspense>
+          <PageBoundary resetKey={loc.pathname}>
+            <Suspense fallback={<Spinner />}><Outlet /></Suspense>
+          </PageBoundary>
         </div>
       </main>
-      <InstallBanner withBar={!inCommunityRoom} />
-      {!inCommunityRoom && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} />}
+      <InstallBanner withBar={!hideTabBar} />
+      {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} />}
     </div>
   );
 }
@@ -120,6 +142,7 @@ export default function App() {
         <Route path="community" element={<Community />} />
         <Route path="community/fixes" element={<Fixes />} />
         <Route path="community/t/:threadId" element={<ThreadView />} />
+        <Route path="community/:roomId/t/:threadId" element={<ThreadView />} />
         <Route path="community/:roomId" element={<Room />} />
         <Route path="orders" element={<Orders />} />
         <Route path="parking" element={<Parking />} />

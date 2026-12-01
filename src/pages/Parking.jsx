@@ -35,27 +35,52 @@ export default function Parking() {
     await db.from('technician_requests').update({ status: 'closed' }, { eq: { id: r.id } });
   };
 
+  const activeCount = (list, statuses) => (list || []).filter((x) => statuses.includes(x.status)).length;
+
   return (
-    <div className="stack">
-      {/* Page Header */}
-      <div className="card stack" style={{ background: 'linear-gradient(135deg, #1a2b4a 0%, #0d1b2e 100%)', color: '#fff', border: 'none' }}>
-        <div className="row between wrap-r">
+    <div className="mp-page stack">
+      {/* VIP Membership Hero */}
+      <section className="mp-hero">
+        <div className="mp-hero-top">
           <div>
-            <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
-              <span style={{ fontSize: '1.4rem' }}>👑</span>
-              <h1 style={{ color: '#fff', margin: 0, fontSize: '1.45rem' }}>{t('Membership benefit')}</h1>
+            <div className="mp-brand-row">
+              <span className="mp-gem" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+                  <polygon points="6.5,4.5 17.5,4.5 21.5,9.5 12,20.5 2.5,9.5" fill="url(#mpGem)" stroke="#fef08a" strokeWidth="1.2" strokeLinejoin="round" />
+                  <defs>
+                    <linearGradient id="mpGem" x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="#fef08a" />
+                      <stop offset="55%" stopColor="#f59e0b" />
+                      <stop offset="100%" stopColor="#ea580c" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </span>
+              <h1>{t('Membership benefit')}</h1>
             </div>
-            <p className="small" style={{ color: '#cbd0d7', margin: '.35rem 0 0' }}>
-              Exclusive privileges included with your RIGR Owner account.
-            </p>
+            <p className="mp-sub">Exclusive privileges included with your RIGR Owner account.</p>
           </div>
-          <span className="chip" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', borderColor: '#f59e0b', fontWeight: 700 }}>
-            Active Member
-          </span>
+          <span className="mp-member-badge">Active Member</span>
         </div>
 
-        {/* Section Pill Switcher */}
-        <div className="row wrap-r" style={{ gap: '.4rem', marginTop: '.4rem' }}>
+        {/* Live Privilege Summary */}
+        <div className="mp-kpi-row">
+          <button type="button" className="mp-kpi" onClick={() => setActiveTab('parking')}>
+            <span className="mp-kpi-val">{locs ? locs.length : '—'}</span>
+            <span className="mp-kpi-label">Open Yards</span>
+          </button>
+          <button type="button" className="mp-kpi" onClick={() => setActiveTab('operator')}>
+            <span className="mp-kpi-val">{activeCount(opReqs, ['requested', 'matching', 'provided'])}</span>
+            <span className="mp-kpi-label">Operator Req.</span>
+          </button>
+          <button type="button" className="mp-kpi" onClick={() => setActiveTab('expert')}>
+            <span className="mp-kpi-val">{activeCount(techReqs, ['requested', 'assigned'])}</span>
+            <span className="mp-kpi-label">Service Req.</span>
+          </button>
+        </div>
+
+        {/* Segmented Filter Tabs */}
+        <div className="mp-tabs" role="tablist" aria-label="Benefit categories">
           {[
             ['all', 'All Benefits'],
             ['parking', 'Book Free Parking'],
@@ -65,61 +90,63 @@ export default function Parking() {
             <button
               key={key}
               type="button"
-              className={`btn small ${activeTab === key ? 'primary' : ''}`}
-              style={activeTab !== key ? { background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'transparent' } : {}}
+              role="tab"
+              aria-selected={activeTab === key}
+              className={`mp-tab ${activeTab === key ? 'active' : ''}`}
               onClick={() => setActiveTab(key)}
             >
               {t(label)}
             </button>
           ))}
         </div>
-      </div>
+      </section>
 
       {/* ---------------- SECTION: BOOK FREE PARKING ---------------- */}
       {(activeTab === 'all' || activeTab === 'parking') && (
-        <section className="card stack" aria-labelledby="sec-parking">
-          <div className="row between wrap-r">
-            <div>
-              <h2 id="sec-parking" style={{ margin: 0, fontSize: '1.2rem' }}>{t('Book free parking')}</h2>
-              <p className="small muted" style={{ margin: '.2rem 0 0' }}>
-                Free parking at secure RIGR yards for verified equipment. RIGR approves each request.
-              </p>
+        <section className="mp-section" aria-labelledby="sec-parking">
+          <div className="mp-sec-head">
+            <div className="mp-sec-info">
+              <div className="mp-sec-icon parking" aria-hidden="true">P</div>
+              <div className="grow">
+                <h2 id="sec-parking">{t('Book free parking')}</h2>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Free parking at secure RIGR yards for verified equipment. RIGR approves each request.
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="stack" style={{ marginTop: '.5rem' }}>
+          <div className="mp-yard-grid">
             {!locs ? (
               <Spinner />
             ) : locs.length === 0 ? (
-              <div className="card center"><p className="small muted">No yards are open right now.</p></div>
+              <div className="mp-empty">No yards are open right now.</div>
             ) : (
               locs.map((l) => (
-                <div key={l.id} className="card stack" style={{ background: '#f8fafc', borderColor: '#e2e8f0' }}>
-                  <div className="row between wrap-r">
-                    <div>
-                      <strong>{l.name}</strong>
-                      <div className="small muted">{l.address}</div>
-                      <div className="small" style={{ color: '#0369a1', marginTop: '.2rem' }}>Up to {l.max_days} days · {l.slots || 10} bays available</div>
-                    </div>
-                    <div className="row" style={{ gap: '.4rem', marginTop: '.3rem' }}>
-                      <button type="button" className="btn small primary" onClick={() => setSheet({ type: 'parking', data: l })}>
-                        {t('Book free parking')}
-                      </button>
-                      {l.map_url && <a className="btn small" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}
-                    </div>
+                <div key={l.id} className="mp-yard-card">
+                  <div className="mp-yard-meta">
+                    <span className="mp-pill-tag">Up to {l.max_days} days</span>
+                    <span className="mp-pill-tag ok">{l.slots || 10} bays available</span>
+                  </div>
+                  <h3>{l.name}</h3>
+                  <p className="small muted" style={{ margin: 0 }}>{l.address}</p>
+                  <div className="mp-yard-actions">
+                    <button type="button" className="btn small primary grow" onClick={() => setSheet({ type: 'parking', data: l })}>
+                      {t('Book free parking')}
+                    </button>
+                    {l.map_url && <a className="btn small" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}
                   </div>
                 </div>
               ))
             )}
           </div>
 
-          {/* User's parking requests */}
           {(parkReqs || []).length > 0 && (
-            <div className="stack" style={{ marginTop: '.75rem' }}>
-              <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Parking Requests</h3>
+            <div className="mp-req-list">
+              <h3 className="mp-req-heading">Your Parking Requests</h3>
               {parkReqs.map((r) => (
-                <div key={r.id} className="card stack" style={{ background: '#fff' }}>
-                  <div className="row between">
+                <div key={r.id} className="mp-req-card">
+                  <div className="row between wrap-r">
                     <strong>{loc(r.location_id)?.name || 'Yard'}</strong>
                     <Chip kind={statusKind(r.status)}>{PARK_LABEL[r.status] || r.status}</Chip>
                   </div>
@@ -132,7 +159,7 @@ export default function Parking() {
                       {[r.nearby_location, r.state, r.pincode].filter(Boolean).join(', ')}
                     </div>
                   )}
-                  {r.admin_note && <p className="small" style={{ background: '#f1f5f9', padding: '.4rem .6rem', borderRadius: 6, margin: 0 }}>RIGR: {r.admin_note}</p>}
+                  {r.admin_note && <p className="mp-note">RIGR: {r.admin_note}</p>}
                   {r.status === 'requested' && (
                     <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelParking(r)}>
                       {t('Cancel')}
@@ -147,26 +174,28 @@ export default function Parking() {
 
       {/* ---------------- SECTION: REQUEST OPERATOR ---------------- */}
       {(activeTab === 'all' || activeTab === 'operator') && (
-        <section className="card stack" aria-labelledby="sec-operator">
-          <div className="row between wrap-r">
-            <div>
-              <h2 id="sec-operator" style={{ margin: 0, fontSize: '1.2rem' }}>{t('Request operator')}</h2>
-              <p className="small muted" style={{ margin: '.2rem 0 0' }}>
-                RIGR matches you with vetted equipment operators. Zero placement fee — pay operator salary directly.
-              </p>
+        <section className="mp-section" aria-labelledby="sec-operator">
+          <div className="mp-sec-head">
+            <div className="mp-sec-info">
+              <div className="mp-sec-icon operator" aria-hidden="true">OP</div>
+              <div className="grow">
+                <h2 id="sec-operator">{t('Request operator')}</h2>
+                <p className="small muted" style={{ margin: 0 }}>
+                  RIGR matches you with vetted equipment operators. Zero placement fee — pay operator salary directly.
+                </p>
+              </div>
             </div>
-            <button type="button" className="btn small primary" onClick={() => setSheet({ type: 'operator', data: machines?.[0] || null })}>
+            <button type="button" className="btn small primary mp-sec-btn" onClick={() => setSheet({ type: 'operator', data: machines?.[0] || null })}>
               + {t('Request operator')}
             </button>
           </div>
 
-          {/* User's operator requests */}
           {(opReqs || []).length > 0 && (
-            <div className="stack" style={{ marginTop: '.5rem' }}>
-              <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Operator Requests</h3>
+            <div className="mp-req-list">
+              <h3 className="mp-req-heading">Your Operator Requests</h3>
               {opReqs.map((r) => (
-                <div key={r.id} className="card stack" style={{ background: '#fff' }}>
-                  <div className="row between">
+                <div key={r.id} className="mp-req-card">
+                  <div className="row between wrap-r">
                     <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
                     <Chip kind={statusKind(r.status)}>{OP_LABEL[r.status] || r.status}</Chip>
                   </div>
@@ -190,26 +219,28 @@ export default function Parking() {
 
       {/* ---------------- SECTION: EXPERT SERVICE ---------------- */}
       {(activeTab === 'all' || activeTab === 'expert') && (
-        <section className="card stack" aria-labelledby="sec-expert">
-          <div className="row between wrap-r">
-            <div>
-              <h2 id="sec-expert" style={{ margin: 0, fontSize: '1.2rem' }}>{t('Expert service')}</h2>
-              <p className="small muted" style={{ margin: '.2rem 0 0' }}>
-                Complimentary technician visit and labour by certified RIGR technicians for breakdown support and servicing.
-              </p>
+        <section className="mp-section" aria-labelledby="sec-expert">
+          <div className="mp-sec-head">
+            <div className="mp-sec-info">
+              <div className="mp-sec-icon expert" aria-hidden="true">★</div>
+              <div className="grow">
+                <h2 id="sec-expert">{t('Expert service')}</h2>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Complimentary technician visit and labour by certified RIGR technicians for breakdown support and servicing.
+                </p>
+              </div>
             </div>
-            <button type="button" className="btn small primary" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}>
+            <button type="button" className="btn small primary mp-sec-btn" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}>
               + {t('Expert service')}
             </button>
           </div>
 
-          {/* User's expert service requests */}
           {(techReqs || []).length > 0 && (
-            <div className="stack" style={{ marginTop: '.5rem' }}>
-              <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Expert Service Requests</h3>
+            <div className="mp-req-list">
+              <h3 className="mp-req-heading">Your Expert Service Requests</h3>
               {techReqs.map((r) => (
-                <div key={r.id} className="card stack" style={{ background: '#fff' }}>
-                  <div className="row between">
+                <div key={r.id} className="mp-req-card">
+                  <div className="row between wrap-r">
                     <div>
                       <strong>{r.problem_type || 'General Service'}</strong>
                       {mach(r.equipment_id) && <span className="small muted"> ({mach(r.equipment_id)})</span>}
@@ -217,11 +248,11 @@ export default function Parking() {
                     <Chip kind={statusKind(r.status)}>{TECH_LABEL[r.status] || r.status}</Chip>
                   </div>
                   <div className="small muted">
-                    Urgency: <span style={{ fontWeight: 600, color: r.urgency === 'breakdown' ? '#dc2626' : '#2563eb' }}>{r.urgency || 'Planned'}</span>
+                    Urgency: <span style={{ fontWeight: 700, color: r.urgency === 'breakdown' ? '#dc2626' : '#0369a1' }}>{r.urgency || 'Planned'}</span>
                     {r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}
                   </div>
                   {r.technician_name && (
-                    <div className="small" style={{ background: '#ecfdf5', color: '#065f46', padding: '.4rem .6rem', borderRadius: 6 }}>
+                    <div className="mp-tech-assigned">
                       Assigned Technician: <strong>{r.technician_name}</strong>
                     </div>
                   )}

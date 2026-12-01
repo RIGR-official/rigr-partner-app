@@ -4,7 +4,8 @@ import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
-import { Chip, Spinner, fmtDate, useToast } from '../components/ui.jsx';
+import { getCommunityTables } from '../../shared/communityTables.js';
+import { BackBtn, Chip, Spinner, fmtDate, useToast } from '../components/ui.jsx';
 
 const MAX = 500;
 const BLOCK_TEXT = {
@@ -18,9 +19,10 @@ const ago = (d) => { const s = Math.max(1, (Date.now() - new Date(d)) / 1000); i
 function useAuthors() {
   const { rows } = useRows('authors');
   return useMemo(() => {
-    const byId = new Map((rows || []).map((a) => [a.id, a]));
-    const byAlias = new Map((rows || []).map((a) => [a.alias.toLowerCase(), a]));
-    return { list: rows || [], byId, byAlias };
+    const valid = (rows || []).filter((a) => a && a.alias);
+    const byId = new Map(valid.map((a) => [a.id, a]));
+    const byAlias = new Map(valid.map((a) => [String(a.alias).toLowerCase(), a]));
+    return { list: valid, byId, byAlias };
   }, [rows]);
 }
 
@@ -167,34 +169,50 @@ export default function Community() {
 export function Room() {
   useLang();
   const { roomId } = useParams();
+  const tbl = getCommunityTables(roomId);
   const { profile } = useAuth();
   const nav = useNavigate();
   const authors = useAuthors();
   const { rows: rooms } = useRows('rooms');
   const room = rooms?.find((r) => r.id === roomId);
-  const { rows: threads } = useRows('threads', { eq: { room_id: roomId, status: 'ok' }, limit: 200 }, [roomId]);
+  const [sortBy, setSortBy] = useState('last_activity');
+  const { rows: threads } = useRows(tbl.threads, { eq: { status: 'ok' }, order: [sortBy, false], limit: 200 }, [roomId, sortBy]);
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const [composing, setComposing] = useState(false);
   const [toast, setToast, toastEl] = useToast();
   const blocked = new Set((blocks || []).map((b) => b.blocked_id));
-  const [mine, setMine] = useState(null);
-  const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned) || (b.last_activity || b.created_at).localeCompare(a.last_activity || a.created_at)).slice(0, 20), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned)).slice(0, 20), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const post = async ({ title, text, tagged }) => {
     const res = await db.callFn('post', { roomId, title, text, tagged });
-    if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/t/${res.id}`); }
+    if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
     return res;
   };
   return (
     <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       {toastEl}
-      <div className="row"><Link to="/app/community" className="linkbtn" aria-label="Back">←</Link><h1>{room?.name || ''}</h1></div>
+      <div className="row between" style={{ gap: '.6rem' }}>
+        <div className="row" style={{ gap: '.6rem', minWidth: 0 }}>
+          <BackBtn to="/app/community" />
+          <h1 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.2 }}>{room?.name || ''}</h1>
+        </div>
+        <select
+          aria-label="Sort posts"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: '.82rem', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
+        >
+          <option value="last_activity">Most Active</option>
+          <option value="created_at">Newest</option>
+          <option value="reply_count">Most Replies</option>
+        </select>
+      </div>
       {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
         : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => setComposing(false)} />}
       {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
         const a = authors.byId.get(th.author_id);
         return (
-          <Link key={th.id} to={`/app/community/t/${th.id}`} className="card thread">
+          <Link key={th.id} to={`/app/community/${roomId}/t/${th.id}`} className="card thread">
             <div className="row wrap-r">{th.pinned && <Chip kind="orange">Pinned</Chip>}{th.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
             <strong>{th.title}</strong>
             <span className="small muted">{a?.alias || 'RIGR'} · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
@@ -209,25 +227,39 @@ export function Room() {
 function buildTree(msgs, sort) {
   const kids = new Map();
   msgs.forEach((m) => { const k = m.parent_id || 'root'; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(m); });
-  const cmp = sort === 'helpful' ? (a, b) => (b.helpful_count - a.helpful_count) || a.created_at.localeCompare(b.created_at) : (a, b) => b.created_at.localeCompare(a.created_at);
+  const cmp = sort === 'helpful'
+    ? (a, b) => ((b.helpful_count || 0) - (a.helpful_count || 0)) || String(a.created_at || '').localeCompare(String(b.created_at || ''))
+    : (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''));
   kids.get('root')?.sort(cmp);
-  kids.forEach((v, k) => { if (k !== 'root') v.sort((a, b) => a.created_at.localeCompare(b.created_at)); });
+  kids.forEach((v, k) => { if (k !== 'root') v.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))); });
   return kids;
 }
 
 export function ThreadView() {
   useLang();
-  const { threadId } = useParams();
+  const { roomId, threadId } = useParams();
+  const tbl = getCommunityTables(roomId);
+  const nav = useNavigate();
   const { profile, isStaff } = useAuth();
   const authors = useAuthors();
-  const { rows: ths } = useRows('threads', { eq: { id: threadId } }, [threadId]);
-  const { rows: msgs } = useRows('messages', { eq: { thread_id: threadId }, limit: 300 }, [threadId]);
+  const [sort, setSort] = useState('helpful');
+  const { rows: ths } = useRows(tbl.threads, { eq: { id: threadId } }, [roomId, threadId]);
+  const { rows: msgs, reload: reloadMsgs } = useRows(
+    tbl.messages,
+    { eq: { thread_id: threadId }, order: sort === 'helpful' ? ['helpful_count', false] : ['created_at', false], limit: 300 },
+    [roomId, threadId, sort],
+  );
   const { rows: marks, reload: reloadMarks } = useRows('helpful_marks', { eq: { user_id: profile.id } });
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { user_id: profile.id, thread_id: threadId } }, [threadId]);
-  const [sort, setSort] = useState('helpful');
   const [replyTo, setReplyTo] = useState(null); // message
   const [pending, setPending] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [editErr, setEditErr] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editedMap, setEditedMap] = useState({});
+  const [deletedIds, setDeletedIds] = useState(() => new Set());
   const [open, setOpen] = useState({});
   const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
   const [toast, setToast, toastEl] = useToast();
@@ -238,11 +270,15 @@ export function ThreadView() {
     db.from('notifications').update({ read: true }, { eq: { user_id: profile.id, ref_id: threadId, read: false } }).catch(() => {});
   }, [threadId, profile.id]);
 
-  const visible = useMemo(() => (msgs || []).filter((m) => !blocked.has(m.author_id) && (m.status === 'ok' || m.author_id === profile.id)), [msgs, blocked, profile.id]);
+  const visible = useMemo(() => (msgs || [])
+    .filter((m) => !deletedIds.has(m.id) && !blocked.has(m.author_id) && (m.status === 'ok' || m.author_id === profile.id))
+    .map((m) => (editedMap[m.id] ? { ...m, ...editedMap[m.id] } : m)),
+  [msgs, deletedIds, blocked, profile.id, editedMap]);
   const tree = useMemo(() => buildTree(visible, sort), [visible, sort]);
   if (!ths || !msgs) return <Spinner />;
-  if (!thread) return <div className="stack"><Link to="/app/community" className="linkbtn">← Back</Link><p className="muted">This post is not available.</p></div>;
+  if (!thread) return <div className="stack"><BackBtn to="/app/community" label="Back" /><p className="muted">This post is not available.</p></div>;
 
+  const activeRoomId = thread.room_id || roomId;
   const isOP = (id) => id === thread.author_id;
   const iAmOP = thread.author_id === profile.id;
   const muted = (mutes || []).length > 0;
@@ -253,12 +289,45 @@ export function ThreadView() {
     const key = `p${Date.now()}`;
     setPending((p) => [...p, { key, text, parentId, state: 'sent' }]); // single tick: instantly visible to the sender
     setReplyTo(null);
-    const res = await db.callFn('post', { threadId, parentId, text, tagged, autoTag: target?.author_id });
+    const res = await db.callFn('post', { roomId: activeRoomId, threadId, parentId, text, tagged, autoTag: target?.author_id });
     setPending((p) => p.filter((x) => x.key !== key));
     if (res.ok === false) return res;
     if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
     else if (target?.alias) setToast(`Reply sent to @${target.alias}`);
     return res;
+  };
+
+  const startEdit = (m) => {
+    setEditingId(m.id);
+    setEditDraft(m.body);
+    setEditErr('');
+  };
+
+  const saveEdit = async (m) => {
+    const trimmed = editDraft.trim();
+    if (!trimmed || trimmed.length > MAX) { setEditErr(`Messages must be 1–${MAX} characters.`); return; }
+    setEditBusy(true); setEditErr('');
+    const prev = editedMap[m.id];
+    const stamp = new Date().toISOString();
+    // Show edited text immediately on the community message, then persist to database
+    setEditedMap((s) => ({ ...s, [m.id]: { body: trimmed, edited_at: stamp } }));
+    setEditingId(null);
+    try {
+      const res = await db.callFn('edit-message', { roomId: activeRoomId, messageId: m.id, text: trimmed });
+      if (res && res.ok === false) {
+        setEditedMap((s) => { const n = { ...s }; if (prev) n[m.id] = prev; else delete n[m.id]; return n; });
+        setEditingId(m.id);
+        setEditDraft(trimmed);
+        setEditErr(BLOCK_TEXT[res.verdict?.c] || 'This edit cannot be posted.');
+      } else {
+        setToast('Message updated.');
+        reloadMsgs();
+      }
+    } catch (e) {
+      setEditedMap((s) => { const n = { ...s }; if (prev) n[m.id] = prev; else delete n[m.id]; return n; });
+      setToast(e.message || 'Could not update message.');
+    }
+    setEditBusy(false);
   };
 
   const markHelpful = async (m) => {
@@ -268,7 +337,25 @@ export function ThreadView() {
     reloadMarks();
   };
   const solve = async (m) => { try { await db.rpc('mark_solved', { msg: m.id }); setToast('Marked as the fix.'); } catch (e) { setToast(e.message); } };
-  const del = async (m) => { await db.from('messages').delete({ eq: { id: m.id } }); setToast('Deleted.'); };
+  const del = async (m) => {
+    setDeletedIds((s) => new Set(s).add(m.id));
+    try {
+      await db.from(tbl.messages).delete({ eq: { id: m.id } });
+      setToast('Deleted.');
+      reloadMsgs();
+    } catch (e) {
+      setDeletedIds((s) => { const n = new Set(s); n.delete(m.id); return n; });
+      setToast(e.message || 'Could not delete.');
+    }
+  };
+  const delThread = async () => {
+    try {
+      await db.from(tbl.threads).delete({ eq: { id: thread.id } });
+      nav(activeRoomId ? `/app/community/${activeRoomId}` : '/app/community', { replace: true });
+    } catch (e) {
+      setToast(e.message || 'Could not delete post.');
+    }
+  };
   const block = async (m) => { await db.from('blocks').insert({ blocker_id: profile.id, blocked_id: m.author_id }); setToast('Blocked. You will no longer see their messages.'); };
   const report = async (m) => { await db.from('reports').insert({ message_id: m.id, reporter_id: profile.id, reason: 'reported' }); setToast('Reported to RIGR. Thank you.'); };
   const toggleMute = async () => {
@@ -319,11 +406,29 @@ export function ThreadView() {
               {isOP(m.author_id) && <Chip>OP</Chip>}
               {a?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
               {m.solved && <Chip kind="ok">Fix</Chip>}
-              <span className="muted">· {ago(m.created_at)}</span>
+              <span className="muted">· {ago(m.created_at)}{m.edited_at ? ' (edited)' : ''}</span>
               {mine && <span className="ticks" aria-label={m.status === 'ok' ? 'Delivered' : 'Under review'}>{m.status === 'ok' ? '✓✓' : 'Under review'}</span>}
             </div>
             {tagNames.length > 0 && <div className="tw-replying">Replying to <span>{tagNames.map((n) => `@${n}`).join(' ')}</span></div>}
-            <p className="tw-text">{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
+            {editingId === m.id ? (
+              <div className="stack" style={{ gap: '.4rem', marginTop: '.35rem' }}>
+                <textarea
+                  aria-label="Edit message"
+                  rows={2}
+                  maxLength={MAX}
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  style={{ minHeight: 60 }}
+                />
+                {editErr && <div className="field-error small" role="alert">{editErr}</div>}
+                <div className="row" style={{ gap: '.4rem' }}>
+                  <button type="button" className="btn primary small" disabled={editBusy} onClick={() => saveEdit(m)}>{editBusy ? '...' : 'Save'}</button>
+                  <button type="button" className="btn small" disabled={editBusy} onClick={() => { setEditingId(null); setEditErr(''); }}>{t('Cancel')}</button>
+                </div>
+              </div>
+            ) : (
+              <p className="tw-text">{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
+            )}
             <div className="tw-actions">
               <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
               <button className="linkbtn" onClick={() => setReplyTo({ ...m, depth, alias: a?.alias })}>{t('Reply')}</button>
@@ -331,7 +436,17 @@ export function ThreadView() {
                 {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
               </button>
               {(iAmOP || isStaff) && !m.solved && !mine && <button className="linkbtn" onClick={() => solve(m)}>Mark as the fix</button>}
-              {mine ? <button className="linkbtn" onClick={() => del(m)}>{t('Delete')}</button> : (<><button className="linkbtn" onClick={() => block(m)}>Block</button><button className="linkbtn" onClick={() => report(m)}>Report</button></>)}
+              {mine ? (
+                <>
+                  <button className="linkbtn" onClick={() => startEdit(m)}>Edit</button>
+                  <button className="linkbtn" onClick={() => del(m)}>{t('Delete')}</button>
+                </>
+              ) : (
+                <>
+                  <button className="linkbtn" onClick={() => block(m)}>Block</button>
+                  <button className="linkbtn" onClick={() => report(m)}>Report</button>
+                </>
+              )}
             </div>
             {hasChildren && (
               <div className="tw-children">
@@ -352,7 +467,15 @@ export function ThreadView() {
   return (
     <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       {toastEl}
-      <div className="row between"><Link to={`/app/community/${thread.room_id}`} className="linkbtn">← Back</Link>{iAmOP && <button className="linkbtn" onClick={toggleMute}>{muted ? 'Unmute replies' : 'Mute replies'}</button>}</div>
+      <div className="row between">
+        <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
+        {iAmOP && (
+          <div className="row" style={{ gap: '.25rem' }}>
+            <button className="linkbtn" onClick={toggleMute}>{muted ? 'Unmute replies' : 'Mute replies'}</button>
+            <button className="linkbtn" onClick={delThread}>{t('Delete')}</button>
+          </div>
+        )}
+      </div>
       <article className="card stack">
         <div className="row wrap-r">{thread.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
         <div className="tw-row" style={{ alignItems: 'center' }}>
@@ -421,7 +544,7 @@ export function Fixes() {
   }, [solved, threads, q]);
   return (
     <div className="stack" style={{ paddingBottom: '5.5rem' }}>
-      <div className="row"><Link to="/app/community" className="linkbtn" aria-label="Back">←</Link><h1>Fixes library</h1></div>
+      <div className="row" style={{ gap: '.6rem' }}><BackBtn to="/app/community" /><h1 style={{ margin: 0 }}>Fixes library</h1></div>
       <p className="small muted">Solved questions. Search before you ask.</p>
       <input type="search" aria-label="Search fixes" placeholder="Search, e.g. hydraulic, starter" value={q} onChange={(e) => setQ(e.target.value)} />
       {!solved || !threads ? <Spinner /> : items.length === 0 ? <p className="muted center">No fixes found yet.</p> : items.slice(0, 20).map(({ m, th }) => (

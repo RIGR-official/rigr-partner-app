@@ -5,7 +5,7 @@ import { EQUIPMENT_TYPES, CITIES } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
-import { Chip, Sheet, Spinner, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, Sheet, Spinner, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', paused: 'Paused', rejected: 'Needs changes' };
 
@@ -284,6 +284,24 @@ export function EquipmentForm() {
     setBusy('');
   };
 
+  const removeMachine = async () => {
+    if (isNew) return;
+    const ok = await confirm(
+      'Delete this machine?',
+      `Remove ${m.make_model.trim() || 'this machine'} from your listings? This cannot be undone.`,
+      'Delete machinery',
+    );
+    if (!ok) return;
+    setBusy('delete'); setErr('');
+    try {
+      await db.from('equipment').delete({ eq: { id } });
+      nav('/app/equipment', { replace: true });
+    } catch (x) {
+      setErr(x.message);
+      setBusy('');
+    }
+  };
+
   const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : readiness(m, photos, proofs);
   const has = (k) => proofs.some((p) => p.kind === k);
   const canSubmit = !isNew && r.ready && ['draft', 'rejected', 'paused'].includes(m.status);
@@ -291,7 +309,7 @@ export function EquipmentForm() {
   return (
     <div className="stack">
       {confirmEl}
-      <div className="row"><Link to="/app/equipment" className="linkbtn" aria-label="Back">←</Link><h1>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1></div>
+      <div className="row" style={{ gap: '.6rem' }}><BackBtn to="/app/equipment" /><h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1></div>
       {!isNew && <div className="row wrap-r"><Chip kind={statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div>}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
       <form id="eq-form" onSubmit={save} className="stack" noValidate>
@@ -357,6 +375,11 @@ export function EquipmentForm() {
       <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
         {busy === 'save' ? '...' : isNew ? 'Save and add photos' : t('Save')}
       </button>
+      {!isNew && (
+        <button type="button" className="btn danger block" disabled={!!busy} onClick={removeMachine}>
+          {busy === 'delete' ? '...' : 'Delete machinery'}
+        </button>
+      )}
     </div>
   );
 }

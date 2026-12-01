@@ -1,6 +1,7 @@
 // DEMO MODE data layer. Everything lives in this browser (localStorage). Nothing is sent anywhere.
 // It mirrors the Supabase tables so the same screens run in both modes.
 import { FIRST, SECOND } from '../../shared/nicknames.js';
+import { COMMUNITY_TABLES, getCommunityTables } from '../../shared/communityTables.js';
 import { demoModerate } from './demoModerate.js';
 
 const KEY = 'rigr_demo_v2';
@@ -30,6 +31,13 @@ function seed() {
   ];
   const t1 = uid();
   const m1 = uid();
+  const demoThread = { id: t1, room_id: 'breakdown-support', author_id: 'u_expert', title: 'Ask an expert: today\'s thread', body: 'Post your breakdown question here. A RIGR technician replies the same business day. (Demo thread)', kind: 'expert', pinned: true, status: 'ok', reply_count: 1, last_activity: nowIso(), created_at: nowIso() };
+  const demoMsg = { id: m1, thread_id: t1, parent_id: null, author_id: 'u_expert', body: 'Tip: if the hydraulic arm is slow when cold, check the oil level before anything else. (Demo message)', status: 'ok', solved: false, helpful_count: 0, tagged: [], edited_at: null, created_at: nowIso() };
+  const perRoom = {};
+  Object.entries(COMMUNITY_TABLES).forEach(([rid, tbl]) => {
+    perRoom[tbl.threads] = rid === 'breakdown-support' ? [demoThread] : [];
+    perRoom[tbl.messages] = rid === 'breakdown-support' ? [demoMsg] : [];
+  });
   return {
     profiles: [
       { id: 'u_expert', mobile: null, business_name: 'RIGR', alias_id: expertAlias.id, status: 'approved', role: 'expert', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() },
@@ -38,12 +46,9 @@ function seed() {
     ],
     alias_pool: aliasPool,
     rooms,
-    threads: [
-      { id: t1, room_id: 'breakdown-support', author_id: 'u_expert', title: 'Ask an expert: today\'s thread', body: 'Post your breakdown question here. A RIGR technician replies the same business day. (Demo thread)', kind: 'expert', pinned: true, status: 'ok', reply_count: 1, last_activity: nowIso(), created_at: nowIso() },
-    ],
-    messages: [
-      { id: m1, thread_id: t1, parent_id: null, author_id: 'u_expert', body: 'Tip: if the hydraulic arm is slow when cold, check the oil level before anything else. (Demo message)', status: 'ok', solved: false, helpful_count: 0, tagged: [], created_at: nowIso() },
-    ],
+    threads: [demoThread],
+    messages: [demoMsg],
+    ...perRoom,
     kyc_documents: [],
     equipment: [
       { id: 'eq_demo_live', owner_id: 'u_owner', type: 'Excavator', make_model: 'CAT 320D3 Excavator', capacity: 20, capacity_unit: 't', year: 2022, city: 'Gurugram', monthly_rate: 185000, reg_number: 'HR-26-EX-4410', serial_number: 'CAT320D3-9921', status: 'live', available: true, added_by_admin: false, created_at: nowIso() },
@@ -68,6 +73,19 @@ function load() {
         d.equipment.push({ id: `eq_demo_${me}`, owner_id: me, type: 'Excavator', make_model: 'CAT 320D3 Excavator', capacity: 20, capacity_unit: 't', year: 2022, city: 'Gurugram', monthly_rate: 185000, reg_number: 'HR-26-EX-4410', serial_number: 'CAT320D3-9921', status: 'live', available: true, added_by_admin: false, created_at: nowIso() });
         save(d);
       }
+      let migrated = false;
+      Object.entries(COMMUNITY_TABLES).forEach(([rid, tbl]) => {
+        if (!Array.isArray(d[tbl.threads])) {
+          d[tbl.threads] = (d.threads || []).filter((t) => t.room_id === rid);
+          migrated = true;
+        }
+        if (!Array.isArray(d[tbl.messages])) {
+          const tids = new Set(d[tbl.threads].map((t) => t.id));
+          d[tbl.messages] = (d.messages || []).filter((m) => tids.has(m.thread_id));
+          migrated = true;
+        }
+      });
+      if (migrated) save(d);
       return d;
     }
   } catch { /* fall through */ }
@@ -119,7 +137,16 @@ function table(name) {
     },
     async delete({ eq } = {}) {
       const d = load();
+      const removed = (d[name] || []).filter((r) => matches(r, eq));
       d[name] = (d[name] || []).filter((r) => !matches(r, eq));
+      if (name.endsWith('_messages') && removed.length) {
+        const thrTbl = name.replace(/_messages$/, '_threads');
+        const tids = new Set(removed.map((r) => r.thread_id));
+        (d[thrTbl] || []).forEach((t) => {
+          if (tids.has(t.id)) t.reply_count = (d[name] || []).filter((m) => m.thread_id === t.id && m.status === 'ok').length;
+        });
+        emit(thrTbl);
+      }
       save(d); emit(name);
       return [];
     },
@@ -272,22 +299,43 @@ export const demo = {
       if (verdict.v === 'block') { save(d); emit('moderation_events'); return { ok: false, verdict }; }
       const status = verdict.v === 'hold' ? 'held' : 'ok';
       const tagged = [...new Set([...(body.autoTag ? [body.autoTag] : []), ...(body.tagged || []).slice(0, 3)])];
+      const tbl = getCommunityTables(body.roomId);
       if (body.title) {
         const row = { id: uid(), room_id: body.roomId, author_id: me, title: body.title, body: body.text, kind: 'post', pinned: false, status, reply_count: 0, last_activity: nowIso(), created_at: nowIso() };
+        d[tbl.threads] = [...(d[tbl.threads] || []), row];
         d.threads.push(row);
-        save(d); emit('threads'); return { ok: true, verdict, id: row.id };
+        save(d); emit(tbl.threads); emit('threads'); return { ok: true, verdict, id: row.id };
       }
-      const row = { id: uid(), thread_id: body.threadId, parent_id: body.parentId || null, author_id: me, body: body.text, status, solved: false, helpful_count: 0, tagged, created_at: nowIso() };
+      const row = { id: uid(), thread_id: body.threadId, parent_id: body.parentId || null, author_id: me, body: body.text, status, solved: false, helpful_count: 0, tagged, edited_at: null, created_at: nowIso() };
+      d[tbl.messages] = [...(d[tbl.messages] || []), row];
       d.messages.push(row);
       if (status === 'ok') {
-        const thread = d.threads.find((t) => t.id === body.threadId);
+        const thread = (d[tbl.threads] || []).find((t) => t.id === body.threadId) || d.threads.find((t) => t.id === body.threadId);
         if (thread) { thread.reply_count = (thread.reply_count || 0) + 1; thread.last_activity = nowIso(); }
-        const parent = body.parentId ? d.messages.find((m) => m.id === body.parentId) : null;
+        const parent = body.parentId ? (d[tbl.messages] || []).find((m) => m.id === body.parentId) : null;
         const notify = new Set([...tagged, thread?.author_id, parent?.author_id].filter((x) => x && x !== me));
         notify.forEach((u) => !(d.thread_mutes || []).some((m) => m.user_id === u && m.thread_id === body.threadId && u === thread?.author_id) && d.notifications.push({ id: uid(), user_id: u, kind: 'reply', ref_id: body.threadId, text: 'New reply to your thread', read: false, created_at: nowIso() }));
       }
-      save(d); emit('messages'); emit('notifications');
+      save(d); emit(tbl.messages); emit(tbl.threads); emit('messages'); emit('notifications');
       return { ok: true, verdict, id: row.id };
+    }
+    if (name === 'edit-message') {
+      const txt = String(body.text || '').trim();
+      if (!txt || txt.length > 500) throw new Error('Messages can be up to 500 characters.');
+      const tbl = getCommunityTables(body.roomId);
+      const msg = (d[tbl.messages] || []).find((m) => m.id === body.messageId) || d.messages.find((m) => m.id === body.messageId);
+      if (!msg) throw new Error('Message not found.');
+      if (msg.author_id !== me) throw new Error('You can only edit your own messages.');
+      const verdict = demoModerate(txt);
+      d.moderation_events.push({ id: uid(), author_id: me, masked_text: '(demo)', verdict: verdict.v, category: verdict.c, created_at: nowIso() });
+      if (verdict.v === 'block') { save(d); emit('moderation_events'); return { ok: false, verdict }; }
+      const editedAt = nowIso();
+      const status = verdict.v === 'hold' ? 'held' : 'ok';
+      msg.body = txt;
+      msg.status = status;
+      msg.edited_at = editedAt;
+      save(d); emit(tbl.messages); emit('messages');
+      return { ok: true, body: txt, status, edited_at: editedAt, verdict };
     }
     if (name === 'photo-check') return { ok: true };
     if (name === 'notify') {

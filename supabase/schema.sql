@@ -259,6 +259,7 @@ create table if not exists messages (
   solved boolean not null default false,
   helpful_count int not null default 0,
   tagged uuid[] not null default '{}',
+  edited_at timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -483,7 +484,7 @@ drop policy if exists eq_update on equipment;
 create policy eq_update on equipment for update using (owner_id = auth.uid() or is_staff(array['admin']))
   with check (owner_id = auth.uid() or is_staff(array['admin']));
 drop policy if exists eq_delete on equipment;
-create policy eq_delete on equipment for delete using ((owner_id = auth.uid() and status = 'draft') or is_staff(array['admin']));
+create policy eq_delete on equipment for delete using (owner_id = auth.uid() or is_staff(array['admin']));
 
 -- Owners can switch availability freely. Any other edit to a live machine sends it back to review.
 -- Only staff can mark a machine live, rejected, or change who owns it.
@@ -568,7 +569,9 @@ create policy msg_staff on messages for update using (is_staff(array['admin','mo
 drop policy if exists thr_staff on threads;
 create policy thr_staff on threads for all using (is_staff(array['admin','moderator'])) with check (is_staff(array['admin','moderator']));
 
--- Owners can delete their own messages and threads.
+-- Owners can edit and delete their own messages and delete their own threads.
+drop policy if exists msg_update_own on messages;
+create policy msg_update_own on messages for update using (author_id = auth.uid()) with check (author_id = auth.uid());
 drop policy if exists msg_delete_own on messages;
 create policy msg_delete_own on messages for delete using (author_id = auth.uid());
 drop policy if exists thr_delete_own on threads;
@@ -802,3 +805,92 @@ create index if not exists idx_messages_thread_created on messages (thread_id, c
 create index if not exists idx_threads_title_trgm on threads using gin (title gin_trgm_ops);
 create index if not exists idx_threads_body_trgm on threads using gin (body gin_trgm_ops);
 create index if not exists idx_messages_body_trgm on messages using gin (body gin_trgm_ops);
+
+-- ============================================================ per-community dedicated tables
+-- Each community room has its own threads & messages tables so queries, sorting,
+-- inserts, edits, and deletes only hit that community's tables.
+create or replace function sync_community_reply_count() returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  tid uuid := coalesce(new.thread_id, old.thread_id);
+  slug text := replace(replace(tg_table_name, 'community_', ''), '_messages', '');
+  thr_tbl text := 'community_' || slug || '_threads';
+begin
+  execute format(
+    'update %I set reply_count = (select count(*) from %I where thread_id = $1 and status = ''ok''), last_activity = now() where id = $1',
+    thr_tbl, tg_table_name
+  ) using tid;
+  return null;
+end $$;
+
+do $$
+declare
+  slug text;
+  thr text;
+  msg text;
+begin
+  foreach slug in array array['general', 'delhi_ncr', 'breakdown_support', 'excavator_technical'] loop
+    thr := 'community_' || slug || '_threads';
+    msg := 'community_' || slug || '_messages';
+
+    execute format('
+      create table if not exists %I (
+        id uuid primary key default gen_random_uuid(),
+        room_id text not null references rooms(id),
+        author_id uuid references profiles(id),
+        title text not null,
+        body text not null,
+        kind text not null default ''post'' check (kind in (''post'',''expert'',''alert'',''success'')),
+        pinned boolean not null default false,
+        status text not null default ''ok'' check (status in (''ok'',''held'')),
+        reply_count int not null default 0,
+        last_activity timestamptz not null default now(),
+        created_at timestamptz not null default now()
+      )', thr);
+
+    execute format('
+      create table if not exists %I (
+        id uuid primary key default gen_random_uuid(),
+        thread_id uuid not null references %I(id) on delete cascade,
+        parent_id uuid references %I(id) on delete cascade,
+        author_id uuid not null references profiles(id),
+        body text not null,
+        status text not null default ''ok'' check (status in (''ok'',''held'')),
+        solved boolean not null default false,
+        helpful_count int not null default 0,
+        tagged uuid[] not null default ''{}'',
+        edited_at timestamptz,
+        created_at timestamptz not null default now()
+      )', msg, thr, msg);
+
+    execute format('alter table %I enable row level security', thr);
+    execute format('alter table %I enable row level security', msg);
+
+    execute format('drop policy if exists thr_read on %I', thr);
+    execute format('create policy thr_read on %I for select using ((is_approved() and (status = ''ok'' or author_id = auth.uid())) or is_staff(array[''admin'',''moderator'',''expert'']))', thr);
+    execute format('drop policy if exists thr_staff on %I', thr);
+    execute format('create policy thr_staff on %I for all using (is_staff(array[''admin'',''moderator''])) with check (is_staff(array[''admin'',''moderator'']))', thr);
+    execute format('drop policy if exists thr_delete_own on %I', thr);
+    execute format('create policy thr_delete_own on %I for delete using (author_id = auth.uid())', thr);
+
+    execute format('drop policy if exists msg_read on %I', msg);
+    execute format('create policy msg_read on %I for select using ((is_approved() and (status = ''ok'' or author_id = auth.uid()) and not exists (select 1 from blocks b where b.blocker_id = auth.uid() and b.blocked_id = %I.author_id)) or is_staff(array[''admin'',''moderator'',''expert'']))', msg, msg);
+    execute format('drop policy if exists msg_staff on %I', msg);
+    execute format('create policy msg_staff on %I for update using (is_staff(array[''admin'',''moderator''])) with check (is_staff(array[''admin'',''moderator'']))', msg);
+    execute format('drop policy if exists msg_update_own on %I', msg);
+    execute format('create policy msg_update_own on %I for update using (author_id = auth.uid()) with check (author_id = auth.uid())', msg);
+    execute format('drop policy if exists msg_delete_own on %I', msg);
+    execute format('create policy msg_delete_own on %I for delete using (author_id = auth.uid())', msg);
+
+    execute format('drop trigger if exists reply_count_trg on %I', msg);
+    execute format('create trigger reply_count_trg after insert or delete or update of status on %I for each row execute function sync_community_reply_count()', msg);
+
+    execute format('create index if not exists %I on %I (last_activity desc)', 'idx_' || thr || '_activity', thr);
+    execute format('create index if not exists %I on %I (thread_id, created_at asc)', 'idx_' || msg || '_thread_created', msg);
+    execute format('create index if not exists %I on %I (thread_id, helpful_count desc)', 'idx_' || msg || '_thread_helpful', msg);
+
+    if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+      begin execute format('alter publication supabase_realtime add table %I', thr); exception when duplicate_object then null; end;
+      begin execute format('alter publication supabase_realtime add table %I', msg); exception when duplicate_object then null; end;
+    end if;
+  end loop;
+end $$;
