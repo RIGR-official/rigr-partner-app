@@ -38,6 +38,13 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const taRef = useRef(null);
   const seq = useRef(0);
 
+  useEffect(() => {
+    if (!replyTo) return;
+    const mention = `@${replyTo} `;
+    setText((prev) => (prev.toLowerCase().startsWith(mention.toLowerCase()) ? prev : `${mention}${prev}`));
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, [replyTo]);
+
   const full = `${title} ${text}`.trim();
   useEffect(() => {
     if (!full) { setCheck(null); return undefined; }
@@ -145,7 +152,7 @@ export default function Community() {
   const { rows: rooms } = useRows('rooms', { order: ['sort', true] });
   const { rows: notes } = useRows('notifications', { eq: { read: false } });
   return (
-    <div className="stack">
+    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       <div className="row between"><h1>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
       <p className="small muted">Owners only. No phone numbers, rates or outside links.</p>
       {(notes || []).length > 0 && <div className="alert-ok small">You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
@@ -179,7 +186,7 @@ export function Room() {
     return res;
   };
   return (
-    <div className="stack">
+    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       {toastEl}
       <div className="row"><Link to="/app/community" className="linkbtn" aria-label="Back">←</Link><h1>{room?.name || ''}</h1></div>
       {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
@@ -250,6 +257,7 @@ export function ThreadView() {
     setPending((p) => p.filter((x) => x.key !== key));
     if (res.ok === false) return res;
     if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
+    else if (target?.alias) setToast(`Reply sent to @${target.alias}`);
     return res;
   };
 
@@ -343,7 +351,7 @@ export function ThreadView() {
   const roots = tree.get('root') || [];
 
   return (
-    <div className="stack">
+    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       {toastEl}
       <div className="row between"><Link to={`/app/community/${thread.room_id}`} className="linkbtn">← Back</Link>{iAmOP && <button className="linkbtn" onClick={toggleMute}>{muted ? 'Unmute replies' : 'Mute replies'}</button>}</div>
       <article className="card stack">
@@ -413,7 +421,7 @@ export function Fixes() {
       .filter((x) => !q || `${x.th.title} ${x.th.body} ${x.m.body}`.toLowerCase().includes(q.toLowerCase()));
   }, [solved, threads, q]);
   return (
-    <div className="stack">
+    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       <div className="row"><Link to="/app/community" className="linkbtn" aria-label="Back">←</Link><h1>Fixes library</h1></div>
       <p className="small muted">Solved questions. Search before you ask.</p>
       <input type="search" aria-label="Search fixes" placeholder="Search, e.g. hydraulic, starter" value={q} onChange={(e) => setQ(e.target.value)} />

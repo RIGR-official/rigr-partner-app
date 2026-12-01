@@ -112,12 +112,17 @@ textarea { min-height: 96px; resize: vertical; } input:focus, select:focus, text
 .tw-children { margin-top: .5rem; }
 .tw-children .tw-node { padding: .65rem 0 0; border-bottom: 0; }
 .tw-composer-dock {
-  position: sticky;
+  position: fixed;
+  left: 0;
+  right: 0;
   bottom: calc(.5rem + var(--safe-b));
-  z-index: 25;
-  margin-top: .75rem;
-  box-shadow: 0 8px 24px rgba(13, 27, 46, 0.12);
-  border-radius: 16px;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+  z-index: 30;
+}
+.tw-composer-dock .composer {
+  box-shadow: 0 8px 24px rgba(13, 27, 46, 0.14);
 }
 .tabbar .dot { position: absolute; top: 6px; right: calc(50% - 20px); background: var(--orange); color: #1a1205; border-radius: 999px; min-width: 18px; height: 18px; font-size: .7rem; line-height: 18px; text-align: center; padding: 0 4px; box-shadow: 0 2px 6px rgba(244, 121, 32, 0.4); }
 @media (min-width: 900px) {
@@ -266,8 +271,8 @@ table.table { display: block; overflow-x: auto; }
   animation: liquidEnter .38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes liquidEnter {
-  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.992); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .sheet-back { animation: liquidFade .22s ease-out both; }
 .sheet { animation: liquidSheetUp .34s cubic-bezier(0.22, 1, 0.36, 1) both; }
