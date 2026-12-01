@@ -5,7 +5,7 @@ import { EQUIPMENT_TYPES, CITIES } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
-import { Chip, Sheet, Spinner, fmtMoney, statusKind, useToast } from '../components/ui.jsx';
+import { Chip, Sheet, Spinner, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', paused: 'Paused', rejected: 'Needs changes' };
 
@@ -34,11 +34,18 @@ export default function EquipmentList() {
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id } });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id } });
   const [, setToast, toastEl] = useToast();
+  const [confirm, confirmEl] = useConfirm();
   const [sheet, setSheet] = useState(null); // {kind:'tech'|'op', machine}
 
   const [opt, setOpt] = useState({});
   const toggle = async (m) => {
     const next = !(opt[m.id] ?? m.available);
+    const ok = await confirm(
+      next ? 'Mark machine as Available?' : 'Mark machine as Not available?',
+      next ? `${m.make_model} will be shown as available for hire.` : `${m.make_model} will be hidden from new hire enquiries.`,
+      next ? 'Mark Available' : 'Mark Not Available',
+    );
+    if (!ok) return;
     setOpt((o) => ({ ...o, [m.id]: next })); // instant on screen, saved in the background
     try { await db.from('equipment').update({ available: next }, { eq: { id: m.id } }); } catch { setToast('Could not save. Please try again.'); }
     setOpt((o) => { const c = { ...o }; delete c[m.id]; return c; });
@@ -49,6 +56,7 @@ export default function EquipmentList() {
   return (
     <div className="stack">
       {toastEl}
+      {confirmEl}
       <div className="row between wrap-r">
         <h1 style={{ margin: 0 }}>{t('Equipment')}</h1>
         <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>
@@ -193,6 +201,7 @@ export function EquipmentForm() {
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [confirm, confirmEl] = useConfirm();
   const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: '', capacity_unit: 't', year: '', city: 'Delhi', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
 
   const reload = async () => {
@@ -218,8 +227,16 @@ export function EquipmentForm() {
     if (m.monthly_rate !== '' && !(Number(m.monthly_rate) > 0)) return 'Enter the monthly rate as a number.';
     return '';
   };
-  const save = async (e) => {
+  const save = async (e, skipConfirm = false) => {
     e?.preventDefault(); const v = valid(); if (v) { setErr(v); return null; }
+    if (!skipConfirm) {
+      const ok = await confirm(
+        isNew ? 'Save new machine?' : 'Save machine details?',
+        isNew ? `Add ${m.make_model.trim()} to your fleet?` : `Update details for ${m.make_model.trim()}?`,
+        isNew ? 'Save machine' : 'Save changes',
+      );
+      if (!ok) return null;
+    }
     setBusy('save'); setErr(''); setMsg('');
     try {
       let row;
@@ -258,7 +275,9 @@ export function EquipmentForm() {
     setBusy('');
   };
   const submit = async () => {
-    const row = await save(); if (isNew || !row) return;
+    const ok = await confirm('Send machine for review?', `Publish ${m.make_model.trim()} to RIGR for approval?`, 'Send for review');
+    if (!ok) return;
+    const row = await save(null, true); if (isNew || !row) return;
     setBusy('submit');
     try { await db.from('equipment').update({ status: 'pending' }, { eq: { id } }); setMsg('Sent to RIGR for review.'); await reload(); }
     catch (x) { setErr(x.message); }
@@ -271,6 +290,7 @@ export function EquipmentForm() {
 
   return (
     <div className="stack">
+      {confirmEl}
       <div className="row"><Link to="/app/equipment" className="linkbtn" aria-label="Back">←</Link><h1>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1></div>
       {!isNew && <div className="row wrap-r"><Chip kind={statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div>}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}

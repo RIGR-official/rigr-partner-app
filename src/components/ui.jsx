@@ -143,3 +143,25 @@ export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day
 export const fmtMoney = (n) => (n || n === 0 ? `₹${Number(n).toLocaleString('en-IN')}` : '');
 export function Chip({ kind = '', children }) { return <span className={`chip ${kind}`}>{children}</span>; }
 export function statusKind(s) { return ['live', 'approved', 'paid', 'completed', 'provided', 'closed', 'visited'].includes(s) ? 'ok' : ['rejected', 'declined', 'suspended', 'cancelled', 'blocked'].includes(s) ? 'bad' : ['draft', 'paused'].includes(s) ? '' : 'warn'; }
+
+export function useConfirm() {
+  const [req, setReq] = useState(null);
+  const confirm = (title, message = 'Are you sure you want to continue?', okText = 'Confirm') =>
+    new Promise((resolve) => setReq({ title, message, okText, resolve }));
+  const close = (val) => {
+    req?.resolve(val);
+    setReq(null);
+  };
+  const confirmEl = req ? (
+    <Sheet title={req.title} onClose={() => close(false)}>
+      <div className="stack">
+        <p className="small muted" style={{ margin: 0 }}>{req.message}</p>
+        <div className="row" style={{ gap: '.6rem' }}>
+          <button type="button" className="btn grow" onClick={() => close(false)}>Cancel</button>
+          <button type="button" className="btn primary grow" onClick={() => close(true)}>{req.okText}</button>
+        </div>
+      </div>
+    </Sheet>
+  ) : null;
+  return [confirm, confirmEl];
+}

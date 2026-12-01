@@ -360,8 +360,20 @@ export function ThreadView() {
           </button>
         </div>
       </article>
-      <div className="row between"><strong>{roots.length} {roots.length === 1 ? 'reply' : 'replies'}</strong>
-        <label className="small" style={{ margin: 0 }}>Sort <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ width: 'auto', padding: '.3rem' }}><option value="helpful">Most “This fixed it”</option><option value="new">Newest</option></select></label></div>
+      <div className="row between" style={{ alignItems: 'center' }}>
+        <strong>{roots.length} {roots.length === 1 ? 'reply' : 'replies'}</strong>
+        <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 600 }}>
+          <span>Sort by</span>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            style={{ width: 'auto', minHeight: 32, height: 32, padding: '0 .55rem', fontSize: '.82rem', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
+          >
+            <option value="helpful">This fixed it</option>
+            <option value="new">Newest</option>
+          </select>
+        </label>
+      </div>
       {(roots.length > 0 || rootPending.length > 0) && (
         <div className="tw-feed">
           {roots.map((m) => <Node key={m.id} m={m} depth={0} />)}
