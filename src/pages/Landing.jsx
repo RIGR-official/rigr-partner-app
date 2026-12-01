@@ -11,129 +11,176 @@ export default function Landing() {
   const [teaser, setTeaser] = useState(null);
   useEffect(() => { document.title = 'RIGR Owners'; db.callFn('teaser', {}).then(setTeaser).catch(() => setTeaser({ enquiries: [] })); }, []);
   const hot = (teaser?.enquiries || []).filter((e) => e.total > 12).sort((a, b) => b.total - a.total).slice(0, 2);
+
+  const benefits = [
+    'Hire Enquiries',
+    'Timely Payments',
+    'Free Parking',
+    'Operator Support',
+    'Expert Advice',
+    'Free Service',
+  ];
+
+  const features = [
+    {
+      num: '01',
+      title: 'Continuous Rentals',
+      desc: 'Get matched with steady site deployments from verified contractors across India.',
+    },
+    {
+      num: '02',
+      title: 'Timely Payments',
+      desc: 'RIGR handles billing & follow-ups and issues clear payment advices on schedule.',
+    },
+    {
+      num: '03',
+      title: 'Free Parking',
+      desc: 'Book complimentary secure parking bays at RIGR yards between contracts.',
+    },
+    {
+      num: '04',
+      title: 'Operator Support',
+      desc: 'Request vetted machine operators at zero placement fee—pay wages directly.',
+    },
+    {
+      num: '05',
+      title: 'Free Service Engineer',
+      desc: 'Request expert technician visits with free diagnosis & labour for breakdowns.',
+    },
+    {
+      num: '06',
+      title: 'Support From Owners Community',
+      desc: 'Discuss rates, site conditions, and technical fixes anonymously with peer owners & RIGR Experts.',
+    },
+  ];
+
   return (
-    <div>
+    <div className="landing-page">
       <DemoFlag />
       <header className="topbar"><Brand /><div className="row"><LangSwitch /><Link to="/login" className="linkbtn">{t('Log In')}</Link></div></header>
-      <section className="hero">
-        <div className="wrap nobar stack" style={{ padding: 0 }}>
-          <h1>RIGR Is India’s Largest Marketplace For Heavy Equipment Rental</h1>
-          <div>
-            <p className="benefits-title">Verified Partner Benefits:</p>
-            <ul className="benefits">
-              <li>Hire Enquiries</li>
-              <li>Timely Payments</li>
-              <li>Free Parking</li>
-              <li>Operator Support</li>
-              <li>Expert Advice</li>
-              <li>Free Service</li>
-            </ul>
+
+      <section className="lp-hero">
+        <div className="lp-hero-inner">
+          <span className="lp-eyebrow">Verified Partner Benefits</span>
+          <h1 className="lp-title">RIGR Is India’s Largest Marketplace For Heavy Equipment Rental</h1>
+          <div className="lp-pill-grid">
+            {benefits.map((b) => (
+              <div key={b} className="lp-pill">
+                <span className="lp-pill-dot" aria-hidden="true" />
+                <span>{b}</span>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      <main className="wrap stack" style={{ paddingBottom: '2rem' }}>
+      <main className="lp-main">
         {hot.length > 0 && (
-          <section className="card" aria-labelledby="dem">
-            <h2 id="dem">Enquiries RIGR Received This Week</h2>
-            {hot.map((e) => (<div key={e.category} className="row between"><span>{e.category}</span><strong>{e.total}</strong></div>))}
-            <div className="locked" style={{ marginTop: '.6rem' }}>
+          <section className="lp-card lp-demand" aria-labelledby="dem">
+            <div className="lp-card-head">
+              <div className="lp-live-tag">
+                <span className="lp-pulse" aria-hidden="true" />
+                <span>Live Demand</span>
+              </div>
+              <h2 id="dem">Enquiries RIGR Received This Week</h2>
+            </div>
+            <div className="lp-stat-grid">
+              {hot.map((e) => (
+                <div key={e.category} className="lp-stat-box">
+                  <span className="lp-stat-val">{e.total}</span>
+                  <span className="lp-stat-label">{e.category}</span>
+                </div>
+              ))}
+            </div>
+            <div className="lp-lock-box">
               <span className="lock-badge">Members Only</span>
-              <p className="small" style={{ margin: '0 0 .35rem', fontWeight: 600, color: 'var(--navy)' }}>Direct site requirements &amp; monthly rental leads</p>
+              <p className="lp-lock-title">Direct site requirements &amp; monthly rental leads</p>
               <p className="small muted" style={{ margin: 0 }}>Log in or register to match your idle machines with active contractors in your city.</p>
             </div>
           </section>
         )}
 
-        <section className="card stack" aria-labelledby="miss">
-          <div>
+        <section className="lp-section" aria-labelledby="miss">
+          <div className="lp-section-head">
             <h2 id="miss">What You Are Missing Out?</h2>
             <p className="small muted" style={{ margin: 0 }}>Everything verified RIGR equipment partners get inside the app:</p>
           </div>
-          <ul className="miss-list">
-            <li>
-              <div>
-                <div>Continuous Rentals</div>
-                <div className="small muted" style={{ fontWeight: 400 }}>Get matched with steady site deployments from verified contractors across India.</div>
-              </div>
-            </li>
-            <li>
-              <div>
-                <div>Timely Payments</div>
-                <div className="small muted" style={{ fontWeight: 400 }}>RIGR handles billing &amp; follow-ups and issues clear payment advices on schedule.</div>
-              </div>
-            </li>
-            <li>
-              <div>
-                <div>Free Parking</div>
-                <div className="small muted" style={{ fontWeight: 400 }}>Book complimentary secure parking bays at RIGR yards between contracts.</div>
-              </div>
-            </li>
-            <li>
-              <div>
-                <div>Operator Support</div>
-                <div className="small muted" style={{ fontWeight: 400 }}>Request vetted machine operators at zero placement fee—pay wages directly.</div>
-              </div>
-            </li>
-            <li>
-              <div>
-                <div>Free Service Engineer</div>
-                <div className="small muted" style={{ fontWeight: 400 }}>Request expert technician visits with free diagnosis &amp; labour for breakdowns.</div>
-              </div>
-            </li>
-            <li>
-              <div>
-                <div>Support From Owners Community</div>
-                <div className="small muted" style={{ fontWeight: 400 }}>Discuss rates, site conditions, and technical fixes anonymously with peer owners &amp; RIGR Experts.</div>
-              </div>
-            </li>
-          </ul>
+          <div className="lp-feature-grid">
+            {features.map((f) => (
+              <article key={f.num} className="lp-feature-card">
+                <span className="lp-feature-num">{f.num}</span>
+                <h3>{f.title}</h3>
+                <p className="small muted" style={{ margin: 0 }}>{f.desc}</p>
+              </article>
+            ))}
+          </div>
         </section>
 
-        <section className="card stack" aria-labelledby="com">
-          <div className="row between"><h2 id="com">{t('Community')}</h2><span className="chip">Example</span></div>
-          <div className="fade-out">
-            <div className="msg">
-              <div className="meta"><b>SteadyBucket</b><span className="chip">OP</span></div>
-              <p>Excavator arm is slow in the morning. What should I check?</p>
+        <div className="lp-preview-grid">
+          <section className="lp-card lp-preview-card" aria-labelledby="com">
+            <div className="row between" style={{ marginBottom: '.75rem' }}>
+              <h2 id="com" style={{ margin: 0 }}>{t('Community')}</h2>
+              <span className="chip">Example</span>
             </div>
-            <div className="msg d1 solved">
-              <div className="meta"><b>RIGR Expert</b><span className="chip badge-expert">RIGR Expert</span><span className="chip ok">Solved</span></div>
-              <p>Check the hydraulic oil level and grade first, then the hydraulic filter change date. Let the machine idle 5–10 mins in cold weather before heavy load.</p>
+            <div className="fade-out">
+              <div className="msg">
+                <div className="meta"><b>SteadyBucket</b><span className="chip">OP</span></div>
+                <p>Excavator arm is slow in the morning. What should I check?</p>
+              </div>
+              <div className="msg d1 solved">
+                <div className="meta"><b>RIGR Expert</b><span className="chip badge-expert">RIGR Expert</span><span className="chip ok">Solved</span></div>
+                <p>Check the hydraulic oil level and grade first, then the hydraulic filter change date. Let the machine idle 5–10 mins in cold weather before heavy load.</p>
+              </div>
             </div>
-          </div>
-          <div className="locked" style={{ marginTop: '.2rem' }}>
-            <span className="lock-badge">Members Only</span>
-            <div className="ph w80" />
-            <div className="ph w60" />
-          </div>
-        </section>
+            <div className="lp-lock-box" style={{ marginTop: '.6rem' }}>
+              <span className="lock-badge">Members Only</span>
+              <div className="ph w80" />
+              <div className="ph w60" />
+            </div>
+          </section>
 
-        <section className="card stack" aria-labelledby="ord">
-          <div className="row between"><h2 id="ord">{t('Order History')}</h2><span className="chip">Sample</span></div>
-          <div className="fade-out" style={{ maxHeight: '3.6rem' }}>
-            <div className="row between"><strong>Order #SAMPLE-104</strong><strong>₹1,85,000</strong></div>
-            <div className="small muted">Excavator · Gurugram · Highway Site · 30 Days</div>
-          </div>
-          <div className="locked stack" style={{ gap: '.5rem' }}>
-            <span className="lock-badge">Members Only</span>
-            <div className="ph w80" />
-            <div className="ph w60" />
-            <button className="btn small" disabled style={{ alignSelf: 'flex-start' }}>{t('Download Advice')}</button>
-          </div>
-        </section>
+          <section className="lp-card lp-preview-card" aria-labelledby="ord">
+            <div className="row between" style={{ marginBottom: '.75rem' }}>
+              <h2 id="ord" style={{ margin: 0 }}>{t('Order History')}</h2>
+              <span className="chip">Sample</span>
+            </div>
+            <div className="lp-order-slip fade-out">
+              <div className="row between">
+                <strong>Order #SAMPLE-104</strong>
+                <strong className="lp-amount">₹1,85,000</strong>
+              </div>
+              <div className="small muted" style={{ marginTop: '.25rem' }}>Excavator · Gurugram · Highway Site · 30 Days</div>
+            </div>
+            <div className="lp-lock-box stack" style={{ gap: '.5rem', marginTop: '.6rem' }}>
+              <span className="lock-badge">Members Only</span>
+              <div className="ph w80" />
+              <div className="ph w60" />
+              <button className="btn small" disabled style={{ alignSelf: 'flex-start' }}>{t('Download Advice')}</button>
+            </div>
+          </section>
+        </div>
 
-        <section className="card">
-          <h2>How To Join</h2>
-          <ol className="stack" style={{ margin: 0, paddingLeft: '1.2rem' }}>
-            <li>Verify your mobile number on WhatsApp.</li>
-            <li>Choose your community name.</li>
-            <li>Upload PAN, GST, cancelled cheque and address proof.</li>
+        <section className="lp-card lp-steps-card">
+          <h2 style={{ marginBottom: '1rem' }}>How To Join</h2>
+          <ol className="lp-steps">
+            <li>
+              <span className="lp-step-num">1</span>
+              <span>Verify your mobile number on WhatsApp.</span>
+            </li>
+            <li>
+              <span className="lp-step-num">2</span>
+              <span>Choose your community name.</span>
+            </li>
+            <li>
+              <span className="lp-step-num">3</span>
+              <span>Upload PAN, GST, cancelled cheque and address proof.</span>
+            </li>
           </ol>
         </section>
       </main>
-      <div className="sticky-cta">
-        <div className="row" style={{ gap: '.6rem', maxWidth: '44rem', margin: '0 auto' }}>
+
+      <div className="sticky-cta lp-sticky-cta">
+        <div className="row" style={{ gap: '.6rem', maxWidth: '48rem', margin: '0 auto' }}>
           <Link className="btn primary grow" to="/login">{t('Login')}</Link>
           <Link className="btn grow" to="/register">{t('Register')}</Link>
         </div>

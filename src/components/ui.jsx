@@ -73,20 +73,20 @@ function CrownIcon() {
   return (
     <svg className="crown-shine" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
       <defs>
-        <linearGradient id="goldCrown" x1="2" y1="4" x2="22" y2="20" gradientUnits="userSpaceOnUse">
+        <linearGradient id="gemFacet" x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="45%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#b45309" />
+          <stop offset="50%" stopColor="#f59e0b" />
+          <stop offset="100%" stopColor="#ea580c" />
         </linearGradient>
       </defs>
-      <path
-        d="M4.5 16.5L3 8.5l4.8 3.6L12 5.5l4.2 6.6L21 8.5l-1.5 8h-15z"
-        fill="url(#goldCrown)"
+      <polygon
+        points="6.5,4.5 17.5,4.5 21.5,9.5 12,20.5 2.5,9.5"
+        fill="url(#gemFacet)"
         stroke="#92400e"
         strokeWidth="1.4"
         strokeLinejoin="round"
       />
-      <rect x="4.5" y="17.8" width="15" height="2.2" rx="1.1" fill="url(#goldCrown)" stroke="#92400e" strokeWidth="1.1" />
+      <path d="M2.5 9.5h19M8.5 4.5L7 9.5l5 11 5-11-1.5-5" stroke="#fef9c3" strokeWidth="1.1" strokeLinejoin="round" opacity="0.85" />
     </svg>
   );
 }

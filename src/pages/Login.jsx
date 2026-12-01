@@ -53,26 +53,6 @@ export default function Login() {
       <header className="topbar"><Brand /><LangSwitch /></header>
       <main className="wrap nobar stack">
         <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
-        {DEMO && (
-          <div className="card stack" style={{ background: '#f0fdf4', borderColor: '#86efac', borderStyle: 'solid', borderWidth: '1px' }}>
-            <strong>⚡ Dev Bypass (Testing / Development)</strong>
-            <p className="small muted" style={{ margin: 0 }}>Skip login and OTP to enter immediately.</p>
-            <div className="row" style={{ gap: '.5rem', flexWrap: 'wrap' }}>
-              <button type="button" className="btn primary" style={{ flex: 1, minWidth: '130px' }} onClick={async () => {
-                await db.auth.bypassLogin('owner');
-                nav('/login', { replace: true });
-              }}>
-                ⚡ Log in as Owner
-              </button>
-              <button type="button" className="btn" style={{ flex: 1, minWidth: '130px' }} onClick={async () => {
-                await db.auth.bypassLogin('admin');
-                nav('/admin', { replace: true });
-              }}>
-                ⚡ Log in as Admin
-              </button>
-            </div>
-          </div>
-        )}
         {!sent ? (
           <form onSubmit={send} className="stack" noValidate>
             <div><label htmlFor="mob">{t('Mobile number')}</label><input id="mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={mobile} onChange={(e) => setMobile(e.target.value)} /><p className="hint">Code comes on WhatsApp.</p></div>
