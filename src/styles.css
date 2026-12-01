@@ -155,10 +155,40 @@ details summary { cursor: pointer; min-height: 44px; display: flex; align-items:
 .msg.pending { opacity: .75; } .actions .linkbtn { padding: .3rem .5rem; min-height: 36px; font-size: .85rem; }
 .alias-opt.sel { border-color: var(--orange); background: #fff6ee; } .alias-opt.new { animation: pop .3s ease-out; }
 
-.admin { min-height: 100vh; }
-.admin-tabs button { white-space: nowrap; padding: .45rem .8rem; border: 0; border-radius: 999px; background: #eef1f5; font-weight: 700; font-size: .9rem; color: var(--navy); cursor: pointer; min-height: 40px; flex: none; }
-.admin-tabs button.active { background: var(--navy); color: #fff; }
-.admin-tabs .count { background: var(--orange); color: #1a1205; border-radius: 999px; padding: 0 .45rem; margin-left: .35rem; font-size: .75rem; }
+.admin { min-height: 100vh; background: #f3f5f8; }
+.admin-sidebar { background: #fff; border-bottom: 1px solid var(--line); padding: .6rem .8rem; position: sticky; top: 56px; z-index: 15; }
+.admin-tabs { display: flex; gap: .4rem; overflow-x: auto; padding: 0; background: transparent; border: 0; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.admin-tabs::-webkit-scrollbar { display: none; }
+.admin-tabs button { white-space: nowrap; padding: .48rem .85rem; border: 1px solid transparent; border-radius: 999px; background: #eef1f5; font-weight: 700; font-size: .86rem; color: var(--navy); cursor: pointer; min-height: 40px; flex: none; display: inline-flex; align-items: center; gap: .45rem; transition: background .15s ease, color .15s ease, transform .1s ease; }
+.admin-tabs button:active { transform: scale(.97); }
+.admin-tabs button.active { background: var(--navy); color: #fff; box-shadow: 0 2px 6px rgba(26, 43, 74, 0.22); }
+.admin-tabs .count { background: var(--orange); color: #1a1205; border-radius: 999px; padding: .05rem .48rem; font-size: .74rem; font-weight: 800; line-height: 1.4; }
+.admin-tabs button.active .count { background: #fff; color: var(--navy); }
+.admin-content { padding: .9rem .9rem 3rem; max-width: 44rem; width: 100%; margin: 0 auto; }
+.admin-kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .55rem; margin-bottom: 1rem; }
+.admin-kpi { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: .7rem .8rem; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: .15rem; transition: transform .12s ease, box-shadow .15s ease, border-color .15s ease; }
+.admin-kpi:active { transform: scale(.98); }
+.admin-kpi.active { border-color: var(--orange); background: #fffaf5; box-shadow: 0 0 0 1px var(--orange); }
+.admin-kpi-label { font-size: .76rem; font-weight: 700; color: var(--muted); text-transform: capitalize; }
+.admin-kpi-val { font-size: 1.35rem; font-weight: 800; color: var(--navy); line-height: 1.1; }
+.admin-kpi.has-pending .admin-kpi-val { color: #b45309; }
+.admin-panel { animation: adminFade .18s ease-out; }
+@keyframes adminFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.admin-content h2 { font-size: 1.18rem; font-weight: 800; color: var(--navy); margin: 0 0 .25rem; }
+.admin-content .card { background: #fff; border: 1px solid #dfe5ee; border-radius: 14px; padding: 1rem; box-shadow: 0 1px 3px rgba(13, 27, 46, 0.05); transition: border-color .15s ease, box-shadow .15s ease; }
+.admin-content .card:focus-within { border-color: #b7c4d6; box-shadow: 0 4px 12px rgba(13, 27, 46, 0.07); }
+.admin-content .card strong { color: var(--navy); font-size: .98rem; }
+.admin-content .card .small { font-size: .84rem; line-height: 1.45; }
+.admin-content .card .row { gap: .5rem; }
+.admin-content .card .btn { min-height: 38px; padding: .4rem .85rem; border-radius: 8px; font-size: .85rem; border-width: 1.5px; border-color: #cbd5e1; }
+.admin-content .card .btn:hover:not(:disabled) { background: #f8fafc; border-color: var(--navy); }
+.admin-content .card .btn.primary { border-color: var(--orange); background: var(--orange); color: #1a1205; }
+.admin-content .card .btn.primary:hover:not(:disabled) { filter: brightness(0.97); }
+.admin-content .card .btn.danger { border-color: #fca5a5; color: #b91c1c; background: #fff; }
+.admin-content .card .btn.danger:hover:not(:disabled) { background: #fef2f2; border-color: #b91c1c; }
+.admin-content .card input:not([type=checkbox]):not([type=radio]),
+.admin-content .card select,
+.admin-content .card textarea { min-height: 40px; padding: .45rem .65rem; border-radius: 8px; border: 1.5px solid #cbd5e1; font-size: .9rem; }
 .admin .topbar small { font-weight: 600; opacity: .8; }
 table.table { display: block; overflow-x: auto; }
 

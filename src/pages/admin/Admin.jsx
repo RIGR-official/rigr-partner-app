@@ -23,6 +23,7 @@ const TABS = [
 export default function Admin() {
   const { session, profile, loading, mfa, isStaff, refresh } = useAuth();
   const [tab, setTab] = useState(null);
+  const counts = useAdminCounts(!!session && !!profile && isStaff && !!mfa?.aal2);
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile || !isStaff) return <StaffLogin notStaff={!!session && !!profile && !isStaff} />;
   if (!mfa?.aal2) return <TwoStep mfa={mfa} refresh={refresh} />;
@@ -33,8 +34,14 @@ export default function Admin() {
     <div className="admin">
       <DemoFlag />
       <header className="topbar"><Brand to={null} admin /><div className="row"><button className="linkbtn" onClick={() => db.auth.signOut()}>Log out</button></div></header>
-      <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} />
-      <main className="wrap wide"><AdminAlerts go={setTab} role={profile.role} /><View me={profile} /></main>
+      <div className="admin-sidebar">
+        <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
+      </div>
+      <main className="admin-content">
+        <AdminAlerts go={setTab} role={profile.role} />
+        <AdminKpis allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
+        <div key={current[0]} className="admin-panel"><View me={profile} /></div>
+      </main>
     </div>
   );
 }
@@ -67,9 +74,10 @@ function AdminAlerts({ go, role }) {
   );
 }
 
-function AdminTabs({ allowed, current, setTab }) {
+function useAdminCounts(enabled) {
   const [counts, setCounts] = useState({});
   useEffect(() => {
+    if (!enabled) return undefined;
     let on = true;
     const run = async () => {
       const n = {};
@@ -85,11 +93,42 @@ function AdminTabs({ allowed, current, setTab }) {
     run();
     const off = db.subscribe(['profiles', 'equipment', 'technician_requests', 'operator_requests', 'parking_requests', 'threads', 'messages', 'equipment_photos'], run);
     return () => { on = false; off(); };
-  }, []);
+  }, [enabled]);
+  return counts;
+}
+
+function AdminKpis({ allowed, current, setTab, counts }) {
+  const kpiKeys = ['owners', 'machines', 'tech', 'operator', 'parking', 'chat'];
+  const items = allowed.filter(([k]) => kpiKeys.includes(k));
+  if (!items.length) return null;
+  return (
+    <section className="admin-kpi-grid" aria-label="Pending summary">
+      {items.map(([k, label]) => {
+        const val = counts[k] ?? 0;
+        return (
+          <button
+            key={k}
+            type="button"
+            className={`admin-kpi ${k === current ? 'active' : ''} ${val > 0 ? 'has-pending' : ''}`}
+            onClick={() => setTab(k)}
+          >
+            <span className="admin-kpi-label">{label}</span>
+            <span className="admin-kpi-val">{val}</span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+function AdminTabs({ allowed, current, setTab, counts }) {
   return (
     <nav className="admin-tabs" aria-label="Queues">
       {allowed.map(([k, label]) => (
-        <button key={k} className={k === current ? 'active' : ''} onClick={() => setTab(k)}>{label}{counts[k] > 0 && <span className="count">{counts[k]}</span>}</button>
+        <button key={k} type="button" className={k === current ? 'active' : ''} onClick={() => setTab(k)}>
+          <span>{label}</span>
+          {counts[k] > 0 && <span className="count">{counts[k]}</span>}
+        </button>
       ))}
     </nav>
   );
