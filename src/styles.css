@@ -87,6 +87,38 @@ textarea { min-height: 96px; resize: vertical; } input:focus, select:focus, text
   82% { filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.95)) brightness(1.35); transform: scale(1.1); }
   90% { filter: drop-shadow(0 1px 4px rgba(245, 158, 11, 0.6)) brightness(1.08); transform: scale(1.02); }
 }
+
+/* Twitter/X-style community thread & replies */
+.tw-feed { background: #fff; border: 1px solid #dfe5ee; border-radius: 16px; overflow: hidden; }
+.tw-node { padding: .85rem .95rem; border-bottom: 1px solid #edf2f7; }
+.tw-node:last-child { border-bottom: 0; }
+.tw-node.solved { background: #f2fbf6; }
+.tw-node.pending { opacity: .72; }
+.tw-row { display: flex; gap: .7rem; align-items: stretch; }
+.tw-gutter { display: flex; flex-direction: column; align-items: center; width: 36px; flex: none; }
+.tw-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 800; font-size: .8rem; display: flex; align-items: center; justify-content: center; flex: none; letter-spacing: .02em; }
+.tw-avatar.expert { background: #18583e; }
+.tw-line { width: 2px; flex: 1; background: #cbd5e1; margin-top: 5px; border-radius: 2px; min-height: 12px; }
+.tw-content { flex: 1; min-width: 0; }
+.tw-head { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; font-size: .88rem; }
+.tw-head b { color: var(--navy); }
+.tw-replying { font-size: .8rem; color: var(--muted); margin-top: 2px; }
+.tw-replying span { color: #1d4ed8; font-weight: 600; }
+.tw-text { margin: .3rem 0 .45rem; word-break: break-word; line-height: 1.48; }
+.tw-actions { display: flex; flex-wrap: wrap; gap: .25rem .65rem; align-items: center; }
+.tw-actions .linkbtn { padding: .2rem .45rem; min-height: 32px; font-size: .82rem; text-decoration: none; border-radius: 999px; color: var(--muted); font-weight: 600; }
+.tw-actions .linkbtn:hover { background: #f1f5f9; color: var(--navy); }
+.tw-actions .linkbtn.on { color: var(--ok); background: #e6f4ea; font-weight: 700; }
+.tw-children { margin-top: .5rem; }
+.tw-children .tw-node { padding: .65rem 0 0; border-bottom: 0; }
+.tw-composer-dock {
+  position: sticky;
+  bottom: calc(.5rem + var(--safe-b));
+  z-index: 25;
+  margin-top: .75rem;
+  box-shadow: 0 8px 24px rgba(13, 27, 46, 0.12);
+  border-radius: 16px;
+}
 .tabbar .dot { position: absolute; top: 6px; right: calc(50% - 20px); background: var(--orange); color: #1a1205; border-radius: 999px; min-width: 18px; height: 18px; font-size: .7rem; line-height: 18px; text-align: center; padding: 0 4px; box-shadow: 0 2px 6px rgba(244, 121, 32, 0.4); }
 @media (min-width: 900px) {
   .tabbar { top: 0; bottom: auto; left: 0; right: auto; width: 200px; max-width: none; height: 100vh; grid-template-columns: 1fr; align-content: start; padding: 4.5rem .6rem 1rem; border-radius: 0; border: 0; border-right: 1px solid var(--line); box-shadow: none; background: #fff; }

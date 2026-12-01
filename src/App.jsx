@@ -35,6 +35,7 @@ function Shell() {
   const { session, profile, loading } = useAuth();
   const loc = useLocation();
   const { rows: unread } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
+  const inCommunityRoom = loc.pathname.startsWith('/app/community/') && loc.pathname !== '/app/community/fixes';
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (profile.status !== 'approved') return <Navigate to="/app/status" replace />;
@@ -60,14 +61,14 @@ function Shell() {
           </Link>
         </div>
       </header>
-      <main className="wrap">
+      <main className={`wrap ${inCommunityRoom ? 'nobar' : ''}`}>
+        <PolicyFooter />
         <div key={loc.pathname} className="page-flow">
           <Suspense fallback={<Spinner />}><Outlet /></Suspense>
         </div>
-        <PolicyFooter />
       </main>
-      <InstallBanner />
-      <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} />
+      <InstallBanner withBar={!inCommunityRoom} />
+      {!inCommunityRoom && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} />}
     </div>
   );
 }

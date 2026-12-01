@@ -87,16 +87,52 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   };
 
   return (
-    <form className="composer stack" onSubmit={send} noValidate>
-      {replyTo && <div className="row between small"><span>Replying to <b>@{replyTo}</b></span><button type="button" className="linkbtn" onClick={onCancel}>{t('Cancel')}</button></div>}
+    <form className="composer stack" onSubmit={send} noValidate style={{ borderRadius: 20, padding: '.5rem .6rem' }}>
+      {replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo}</b></span><button type="button" className="linkbtn" onClick={onCancel}>{t('Cancel')}</button></div>}
       {withTitle && <input aria-label="Title" placeholder="Title" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />}
-      <div className="row" style={{ alignItems: 'flex-end' }}>
-        <textarea ref={taRef} className="grow" aria-label="Message" rows={withTitle ? 3 : 2} maxLength={MAX} placeholder={replyTo ? 'Write a reply' : 'Write here. Use @ to tag someone.'} value={text} onChange={(e) => setText(e.target.value)} />
-        {voiceSupported() && <button type="button" className={`btn icon ${listening ? 'primary' : ''}`} onClick={mic} aria-pressed={listening} aria-label="Voice typing">{listening ? '■' : '🎤'}</button>}
-        <button className="btn primary" disabled={!canSend}>{t('Send')}</button>
+      <div className="row" style={{ alignItems: 'center', gap: '.4rem' }}>
+        <textarea
+          ref={taRef}
+          className="grow"
+          aria-label="Message"
+          rows={1}
+          maxLength={MAX}
+          placeholder={replyTo ? 'Write a reply...' : 'Message... (@ to tag)'}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          style={{ minHeight: 42, height: 42, maxHeight: 110, borderRadius: 22, background: '#f1f5f9', padding: '.55rem .95rem', resize: 'none', lineHeight: 1.35 }}
+        />
+        {voiceSupported() && (
+          <button
+            type="button"
+            className={`btn icon ${listening ? 'primary' : ''}`}
+            onClick={mic}
+            aria-pressed={listening}
+            aria-label="Voice typing"
+            style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0, borderColor: '#cbd5e1' }}
+          >
+            {listening ? '■' : '🎤'}
+          </button>
+        )}
+        <button
+          className="btn primary"
+          disabled={!canSend}
+          aria-label={t('Send')}
+          style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0 }}
+        >
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M22 2L11 13" />
+            <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+          </svg>
+        </button>
       </div>
       {suggestions.length > 0 && <div className="suggest" role="listbox">{suggestions.map((a) => <button type="button" key={a.id} role="option" onClick={() => pick(a)}>@{a.alias}</button>)}</div>}
-      <div className="row between small muted"><span>{text.length}/{MAX}</span><span>{tooManyTags ? 'You can tag up to 3 people.' : ''}</span></div>
+      {(text.length > 800 || tooManyTags) && (
+        <div className="row between small muted" style={{ padding: '0 .35rem' }}>
+          <span>{text.length > 800 ? `${text.length}/${MAX}` : ''}</span>
+          <span>{tooManyTags ? 'You can tag up to 3 people.' : ''}</span>
+        </div>
+      )}
       {blocked && <div className="field-error" role="alert">{BLOCK_TEXT[check.c] || 'This message cannot be posted.'}</div>}
       {err && !blocked && <div className="field-error" role="alert">{err}</div>}
     </form>
@@ -186,6 +222,7 @@ export function ThreadView() {
   const [replyTo, setReplyTo] = useState(null); // message
   const [pending, setPending] = useState([]);
   const [open, setOpen] = useState({});
+  const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
   const [toast, setToast, toastEl] = useToast();
   const thread = ths?.[0];
   const blocked = useMemo(() => new Set((blocks || []).map((b) => b.blocked_id)), [blocks]);
@@ -232,6 +269,25 @@ export function ThreadView() {
     reloadMutes();
   };
 
+  const toggleTranslate = async (id, raw) => {
+    const cur = tr[id];
+    if (cur?.text) { setTr((s) => ({ ...s, [id]: { ...cur, shown: !cur.shown } })); return; }
+    setTr((s) => ({ ...s, [id]: { busy: true } }));
+    const isHindi = /[\u0900-\u097F]/.test(raw);
+    const tl = isHindi ? 'en' : 'hi';
+    try {
+      const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${tl}&dt=t&q=${encodeURIComponent(raw)}`);
+      const data = await res.json();
+      const out = (data?.[0] || []).map((x) => x[0]).join('') || raw;
+      setTr((s) => ({ ...s, [id]: { text: out, shown: true, busy: false } }));
+    } catch {
+      setTr((s) => ({ ...s, [id]: { busy: false } }));
+      setToast('Could not translate right now.');
+    }
+  };
+
+  const initials = (name) => String(name || 'M').replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'M';
+
   const Node = ({ m, depth }) => {
     const a = authors.byId.get(m.author_id);
     const mine = m.author_id === profile.id;
@@ -242,27 +298,43 @@ export function ThreadView() {
     const marked = (marks || []).some((x) => x.message_id === m.id);
     const tagNames = (m.tagged || []).map((id) => authors.byId.get(id)?.alias).filter(Boolean);
     const pend = pending.filter((p) => p.parentId === m.id);
+    const hasChildren = shown.length > 0 || pend.length > 0;
     return (
-      <div className={`msg d${Math.min(depth, 2)} ${m.solved ? 'solved' : ''}`}>
-        <div className="meta">
-          <b>{a?.alias || 'Member'}</b>
-          {isOP(m.author_id) && <Chip>OP</Chip>}
-          {a?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
-          {m.solved && <Chip kind="ok">Fix</Chip>}
-          <span className="muted">{ago(m.created_at)}</span>
-          {mine && <span className="ticks" aria-label={m.status === 'ok' ? 'Delivered' : 'Under review'}>{m.status === 'ok' ? '✓✓' : 'Under review'}</span>}
+      <div className={`tw-node ${m.solved ? 'solved' : ''}`}>
+        <div className="tw-row">
+          <div className="tw-gutter">
+            <div className={`tw-avatar ${a?.is_expert ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
+            {hasChildren && <div className="tw-line" aria-hidden="true" />}
+          </div>
+          <div className="tw-content">
+            <div className="tw-head">
+              <b>{a?.alias || 'Member'}</b>
+              {isOP(m.author_id) && <Chip>OP</Chip>}
+              {a?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
+              {m.solved && <Chip kind="ok">Fix</Chip>}
+              <span className="muted">· {ago(m.created_at)}</span>
+              {mine && <span className="ticks" aria-label={m.status === 'ok' ? 'Delivered' : 'Under review'}>{m.status === 'ok' ? '✓✓' : 'Under review'}</span>}
+            </div>
+            {tagNames.length > 0 && <div className="tw-replying">Replying to <span>{tagNames.map((n) => `@${n}`).join(' ')}</span></div>}
+            <p className="tw-text">{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
+            <div className="tw-actions">
+              <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
+              <button className="linkbtn" onClick={() => setReplyTo({ ...m, depth, alias: a?.alias })}>{t('Reply')}</button>
+              <button className={`linkbtn ${tr[m.id]?.shown ? 'on' : ''}`} disabled={tr[m.id]?.busy} onClick={() => toggleTranslate(m.id, m.body)}>
+                {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
+              </button>
+              {(iAmOP || isStaff) && !m.solved && !mine && <button className="linkbtn" onClick={() => solve(m)}>Mark as the fix</button>}
+              {mine ? <button className="linkbtn" onClick={() => del(m)}>{t('Delete')}</button> : (<><button className="linkbtn" onClick={() => block(m)}>Block</button><button className="linkbtn" onClick={() => report(m)}>Report</button></>)}
+            </div>
+            {hasChildren && (
+              <div className="tw-children">
+                {shown.map((k) => <Node key={k.id} m={k} depth={depth + 1} />)}
+                {pend.map((p) => <PendingMsg key={p.key} p={p} />)}
+                {collapsed && <button className="linkbtn small" onClick={() => setOpen({ ...open, [key]: true })}>Show {kids.length - 2} more {kids.length - 2 === 1 ? 'reply' : 'replies'}</button>}
+              </div>
+            )}
+          </div>
         </div>
-        {tagNames.length > 0 && <div className="small tags">{tagNames.map((n) => `@${n}`).join(' ')}</div>}
-        <p>{m.body}</p>
-        <div className="row wrap-r small actions">
-          <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
-          <button className="linkbtn" onClick={() => setReplyTo({ ...m, depth, alias: a?.alias })}>{t('Reply')}</button>
-          {(iAmOP || isStaff) && !m.solved && !mine && <button className="linkbtn" onClick={() => solve(m)}>Mark as the fix</button>}
-          {mine ? <button className="linkbtn" onClick={() => del(m)}>{t('Delete')}</button> : (<><button className="linkbtn" onClick={() => block(m)}>Block</button><button className="linkbtn" onClick={() => report(m)}>Report</button></>)}
-        </div>
-        {shown.map((k) => <Node key={k.id} m={k} depth={depth + 1} />)}
-        {pend.map((p) => <PendingMsg key={p.key} p={p} depth={depth + 1} />)}
-        {collapsed && <button className="linkbtn small" onClick={() => setOpen({ ...open, [key]: true })}>Show {kids.length - 2} more {kids.length - 2 === 1 ? 'reply' : 'replies'}</button>}
       </div>
     );
   };
@@ -276,21 +348,45 @@ export function ThreadView() {
       <div className="row between"><Link to={`/app/community/${thread.room_id}`} className="linkbtn">← Back</Link>{iAmOP && <button className="linkbtn" onClick={toggleMute}>{muted ? 'Unmute replies' : 'Mute replies'}</button>}</div>
       <article className="card stack">
         <div className="row wrap-r">{thread.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
-        <h1>{thread.title}</h1>
-        <div className="meta"><b>{a0?.alias || 'RIGR'}</b><Chip>OP</Chip>{a0?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}<span className="muted">{ago(thread.created_at)}</span></div>
-        <p>{thread.body}</p>
+        <div className="tw-row" style={{ alignItems: 'center' }}>
+          <div className={`tw-avatar ${a0?.is_expert ? 'expert' : ''}`}>{initials(a0?.alias || 'RIGR')}</div>
+          <div className="tw-head"><b>{a0?.alias || 'RIGR'}</b><Chip>OP</Chip>{a0?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}<span className="muted">· {ago(thread.created_at)}</span></div>
+        </div>
+        <h1 style={{ margin: '.2rem 0 0' }}>{thread.title}</h1>
+        <p style={{ margin: 0 }}>{tr[thread.id]?.shown ? tr[thread.id].text : thread.body}</p>
+        <div className="tw-actions">
+          <button className={`linkbtn ${tr[thread.id]?.shown ? 'on' : ''}`} disabled={tr[thread.id]?.busy} onClick={() => toggleTranslate(thread.id, thread.body)}>
+            {tr[thread.id]?.busy ? '...' : tr[thread.id]?.shown ? 'Show original' : 'Translate'}
+          </button>
+        </div>
       </article>
       <div className="row between"><strong>{roots.length} {roots.length === 1 ? 'reply' : 'replies'}</strong>
         <label className="small" style={{ margin: 0 }}>Sort <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ width: 'auto', padding: '.3rem' }}><option value="helpful">Most “This fixed it”</option><option value="new">Newest</option></select></label></div>
-      <Composer authors={authors} selfId={profile.id} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
-      {roots.map((m) => <Node key={m.id} m={m} depth={0} />)}
-      {rootPending.map((p) => <PendingMsg key={p.key} p={p} depth={0} />)}
+      {(roots.length > 0 || rootPending.length > 0) && (
+        <div className="tw-feed">
+          {roots.map((m) => <Node key={m.id} m={m} depth={0} />)}
+          {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
+        </div>
+      )}
+      <div className="tw-composer-dock">
+        <Composer authors={authors} selfId={profile.id} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
+      </div>
     </div>
   );
 }
 
-function PendingMsg({ p, depth }) {
-  return (<div className={`msg d${Math.min(depth, 2)} pending`}><div className="meta"><b>You</b><span className="ticks" aria-label="Sending">✓</span></div><p>{p.text}</p></div>);
+function PendingMsg({ p }) {
+  return (
+    <div className="tw-node pending">
+      <div className="tw-row">
+        <div className="tw-gutter"><div className="tw-avatar">YO</div></div>
+        <div className="tw-content">
+          <div className="tw-head"><b>You</b><span className="ticks" aria-label="Sending">✓</span></div>
+          <p className="tw-text">{p.text}</p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ fixes library
