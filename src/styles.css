@@ -58,14 +58,40 @@ textarea { min-height: 96px; resize: vertical; } input:focus, select:focus, text
 .switch input:checked + span { background: var(--ok); } .switch input:checked + span::after { transform: translateX(24px); }
 .switch input:focus-visible + span { outline: 3px solid var(--orange); }
 
-/* bottom tab bar */
-.tabbar { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
-.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tab-h); font-size: .78rem; font-weight: 700; color: var(--muted); text-decoration: none; position: relative; text-align: center; line-height: 1.15; padding: 0 2px; }
-.tabbar a svg { width: 24px; height: 24px; } .tabbar a.active { color: var(--navy); box-shadow: inset 0 3px 0 var(--orange); }
-.tabbar .dot { position: absolute; top: 8px; right: calc(50% - 22px); background: var(--orange); color: #1a1205; border-radius: 999px; min-width: 18px; height: 18px; font-size: .7rem; line-height: 18px; text-align: center; padding: 0 4px; }
+/* bottom tab bar — modern floating glass dock */
+.tabbar {
+  position: fixed; z-index: 30;
+  left: .75rem; right: .75rem; bottom: calc(.6rem + var(--safe-b));
+  max-width: 42rem; margin: 0 auto;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem;
+  padding: .35rem;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(203, 208, 215, 0.75);
+  border-radius: 22px;
+  box-shadow: 0 10px 30px rgba(13, 27, 46, 0.12);
+}
+.tabbar a {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-height: 54px; font-size: .74rem; font-weight: 700; color: var(--muted);
+  text-decoration: none; position: relative; text-align: center; line-height: 1.1;
+  padding: .3rem .2rem; border-radius: 16px;
+  transition: color .2s ease, background .24s cubic-bezier(0.22, 1, 0.36, 1), transform .15s ease;
+}
+.tabbar a svg { width: 22px; height: 22px; transition: transform .24s cubic-bezier(0.22, 1, 0.36, 1), filter .2s ease; }
+.tabbar a.active { color: var(--navy); background: rgba(244, 121, 32, 0.14); }
+.tabbar a.active svg { transform: translateY(-1px) scale(1.08); }
+.tabbar a svg.crown-shine { animation: crownShine 3s ease-in-out infinite; }
+@keyframes crownShine {
+  0%, 72%, 100% { filter: drop-shadow(0 1px 2px rgba(217, 119, 6, 0.35)) brightness(1); transform: scale(1); }
+  82% { filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.95)) brightness(1.35); transform: scale(1.1); }
+  90% { filter: drop-shadow(0 1px 4px rgba(245, 158, 11, 0.6)) brightness(1.08); transform: scale(1.02); }
+}
+.tabbar .dot { position: absolute; top: 6px; right: calc(50% - 20px); background: var(--orange); color: #1a1205; border-radius: 999px; min-width: 18px; height: 18px; font-size: .7rem; line-height: 18px; text-align: center; padding: 0 4px; box-shadow: 0 2px 6px rgba(244, 121, 32, 0.4); }
 @media (min-width: 900px) {
-  .tabbar { top: 0; bottom: auto; left: 0; right: auto; width: 200px; height: 100vh; grid-template-columns: 1fr; align-content: start; padding-top: 4.5rem; border-top: 0; border-right: 1px solid var(--line); }
-  .tabbar a { flex-direction: row; justify-content: flex-start; padding: 0 1.2rem; gap: .8rem; min-height: 52px; font-size: .95rem; } .tabbar a.active { box-shadow: inset 4px 0 0 var(--orange); }
+  .tabbar { top: 0; bottom: auto; left: 0; right: auto; width: 200px; max-width: none; height: 100vh; grid-template-columns: 1fr; align-content: start; padding: 4.5rem .6rem 1rem; border-radius: 0; border: 0; border-right: 1px solid var(--line); box-shadow: none; background: #fff; }
+  .tabbar a { flex-direction: row; justify-content: flex-start; padding: 0 .9rem; gap: .8rem; min-height: 48px; font-size: .95rem; border-radius: 12px; }
+  .tabbar a.active { background: rgba(244, 121, 32, 0.14); }
   .tabbar .dot { position: static; margin-left: auto; }
   .shell { margin-left: 200px; } .shell .topbar { padding-left: 1.5rem; }
   .wrap { padding-bottom: 2rem; }

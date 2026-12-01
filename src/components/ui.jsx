@@ -57,25 +57,22 @@ const Icon = ({ d }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 
 function CrownIcon() {
   return (
-    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true" style={{ filter: 'drop-shadow(0 1px 2px rgba(217, 119, 6, 0.35))' }}>
+    <svg className="crown-shine" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
       <defs>
-        <linearGradient id="goldCrown" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#fde047" />
+        <linearGradient id="goldCrown" x1="2" y1="4" x2="22" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fef08a" />
           <stop offset="45%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#d97706" />
+          <stop offset="100%" stopColor="#b45309" />
         </linearGradient>
       </defs>
       <path
-        d="M3 18h18v-2H3v2zm1-4 1-8 4.5 3.5L12 4l2.5 5.5L19 6l1 8H4z"
+        d="M4.5 16.5L3 8.5l4.8 3.6L12 5.5l4.2 6.6L21 8.5l-1.5 8h-15z"
         fill="url(#goldCrown)"
-        stroke="#b45309"
-        strokeWidth="1.2"
-        strokeLinecap="round"
+        stroke="#92400e"
+        strokeWidth="1.4"
         strokeLinejoin="round"
       />
-      <circle cx="12" cy="4" r="1.3" fill="#fef08a" stroke="#b45309" strokeWidth="0.8" />
-      <circle cx="5" cy="6" r="1.1" fill="#fef08a" stroke="#b45309" strokeWidth="0.8" />
-      <circle cx="19" cy="6" r="1.1" fill="#fef08a" stroke="#b45309" strokeWidth="0.8" />
+      <rect x="4.5" y="17.8" width="15" height="2.2" rx="1.1" fill="url(#goldCrown)" stroke="#92400e" strokeWidth="1.1" />
     </svg>
   );
 }
