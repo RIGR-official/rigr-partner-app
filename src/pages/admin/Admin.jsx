@@ -113,6 +113,13 @@ function StaffLogin({ notStaff }) {
       <Brand to={null} admin onLight />
       <h1>Staff Login</h1>
       {notStaff && <div className="alert-error">This account is not a staff account.</div>}
+      <div className="card stack" style={{ background: '#f0fdf4', borderColor: '#86efac', borderStyle: 'solid', borderWidth: '1px' }}>
+        <strong>⚡ Dev Bypass: Admin</strong>
+        <p className="small muted" style={{ margin: 0 }}>Jump directly into the Admin dashboard with MFA satisfied.</p>
+        <button type="button" className="btn primary block" onClick={async () => { if (db.auth.bypassLogin) await db.auth.bypassLogin('admin'); else { localStorage.removeItem('rigr_demo_logged_out'); sessionStorage.setItem('rigr_demo_aal2', '1'); localStorage.setItem('rigr_demo_session', 'u_admin'); window.dispatchEvent(new Event('rigr-auth')); } }}>
+          ⚡ Enter Admin Panel Immediately →
+        </button>
+      </div>
       <form onSubmit={submit} className="stack">
         <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
         <div><label htmlFor="ap">Password</label><input id="ap" type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>

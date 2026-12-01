@@ -54,19 +54,45 @@ export function PolicyFooter() {
 }
 
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+
+function CrownIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true" style={{ filter: 'drop-shadow(0 1px 2px rgba(217, 119, 6, 0.35))' }}>
+      <defs>
+        <linearGradient id="goldCrown" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fde047" />
+          <stop offset="45%" stopColor="#f59e0b" />
+          <stop offset="100%" stopColor="#d97706" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M3 18h18v-2H3v2zm1-4 1-8 4.5 3.5L12 4l2.5 5.5L19 6l1 8H4z"
+        fill="url(#goldCrown)"
+        stroke="#b45309"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="4" r="1.3" fill="#fef08a" stroke="#b45309" strokeWidth="0.8" />
+      <circle cx="5" cy="6" r="1.1" fill="#fef08a" stroke="#b45309" strokeWidth="0.8" />
+      <circle cx="19" cy="6" r="1.1" fill="#fef08a" stroke="#b45309" strokeWidth="0.8" />
+    </svg>
+  );
+}
+
 export function TabBar({ unread = 0 }) {
   useLang();
   const tabs = [
     ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
     ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
     ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
-    ['/app/parking', 'Parking', 'M5 4h8a4 4 0 0 1 0 8H8v8H5zM8 7v2h5a1 1 0 0 0 0-2z'],
+    ['/app/parking', 'Membership benefit', null, <CrownIcon />],
   ];
   return (
     <nav className="tabbar" aria-label="Main">
-      {tabs.map(([to, label, d]) => (
+      {tabs.map(([to, label, d, customIcon]) => (
         <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>
-          <Icon d={d} />{t(label)}
+          {customIcon || <Icon d={d} />}{t(label)}
           {label === 'Community' && unread > 0 && <span className="dot" aria-label={`${unread} new`}>{unread > 9 ? '9+' : unread}</span>}
         </NavLink>
       ))}

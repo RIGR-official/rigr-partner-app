@@ -4,68 +4,496 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
 import { Chip, Sheet, Spinner, fmtDate, statusKind } from '../components/ui.jsx';
 
-const LABEL = { requested: 'Requested', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled' };
+const PARK_LABEL = { requested: 'Requested', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled' };
+const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', closed: 'Closed', declined: 'Declined' };
+const TECH_LABEL = { requested: 'Requested (Acknowledged in 2 hrs)', assigned: 'Technician assigned', visited: 'Visited', closed: 'Closed', declined: 'Declined' };
+const PROBLEMS = ['Engine', 'Hydraulics', 'Electrical', 'Undercarriage / tyres', 'Boom / arm / attachment', 'Routine service', 'Other'];
 
 export default function Parking() {
   useLang();
   const { profile } = useAuth();
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'parking' | 'operator' | 'expert'
+  const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
+
+  // Rows for all 3 benefits
   const { rows: locs } = useRows('parking_locations', { eq: { active: true } });
-  const { rows: reqs } = useRows('parking_requests', { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 20 });
-  const { rows: machines } = useRows('equipment', { eq: { owner_id: profile.id } });
-  const [sheet, setSheet] = useState(null);
+  const { rows: parkReqs } = useRows('parking_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
+  const { rows: opReqs } = useRows('operator_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
+  const { rows: techReqs } = useRows('technician_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
+  const { rows: machines } = useRows('equipment', { eq: { owner_id: profile?.id } });
+
   const loc = (id) => locs?.find((l) => l.id === id);
   const mach = (id) => machines?.find((m) => m.id === id)?.make_model;
-  const cancel = async (r) => { await db.from('parking_requests').update({ status: 'cancelled' }, { eq: { id: r.id } }); };
+
+  const cancelParking = async (r) => {
+    await db.from('parking_requests').update({ status: 'cancelled' }, { eq: { id: r.id } });
+  };
+  const cancelOp = async (r) => {
+    await db.from('operator_requests').update({ status: 'closed' }, { eq: { id: r.id } });
+  };
+  const cancelTech = async (r) => {
+    await db.from('technician_requests').update({ status: 'closed' }, { eq: { id: r.id } });
+  };
+
   return (
     <div className="stack">
-      <h1>{t('Parking')}</h1>
-      <p className="small muted">Free parking at RIGR yards. RIGR approves each request.</p>
-      {!locs ? <Spinner /> : locs.length === 0 ? <div className="card center"><p>No yards are open for requests right now.</p></div> : locs.map((l) => (
-        <article key={l.id} className="card stack">
-          <strong>{l.name}</strong>
-          <div className="small muted">{l.address}</div>
-          <div className="small">Up to {l.max_days} days per request</div>
-          <div className="row"><button className="btn primary" onClick={() => setSheet(l)}>Request parking</button>{l.map_url && <a className="btn" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}</div>
-        </article>
-      ))}
-      <h2>Your requests</h2>
-      {!reqs ? <Spinner /> : reqs.length === 0 ? <p className="muted small">No requests yet.</p> : reqs.map((r) => (
-        <div key={r.id} className="card stack">
-          <div className="row between"><strong>{loc(r.location_id)?.name || 'Yard'}</strong><Chip kind={statusKind(r.status)}>{LABEL[r.status]}</Chip></div>
-          <div className="small muted">{fmtDate(r.from_date)} to {fmtDate(r.to_date)}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</div>
-          {r.admin_note && <p className="small">RIGR: {r.admin_note}</p>}
-          {r.status === 'requested' && <button className="btn small" onClick={() => cancel(r)}>{t('Cancel')}</button>}
+      {/* Page Header */}
+      <div className="card stack" style={{ background: 'linear-gradient(135deg, #1a2b4a 0%, #0d1b2e 100%)', color: '#fff', border: 'none' }}>
+        <div className="row between wrap-r">
+          <div>
+            <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
+              <span style={{ fontSize: '1.4rem' }}>👑</span>
+              <h1 style={{ color: '#fff', margin: 0, fontSize: '1.45rem' }}>{t('Membership benefit')}</h1>
+            </div>
+            <p className="small" style={{ color: '#cbd0d7', margin: '.35rem 0 0' }}>
+              Exclusive privileges included with your RIGR Owner account.
+            </p>
+          </div>
+          <span className="chip" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', borderColor: '#f59e0b', fontWeight: 700 }}>
+            Active Member
+          </span>
         </div>
-      ))}
-      {sheet && <ParkSheet loc={sheet} machines={machines || []} profileId={profile.id} onClose={() => setSheet(null)} />}
+
+        {/* Section Pill Switcher */}
+        <div className="row wrap-r" style={{ gap: '.4rem', marginTop: '.4rem' }}>
+          {[
+            ['all', 'All Benefits'],
+            ['parking', 'Book Free Parking'],
+            ['operator', 'Request Operator'],
+            ['expert', 'Expert Service'],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`btn small ${activeTab === key ? 'primary' : ''}`}
+              style={activeTab !== key ? { background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'transparent' } : {}}
+              onClick={() => setActiveTab(key)}
+            >
+              {t(label)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ---------------- SECTION: BOOK FREE PARKING ---------------- */}
+      {(activeTab === 'all' || activeTab === 'parking') && (
+        <section className="card stack" aria-labelledby="sec-parking">
+          <div className="row between wrap-r">
+            <div>
+              <h2 id="sec-parking" style={{ margin: 0, fontSize: '1.2rem' }}>{t('Book free parking')}</h2>
+              <p className="small muted" style={{ margin: '.2rem 0 0' }}>
+                Free parking at secure RIGR yards for verified equipment. RIGR approves each request.
+              </p>
+            </div>
+          </div>
+
+          <div className="stack" style={{ marginTop: '.5rem' }}>
+            <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Available Yards</h3>
+            {!locs ? (
+              <Spinner />
+            ) : locs.length === 0 ? (
+              <div className="card center"><p className="small muted">No yards are open right now.</p></div>
+            ) : (
+              locs.map((l) => (
+                <div key={l.id} className="card stack" style={{ background: '#f8fafc', borderColor: '#e2e8f0' }}>
+                  <div className="row between wrap-r">
+                    <div>
+                      <strong>{l.name}</strong>
+                      <div className="small muted">{l.address}</div>
+                      <div className="small" style={{ color: '#0369a1', marginTop: '.2rem' }}>Up to {l.max_days} days · {l.slots || 10} bays available</div>
+                    </div>
+                    <div className="row" style={{ gap: '.4rem', marginTop: '.3rem' }}>
+                      <button type="button" className="btn small primary" onClick={() => setSheet({ type: 'parking', data: l })}>
+                        {t('Book free parking')}
+                      </button>
+                      {l.map_url && <a className="btn small" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* User's parking requests */}
+          {(parkReqs || []).length > 0 && (
+            <div className="stack" style={{ marginTop: '.75rem' }}>
+              <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Parking Requests</h3>
+              {parkReqs.map((r) => (
+                <div key={r.id} className="card stack" style={{ background: '#fff' }}>
+                  <div className="row between">
+                    <strong>{loc(r.location_id)?.name || 'Yard'}</strong>
+                    <Chip kind={statusKind(r.status)}>{PARK_LABEL[r.status] || r.status}</Chip>
+                  </div>
+                  <div className="small muted">
+                    {fmtDate(r.from_date)} to {fmtDate(r.to_date)}
+                    {mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}
+                  </div>
+                  {r.admin_note && <p className="small" style={{ background: '#f1f5f9', padding: '.4rem .6rem', borderRadius: 6, margin: 0 }}>RIGR: {r.admin_note}</p>}
+                  {r.status === 'requested' && (
+                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelParking(r)}>
+                      {t('Cancel')}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ---------------- SECTION: REQUEST OPERATOR ---------------- */}
+      {(activeTab === 'all' || activeTab === 'operator') && (
+        <section className="card stack" aria-labelledby="sec-operator">
+          <div className="row between wrap-r">
+            <div>
+              <h2 id="sec-operator" style={{ margin: 0, fontSize: '1.2rem' }}>{t('Request operator')}</h2>
+              <p className="small muted" style={{ margin: '.2rem 0 0' }}>
+                RIGR matches you with vetted equipment operators. Zero placement fee — pay operator salary directly.
+              </p>
+            </div>
+            <button type="button" className="btn small primary" onClick={() => setSheet({ type: 'operator', data: machines?.[0] || null })}>
+              + {t('Request operator')}
+            </button>
+          </div>
+
+          {/* User's operator requests */}
+          <div className="stack" style={{ marginTop: '.5rem' }}>
+            <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Operator Requests</h3>
+            {!opReqs ? (
+              <Spinner />
+            ) : opReqs.length === 0 ? (
+              <div className="card center" style={{ background: '#f8fafc', padding: '1.2rem' }}>
+                <p className="small muted" style={{ margin: 0 }}>No active operator requests. Click "+ Request Operator" to hire skilled machine operators.</p>
+              </div>
+            ) : (
+              opReqs.map((r) => (
+                <div key={r.id} className="card stack" style={{ background: '#fff' }}>
+                  <div className="row between">
+                    <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
+                    <Chip kind={statusKind(r.status)}>{OP_LABEL[r.status] || r.status}</Chip>
+                  </div>
+                  <div className="small muted">
+                    Shift: <strong>{r.shift || 'Day'}</strong> · Duration: <strong>{r.duration || 'Long term'}</strong>
+                    {r.language ? ` · Language: ${r.language}` : ''}
+                    {r.start_date ? ` · Starts: ${fmtDate(r.start_date)}` : ''}
+                  </div>
+                  {r.notes && <p className="small muted" style={{ margin: 0 }}>Note: {r.notes}</p>}
+                  {['requested', 'matching'].includes(r.status) && (
+                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelOp(r)}>
+                      {t('Cancel')}
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* ---------------- SECTION: EXPERT SERVICE ---------------- */}
+      {(activeTab === 'all' || activeTab === 'expert') && (
+        <section className="card stack" aria-labelledby="sec-expert">
+          <div className="row between wrap-r">
+            <div>
+              <h2 id="sec-expert" style={{ margin: 0, fontSize: '1.2rem' }}>{t('Expert service')}</h2>
+              <p className="small muted" style={{ margin: '.2rem 0 0' }}>
+                Complimentary technician visit and labour by certified RIGR technicians for breakdown support and servicing.
+              </p>
+            </div>
+            <button type="button" className="btn small primary" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}>
+              + {t('Expert service')}
+            </button>
+          </div>
+
+          {/* User's expert service requests */}
+          <div className="stack" style={{ marginTop: '.5rem' }}>
+            <h3 className="small muted" style={{ margin: 0, textTransform: 'uppercase', letterSpacing: '.05em' }}>Your Expert Service Requests</h3>
+            {!techReqs ? (
+              <Spinner />
+            ) : techReqs.length === 0 ? (
+              <div className="card center" style={{ background: '#f8fafc', padding: '1.2rem' }}>
+                <p className="small muted" style={{ margin: 0 }}>No expert service requests. If your equipment is down or needs maintenance, request a technician above.</p>
+              </div>
+            ) : (
+              techReqs.map((r) => (
+                <div key={r.id} className="card stack" style={{ background: '#fff' }}>
+                  <div className="row between">
+                    <div>
+                      <strong>{r.problem_type || 'General Service'}</strong>
+                      {mach(r.equipment_id) && <span className="small muted"> ({mach(r.equipment_id)})</span>}
+                    </div>
+                    <Chip kind={statusKind(r.status)}>{TECH_LABEL[r.status] || r.status}</Chip>
+                  </div>
+                  <div className="small muted">
+                    Urgency: <span style={{ fontWeight: 600, color: r.urgency === 'breakdown' ? '#dc2626' : '#2563eb' }}>{r.urgency || 'Planned'}</span>
+                    {r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}
+                  </div>
+                  {r.technician_name && (
+                    <div className="small" style={{ background: '#ecfdf5', color: '#065f46', padding: '.4rem .6rem', borderRadius: 6 }}>
+                      Assigned Technician: <strong>{r.technician_name}</strong>
+                    </div>
+                  )}
+                  {r.details && <p className="small muted" style={{ margin: 0 }}>Details: {r.details}</p>}
+                  {r.status === 'requested' && (
+                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelTech(r)}>
+                      {t('Cancel')}
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Sheets / Modals */}
+      {sheet?.type === 'parking' && (
+        <ParkSheet loc={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
+      )}
+      {sheet?.type === 'operator' && (
+        <BenefitOpSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
+      )}
+      {sheet?.type === 'expert' && (
+        <BenefitTechSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
+      )}
     </div>
   );
 }
 
+// ------------------------------------------------------------------ 1. Parking Sheet
 function ParkSheet({ loc, machines, profileId, onClose }) {
   const today = new Date().toISOString().slice(0, 10);
   const [f, setF] = useState({ equipment_id: machines[0]?.id || '', from_date: today, to_date: today });
-  const [err, setErr] = useState(''); const [done, setDone] = useState(false); const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
   const send = async (e) => {
     e.preventDefault(); setErr('');
     const days = (new Date(f.to_date) - new Date(f.from_date)) / 86400000 + 1;
     if (!(days >= 1)) { setErr('The end date must be after the start date.'); return; }
     if (days > loc.max_days) { setErr(`This yard allows up to ${loc.max_days} days per request.`); return; }
     setBusy(true);
-    try { await db.from('parking_requests').insert({ owner_id: profileId, location_id: loc.id, equipment_id: f.equipment_id || null, from_date: f.from_date, to_date: f.to_date }); setDone(true); }
-    catch (x) { setErr(x.message); }
+    try {
+      await db.from('parking_requests').insert({ owner_id: profileId, location_id: loc.id, equipment_id: f.equipment_id || null, from_date: f.from_date, to_date: f.to_date });
+      setDone(true);
+    } catch (x) { setErr(x.message); }
     setBusy(false);
   };
+
   return (
-    <Sheet title={`Parking: ${loc.name}`} onClose={onClose}>
-      {done ? <div className="stack"><div className="alert-ok">Request sent. RIGR will confirm shortly.</div><button className="btn primary block" onClick={onClose}>Done</button></div> : (
+    <Sheet title={`Book Parking: ${loc.name}`} onClose={onClose}>
+      {done ? (
+        <div className="stack">
+          <div className="alert-ok">Free parking request sent! RIGR team will confirm your bay allocation.</div>
+          <button type="button" className="btn primary block" onClick={onClose}>Done</button>
+        </div>
+      ) : (
         <form onSubmit={send} className="stack">
-          <div><label htmlFor="pm">Machine</label><select id="pm" value={f.equipment_id} onChange={set('equipment_id')}>{machines.map((m) => <option key={m.id} value={m.id}>{m.make_model}</option>)}{machines.length === 0 && <option value="">No machines added</option>}</select></div>
-          <div className="grid2"><div><label htmlFor="pf">From</label><input id="pf" type="date" min={today} value={f.from_date} onChange={set('from_date')} /></div><div><label htmlFor="pt">To</label><input id="pt" type="date" min={f.from_date} value={f.to_date} onChange={set('to_date')} /></div></div>
-          <p className="small muted">Parking is at the owner's own risk as set out in the <a href="/terms" target="_blank">Usage terms</a>.</p>
+          <div>
+            <label htmlFor="pm">Equipment</label>
+            <select id="pm" value={f.equipment_id} onChange={set('equipment_id')}>
+              {machines.map((m) => <option key={m.id} value={m.id}>{m.make_model} ({m.type})</option>)}
+              <option value="">Other / Walk-in equipment</option>
+            </select>
+          </div>
+          <div className="grid2">
+            <div><label htmlFor="pf">From Date</label><input id="pf" type="date" min={today} value={f.from_date} onChange={set('from_date')} /></div>
+            <div><label htmlFor="pt">To Date</label><input id="pt" type="date" min={f.from_date} value={f.to_date} onChange={set('to_date')} /></div>
+          </div>
+          <p className="small muted">Complimentary parking for RIGR Members. Max {loc.max_days} days per request. Free entry and 24x7 security.</p>
           {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy}>Send request</button>
+          <button className="btn primary block" disabled={busy}>Confirm Free Parking Request</button>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------ 2. Operator Sheet
+function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
+  const [f, setF] = useState({
+    equipment_id: initialMachine?.id || machines[0]?.id || '',
+    skill: initialMachine?.type || 'Excavator',
+    shift: 'Day',
+    start_date: '',
+    duration: 'Long term',
+    language: 'Hindi',
+    notes: '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  const onSelectMachine = (e) => {
+    const id = e.target.value;
+    const m = machines.find((x) => x.id === id);
+    setF({ ...f, equipment_id: id, skill: m ? m.type : f.skill });
+  };
+
+  const send = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try {
+      const selectedM = machines.find((x) => x.id === f.equipment_id);
+      await db.from('operator_requests').insert({
+        owner_id: profileId,
+        equipment_id: f.equipment_id || null,
+        city: selectedM?.city || 'Delhi NCR',
+        skill: f.skill,
+        shift: f.shift,
+        start_date: f.start_date || null,
+        duration: f.duration,
+        language: f.language,
+        notes: f.notes,
+        show_success: false,
+      });
+      setDone(true);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+
+  return (
+    <Sheet title="Request an Operator" onClose={onClose}>
+      {done ? (
+        <div className="stack">
+          <div className="alert-ok">Request received! RIGR will find matching verified operators and connect you directly.</div>
+          <button type="button" className="btn primary block" onClick={onClose}>Done</button>
+        </div>
+      ) : (
+        <form onSubmit={send} className="stack">
+          <p className="small muted">
+            Zero placement fee for RIGR Members. You interview and pay the operator's monthly wage directly.
+          </p>
+          {machines.length > 0 && (
+            <div>
+              <label htmlFor="op-mach">Select Equipment</label>
+              <select id="op-mach" value={f.equipment_id} onChange={onSelectMachine}>
+                {machines.map((m) => <option key={m.id} value={m.id}>{m.make_model} ({m.type})</option>)}
+                <option value="">Other / Not listed</option>
+              </select>
+            </div>
+          )}
+          <div>
+            <label htmlFor="op-sk">Machine Skill Required</label>
+            <input id="op-sk" value={f.skill} onChange={set('skill')} placeholder="e.g. Excavator, JCB 3DX, Crane" maxLength={80} required />
+          </div>
+          <div className="grid2">
+            <div>
+              <label htmlFor="op-sh">Shift</label>
+              <select id="op-sh" value={f.shift} onChange={set('shift')}>
+                <option>Day</option><option>Night</option><option>Both</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="op-sd">Start Date</label>
+              <input id="op-sd" type="date" value={f.start_date} onChange={set('start_date')} />
+            </div>
+          </div>
+          <div className="grid2">
+            <div>
+              <label htmlFor="op-du">Duration</label>
+              <select id="op-du" value={f.duration} onChange={set('duration')}>
+                <option>Long term</option><option>1 to 3 months</option><option>Less than 1 month</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="op-lg">Preferred Language</label>
+              <select id="op-lg" value={f.language} onChange={set('language')}>
+                <option>Hindi</option><option>English</option><option>Punjabi</option><option>Other</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="op-nt">Specific Requirements / Location Notes</label>
+            <textarea id="op-nt" rows={2} maxLength={300} value={f.notes} onChange={set('notes')} placeholder="e.g. Work site in Gurugram Sector 65, accommodation provided" />
+          </div>
+          {err && <div className="field-error" role="alert">{err}</div>}
+          <button className="btn primary block" disabled={busy}>Submit Operator Request</button>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------ 3. Expert Service Sheet
+function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
+  const [f, setF] = useState({
+    equipment_id: initialMachine?.id || machines[0]?.id || '',
+    problem_type: PROBLEMS[0],
+    urgency: 'breakdown',
+    details: '',
+    preferred_time: '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  const send = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try {
+      const selectedM = machines.find((x) => x.id === f.equipment_id);
+      await db.from('technician_requests').insert({
+        owner_id: profileId,
+        equipment_id: f.equipment_id || null,
+        city: selectedM?.city || 'Delhi NCR',
+        problem_type: f.problem_type,
+        urgency: f.urgency,
+        details: f.details,
+        preferred_time: f.preferred_time,
+      });
+      setDone(true);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+
+  return (
+    <Sheet title="Request Expert Service" onClose={onClose}>
+      {done ? (
+        <div className="stack">
+          <div className="alert-ok">Expert service request logged! A certified RIGR technician will respond within 2 business hours.</div>
+          <button type="button" className="btn primary block" onClick={onClose}>Done</button>
+        </div>
+      ) : (
+        <form onSubmit={send} className="stack">
+          <p className="small muted">
+            Member Benefit: Free technician visit & diagnosis labour. Replacement parts quoted at transparent member rates.
+          </p>
+          {machines.length > 0 && (
+            <div>
+              <label htmlFor="ts-mach">Equipment</label>
+              <select id="ts-mach" value={f.equipment_id} onChange={set('equipment_id')}>
+                {machines.map((m) => <option key={m.id} value={m.id}>{m.make_model} ({m.type})</option>)}
+                <option value="">Other Machine</option>
+              </select>
+            </div>
+          )}
+          <div>
+            <label htmlFor="ts-prob">Problem Area</label>
+            <select id="ts-prob" value={f.problem_type} onChange={set('problem_type')}>
+              {PROBLEMS.map((p) => <option key={p}>{p}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ts-urg">Urgency</label>
+            <select id="ts-urg" value={f.urgency} onChange={set('urgency')}>
+              <option value="breakdown">🚨 Machine Down / Breakdown (Urgent)</option>
+              <option value="soon">⚠️ Within a few days</option>
+              <option value="planned">📅 Planned service / inspection</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ts-time">Preferred Time / Contact</label>
+            <input id="ts-time" type="text" maxLength={80} value={f.preferred_time} onChange={set('preferred_time')} placeholder="e.g. Tomorrow morning 10 AM, Site supervisor: 9811XXXXXX" />
+          </div>
+          <div>
+            <label htmlFor="ts-det">Problem Details</label>
+            <textarea id="ts-det" rows={3} maxLength={500} value={f.details} onChange={set('details')} placeholder="Describe the symptom (e.g. hydraulic boom drops slowly, engine overheating, oil leak)" />
+          </div>
+          {err && <div className="field-error" role="alert">{err}</div>}
+          <button className="btn primary block" disabled={busy}>Request RIGR Expert Technician</button>
         </form>
       )}
     </Sheet>

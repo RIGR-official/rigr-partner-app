@@ -33,6 +33,8 @@ function seed() {
   return {
     profiles: [
       { id: 'u_expert', mobile: null, business_name: 'RIGR', alias_id: expertAlias.id, status: 'approved', role: 'expert', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() },
+      { id: 'u_admin', mobile: '9999900000', business_name: 'RIGR Admin', email: 'admin@rigr.in', alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() },
+      { id: 'u_owner', mobile: '9876543210', business_name: 'Demo Contractor Co', pan: 'ABCDE1234F', gstin: '07AAAAA0000A1Z5', email: 'owner@demo.rigr.in', alias_id: null, alias_refreshes: 0, status: 'approved', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() },
     ],
     alias_pool: aliasPool,
     rooms,
@@ -118,32 +120,63 @@ export const demo = {
     onChange(cb) { const h = () => this.getSession().then(cb); window.addEventListener('rigr-auth', h); return () => window.removeEventListener('rigr-auth', h); },
     async sendOtp() { return { ok: true, demoCode: '123456' }; },
     async verifyOtp(mobile, code) {
-      if (code !== '123456') throw new Error('Wrong code. In demo mode the code is 123456.');
+      // In dev/demo mode, accept any code or 123456 to bypass OTP restriction
       const d = load();
       let p = d.profiles.find((x) => x.mobile === mobile);
       if (!p) {
-        p = { id: uid(), mobile, business_name: null, pan: null, gstin: null, email: null, alias_id: null, alias_refreshes: 0, status: 'draft', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() };
+        p = { id: uid(), mobile, business_name: 'Demo Contractor Co', pan: 'ABCDE1234F', gstin: '07AAAAA0000A1Z5', email: 'owner@demo.rigr.in', alias_id: null, alias_refreshes: 0, status: 'approved', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() };
         d.profiles.push(p); save(d); emit('profiles');
       }
+      localStorage.removeItem('rigr_demo_logged_out');
       localStorage.setItem(SESSION, p.id);
       window.dispatchEvent(new Event('rigr-auth'));
       return { user: { id: p.id } };
     },
     async staffLogin(email, password) {
-      if (!email || !password) throw new Error('Enter email and password.');
       const d = load();
-      let p = d.profiles.find((x) => x.email === email && x.role === 'admin');
-      if (!p) { p = { id: uid(), mobile: null, business_name: 'RIGR Admin', email, alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() }; d.profiles.push(p); save(d); }
-      sessionStorage.setItem('rigr_demo_aal2', '');
+      let p = d.profiles.find((x) => (email ? x.email === email : true) && x.role === 'admin');
+      if (!p) {
+        p = { id: 'u_admin', mobile: '9999900000', business_name: 'RIGR Admin', email: email || 'admin@rigr.in', alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() };
+        d.profiles.push(p); save(d); emit('profiles');
+      }
+      localStorage.removeItem('rigr_demo_logged_out');
+      sessionStorage.setItem('rigr_demo_aal2', '1');
       localStorage.setItem(SESSION, p.id);
       window.dispatchEvent(new Event('rigr-auth'));
       return { user: { id: p.id } };
     },
+    async bypassLogin(role = 'owner') {
+      const d = load();
+      let p = d.profiles.find((x) => x.role === role);
+      if (!p) {
+        if (role === 'admin') {
+          p = { id: 'u_admin', mobile: '9999900000', business_name: 'RIGR Admin', email: 'admin@rigr.in', alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() };
+        } else {
+          p = { id: 'u_owner', mobile: '9876543210', business_name: 'Demo Contractor Co', pan: 'ABCDE1234F', gstin: '07AAAAA0000A1Z5', email: 'owner@demo.rigr.in', alias_id: null, alias_refreshes: 0, status: 'approved', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() };
+        }
+        d.profiles.push(p); save(d); emit('profiles');
+      }
+      localStorage.removeItem('rigr_demo_logged_out');
+      sessionStorage.setItem('rigr_demo_aal2', '1');
+      localStorage.setItem(SESSION, p.id);
+      window.dispatchEvent(new Event('rigr-auth'));
+      return { user: { id: p.id }, profile: p };
+    },
     async trustDevice() { localStorage.setItem('rigr_demo_trusted', String(Date.now() + 30 * 86400000)); return true; },
-    async mfaState() { const trusted = Number(localStorage.getItem('rigr_demo_trusted') || 0) > Date.now();
-      return { enrolled: true, aal2: trusted || sessionStorage.getItem('rigr_demo_aal2') === '1' }; },
-    async mfaVerify(code) { if (code !== '123456') throw new Error('Wrong code. In demo mode the code is 123456.'); sessionStorage.setItem('rigr_demo_aal2', '1'); return true; },
-    async signOut() { localStorage.removeItem(SESSION); sessionStorage.removeItem('rigr_demo_aal2'); window.dispatchEvent(new Event('rigr-auth')); },
+    async mfaState() {
+      // In dev/demo mode, MFA / 2-step OTP is automatically bypassed
+      return { enrolled: true, aal2: true };
+    },
+    async mfaVerify(code) {
+      sessionStorage.setItem('rigr_demo_aal2', '1');
+      return true;
+    },
+    async signOut() {
+      localStorage.setItem('rigr_demo_logged_out', '1');
+      localStorage.removeItem(SESSION);
+      sessionStorage.removeItem('rigr_demo_aal2');
+      window.dispatchEvent(new Event('rigr-auth'));
+    },
     async signOutEverywhere() { return this.signOut(); },
   },
   from: table,
