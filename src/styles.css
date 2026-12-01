@@ -327,7 +327,7 @@ table.table { display: block; overflow-x: auto; }
 .eq-rate { font-weight: 800; color: var(--navy); font-size: .88rem; }
 .eq-bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; background: #f8fafc; border: 1px solid #edf2f7; border-radius: 10px; padding: .48rem .75rem; }
 .eq-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.eq-actions .btn { min-height: 38px; padding: .4rem .6rem; border-radius: 9px; font-size: .84rem; border-width: 1.5px; border-color: #cbd5e1; }
+.eq-actions .btn { min-height: 40px; width: 100%; padding: .4rem .35rem; border-radius: 9px; font-size: clamp(.7rem, 2.5vw, .84rem); white-space: nowrap; border-width: 1.5px; border-color: #cbd5e1; }
 .eq-actions .btn:hover:not(:disabled) { background: #f8fafc; border-color: var(--navy); }
 
 /* global liquid flow transitions & scroll reveal */
@@ -436,14 +436,17 @@ label.row:has(input[type=checkbox]:not([role])) { text-transform: none; }
 .lp-pill {
   display: flex;
   align-items: center;
-  gap: .5rem;
+  gap: .45rem;
+  min-height: 44px;
+  height: 100%;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
-  padding: .55rem .75rem;
-  font-size: .9rem;
+  padding: .5rem .65rem;
+  font-size: clamp(.76rem, 2.5vw, .9rem);
   font-weight: 600;
   color: #f3f6fb;
+  white-space: nowrap;
 }
 .lp-pill-dot {
   width: 8px;
@@ -1199,4 +1202,40 @@ label.row:has(input[type=checkbox]:not([role])) { text-transform: none; }
 @keyframes slideInRTL {
   from { opacity: 0; transform: translateX(32px); }
   to { opacity: 1; transform: translateX(0); }
+}
+
+.lp-blur-peek {
+  position: relative;
+  max-height: 3.4rem;
+  overflow: hidden;
+  filter: blur(2px);
+  opacity: .72;
+  user-select: none;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.28) 35%, transparent 90%);
+  mask-image: linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.28) 35%, transparent 90%);
+  animation: lpBlurIn .7s ease both;
+}
+@keyframes lpBlurIn {
+  from { opacity: 0; filter: blur(6px); }
+  to { opacity: .72; filter: blur(2px); }
+}
+
+.eq-proof-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: .75rem .85rem;
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+.eq-proof-item.ok {
+  background: #f4fbf7;
+  border-color: #bbf7d0;
+}
+.eq-proof-item .chip {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

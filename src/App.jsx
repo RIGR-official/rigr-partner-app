@@ -55,7 +55,7 @@ function Shell() {
   const loc = useLocation();
   const { rows: unread } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const inCommunityRoom = loc.pathname.startsWith('/app/community/') && loc.pathname !== '/app/community/fixes';
-  const hideTabBar = inCommunityRoom || loc.pathname.startsWith('/app/equipment/');
+  const hideTabBar = inCommunityRoom || loc.pathname.startsWith('/app/equipment/') || loc.pathname === '/app/me';
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (profile.status !== 'approved') return <Navigate to="/app/status" replace />;

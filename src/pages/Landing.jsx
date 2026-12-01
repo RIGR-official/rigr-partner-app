@@ -62,7 +62,7 @@ export default function Landing() {
       <section className="lp-hero">
         <div className="lp-hero-inner">
           <span className="lp-eyebrow">Verified Partner Benefits</span>
-          <h1 className="lp-title">RIGR Is India’s Largest Marketplace For Heavy Equipment Rental</h1>
+          <h1 className="lp-title">India’s Largest Heavy Equipment Rental</h1>
           <div className="lp-pill-grid">
             {benefits.map((b) => (
               <div key={b} className="lp-pill">
@@ -120,12 +120,34 @@ export default function Landing() {
         </section>
 
         <div className="lp-preview-grid">
+          <section className="lp-card lp-preview-card" aria-labelledby="ord">
+            <div className="lp-preview-head">
+              <h2 id="ord" style={{ margin: 0 }}>New Enquiry</h2>
+              <span className="lp-badge-soft">Sample</span>
+            </div>
+            <div className="lp-blur-peek">
+              <div className="lp-order-slip">
+                <div className="row between">
+                  <strong>Order #SAMPLE-104</strong>
+                  <span className="lp-amount-pill">₹1,85,000</span>
+                </div>
+                <div className="small muted" style={{ marginTop: '.3rem' }}>Excavator · Gurugram · Highway Site · 30 Days</div>
+              </div>
+            </div>
+            <div className="lp-lock-box stack" style={{ gap: '.5rem', marginTop: '.6rem' }}>
+              <span className="lock-badge">Members Only</span>
+              <div className="ph w80" />
+              <div className="ph w60" />
+              <button className="btn small" disabled style={{ alignSelf: 'flex-start' }}>{t('Download Advice')}</button>
+            </div>
+          </section>
+
           <section className="lp-card lp-preview-card" aria-labelledby="com">
             <div className="lp-preview-head">
               <h2 id="com" style={{ margin: 0 }}>{t('Community')}</h2>
               <span className="lp-badge-soft">Sample</span>
             </div>
-            <div className="fade-out">
+            <div className="lp-blur-peek">
               <div className="msg">
                 <div className="meta"><b>SteadyBucket</b><span className="chip">OP</span></div>
                 <p>Excavator arm is slow in the morning. What should I check?</p>
@@ -139,26 +161,6 @@ export default function Landing() {
               <span className="lock-badge">Members Only</span>
               <div className="ph w80" />
               <div className="ph w60" />
-            </div>
-          </section>
-
-          <section className="lp-card lp-preview-card" aria-labelledby="ord">
-            <div className="lp-preview-head">
-              <h2 id="ord" style={{ margin: 0 }}>{t('Order History')}</h2>
-              <span className="lp-badge-soft">Sample</span>
-            </div>
-            <div className="lp-order-slip fade-out">
-              <div className="row between">
-                <strong>Order #SAMPLE-104</strong>
-                <span className="lp-amount-pill">₹1,85,000</span>
-              </div>
-              <div className="small muted" style={{ marginTop: '.3rem' }}>Excavator · Gurugram · Highway Site · 30 Days</div>
-            </div>
-            <div className="lp-lock-box stack" style={{ gap: '.5rem', marginTop: '.6rem' }}>
-              <span className="lock-badge">Members Only</span>
-              <div className="ph w80" />
-              <div className="ph w60" />
-              <button className="btn small" disabled style={{ alignSelf: 'flex-start' }}>{t('Download Advice')}</button>
             </div>
           </section>
         </div>

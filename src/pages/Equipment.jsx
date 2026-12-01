@@ -8,6 +8,46 @@ import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, Sheet, Spinner, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', paused: 'Paused', rejected: 'Needs changes' };
+const BRAND_VEHICLES = {
+  JCB: ['Backhoe Loader', 'Excavator', 'Wheel Loader', 'Telehandler', 'Compactor / Roller', 'Skid Steer Loader', 'Mini Excavator', 'Other'],
+  'CAT (Caterpillar)': ['Excavator', 'Wheel Loader', 'Motor Grader', 'Bulldozer', 'Backhoe Loader', 'Compactor / Roller', 'Articulated Truck', 'Other'],
+  'Tata Hitachi': ['Excavator', 'Mini Excavator', 'Wheel Loader', 'Backhoe Loader', 'Dump Truck', 'Other'],
+  Komatsu: ['Excavator', 'Bulldozer', 'Wheel Loader', 'Motor Grader', 'Dump Truck', 'Other'],
+  Volvo: ['Excavator', 'Wheel Loader', 'Articulated Hauler', 'Motor Grader', 'Compactor / Roller', 'Paver', 'Other'],
+  Hyundai: ['Excavator', 'Wheel Loader', 'Mini Excavator', 'Other'],
+  Kobelco: ['Excavator', 'Crawler Crane', 'Mini Excavator', 'Other'],
+  SANY: ['Excavator', 'Mobile Crane', 'Crawler Crane', 'Concrete Pump', 'Motor Grader', 'Compactor / Roller', 'Piling Rig', 'Other'],
+  XCMG: ['Excavator', 'Mobile Crane', 'Wheel Loader', 'Motor Grader', 'Compactor / Roller', 'Other'],
+  Zoomlion: ['Mobile Crane', 'Tower Crane', 'Excavator', 'Concrete Pump', 'Other'],
+  LiuGong: ['Wheel Loader', 'Excavator', 'Motor Grader', 'Compactor / Roller', 'Other'],
+  'L&T': ['Excavator', 'Wheel Loader', 'Compactor / Roller', 'Paver', 'Other'],
+  'ACE (Action Construction)': ['Pick & Carry Crane', 'Mobile Crane', 'Tower Crane', 'Backhoe Loader', 'Forklift', 'Compactor / Roller', 'Motor Grader', 'Other'],
+  Escorts: ['Pick & Carry Crane', 'Backhoe Loader', 'Compactor / Roller', 'Other'],
+  Mahindra: ['Backhoe Loader', 'Motor Grader', 'Tipper / Dumper', 'Other'],
+  BEML: ['Bulldozer', 'Excavator', 'Motor Grader', 'Wheel Loader', 'Dump Truck', 'Other'],
+  Case: ['Backhoe Loader', 'Compactor / Roller', 'Motor Grader', 'Skid Steer Loader', 'Excavator', 'Other'],
+  Terex: ['Mobile Crane', 'Dump Truck', 'Crusher / Screener', 'Other'],
+  Liebherr: ['Excavator', 'Mobile Crane', 'Tower Crane', 'Bulldozer', 'Wheel Loader', 'Other'],
+  'Develon (Doosan)': ['Excavator', 'Wheel Loader', 'Articulated Dump Truck', 'Other'],
+  Bobcat: ['Skid Steer Loader', 'Mini Excavator', 'Telehandler', 'Backhoe Loader', 'Other'],
+  Kubota: ['Mini Excavator', 'Track Loader', 'Other'],
+  SDLG: ['Wheel Loader', 'Excavator', 'Motor Grader', 'Compactor / Roller', 'Other'],
+  Wirtgen: ['Cold Milling Machine', 'Soil Stabilizer', 'Slipform Paver', 'Other'],
+  Hamm: ['Compactor / Roller', 'Tandem Roller', 'Soil Compactor', 'Other'],
+  'Vögele': ['Asphalt Paver', 'Other'],
+  Dynapac: ['Compactor / Roller', 'Asphalt Paver', 'Other'],
+  'Schwing Stetter': ['Transit Mixer', 'Concrete Pump', 'Boom Pump', 'Batching Plant', 'Other'],
+  Putzmeister: ['Concrete Pump', 'Boom Pump', 'Transit Mixer', 'Other'],
+  Ajax: ['Self-Loading Concrete Mixer', 'Transit Mixer', 'Concrete Pump', 'Other'],
+  Kesar: ['Self-Loading Concrete Mixer', 'Other'],
+  'Ashok Leyland': ['Tipper / Dumper', 'Transit Mixer', 'Water Tanker', 'Other'],
+  BharatBenz: ['Tipper / Dumper', 'Transit Mixer', 'Trailer / Haulage', 'Other'],
+  'Tata Motors': ['Tipper / Dumper', 'Transit Mixer', 'Water Tanker', 'Other'],
+  Eicher: ['Tipper / Dumper', 'Transit Mixer', 'Other'],
+  Other: EQUIPMENT_TYPES.concat(['Other']),
+};
+const EQUIPMENT_BRANDS = Object.keys(BRAND_VEHICLES);
+const MODEL_YEARS = Array.from({ length: new Date().getFullYear() - 1989 }, (_, i) => String(new Date().getFullYear() - i));
 
 function useUrl(bucket, path) {
   const [u, setU] = useState('');
@@ -169,17 +209,10 @@ function OpSheet({ machine, onClose }) {
       ) : (
         <form onSubmit={send} className="stack">
           <p className="small muted">{machine.make_model}. RIGR connects you with an operator at no fee. You pay the operator's monthly salary directly.</p>
-          <div><label htmlFor="os">Machine skill needed</label><input id="os" value={f.skill} onChange={set('skill')} maxLength={80} /></div>
           <div className="grid2">
-            <div><label htmlFor="osh">Shift</label><select id="osh" value={f.shift} onChange={set('shift')}><option>Day</option><option>Night</option><option>Both</option></select></div>
             <div><label htmlFor="osd">Start date</label><input id="osd" type="date" value={f.start_date} onChange={set('start_date')} /></div>
-          </div>
-          <div className="grid2">
             <div><label htmlFor="odu">Duration</label><select id="odu" value={f.duration} onChange={set('duration')}><option>Long term</option><option>1 to 3 months</option><option>Less than 1 month</option></select></div>
-            <div><label htmlFor="ol">Language</label><select id="ol" value={f.language} onChange={set('language')}><option>Hindi</option><option>English</option><option>Punjabi</option><option>Other</option></select></div>
           </div>
-          <div><label htmlFor="on">Notes (optional)</label><textarea id="on" rows={2} maxLength={300} value={f.notes} onChange={set('notes')} /></div>
-          <label className="row" style={{ fontWeight: 400, alignItems: 'flex-start' }}><input type="checkbox" checked={f.show_success} onChange={set('show_success')} style={{ marginTop: 6 }} /><span>If RIGR provides an operator, share it in the General room as a success story. No name, no salary.</span></label>
           {err && <div className="field-error" role="alert">{err}</div>}
           <button className="btn primary block" disabled={busy}>Send request</button>
         </form>
@@ -196,19 +229,26 @@ export function EquipmentForm() {
   const nav = useNavigate();
   const { profile } = useAuth();
   const [m, setM] = useState(null);
+  const [make, setMake] = useState(EQUIPMENT_BRANDS[0]);
+  const [customMake, setCustomMake] = useState('');
   const [photos, setPhotos] = useState([]);
   const [proofs, setProofs] = useState([]);
+  const [proofNames, setProofNames] = useState({});
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [confirm, confirmEl] = useConfirm();
-  const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: '', capacity_unit: 't', year: '', city: 'Delhi', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
+  const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: null, capacity_unit: 't', year: MODEL_YEARS[0], city: 'Delhi', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
 
   const reload = async () => {
-    if (isNew) { setM(blank); return; }
+    if (isNew) { setM(blank); setMake(EQUIPMENT_BRANDS[0]); setCustomMake(''); return; }
     const [row] = await db.from('equipment').select({ eq: { id } });
     if (!row) { nav('/app/equipment', { replace: true }); return; }
     setM(row);
+    const rawMake = String(row.make_model || '').replace(/\s*\(\d{4}\)\s*$/, '').trim();
+    const matched = EQUIPMENT_BRANDS.find((b) => b !== 'Other' && rawMake.toLowerCase().startsWith(b.toLowerCase()));
+    if (matched) { setMake(matched); setCustomMake(''); }
+    else if (rawMake) { setMake('Other'); setCustomMake(rawMake); }
     setPhotos(await db.from('equipment_photos').select({ eq: { equipment_id: id } }));
     setProofs(await db.from('equipment_proofs').select({ eq: { equipment_id: id } }));
   };
@@ -216,23 +256,37 @@ export function EquipmentForm() {
   if (!m) return <Spinner />;
 
   const set = (k) => (e) => setM({ ...m, [k]: e.target.value });
-  const clean = () => ({
-    type: m.type, make_model: m.make_model.trim(), capacity: m.capacity === '' ? null : Number(m.capacity), capacity_unit: m.capacity_unit,
-    year: m.year === '' ? null : Number(m.year), city: m.city, monthly_rate: m.monthly_rate === '' ? null : Number(m.monthly_rate),
-    reg_number: m.reg_number || null, serial_number: m.serial_number || null, insurance_expiry: m.insurance_expiry || null, fitness_expiry: m.fitness_expiry || null,
-  });
+  const brandVehicles = BRAND_VEHICLES[make] || BRAND_VEHICLES.Other;
+  const brandName = () => (make === 'Other' ? customMake.trim() : make);
+  const clean = () => {
+    const b = brandName();
+    return {
+      type: m.type,
+      make_model: m.year ? `${b} (${m.year})` : b,
+      capacity: null,
+      capacity_unit: 't',
+      year: m.year === '' ? null : Number(m.year),
+      city: m.city,
+      monthly_rate: m.monthly_rate === '' ? null : Number(m.monthly_rate),
+      reg_number: m.reg_number || null,
+      serial_number: m.serial_number || null,
+      insurance_expiry: m.insurance_expiry || null,
+      fitness_expiry: m.fitness_expiry || null,
+    };
+  };
   const valid = () => {
-    if (!m.make_model.trim()) return 'Enter the make and model.';
-    if (m.year !== '' && (Number(m.year) < 1980 || Number(m.year) > new Date().getFullYear() + 1)) return 'Enter a valid year.';
+    if (!brandName()) return 'Select or enter the machine make.';
+    if (!m.year) return 'Select the model year.';
     if (m.monthly_rate !== '' && !(Number(m.monthly_rate) > 0)) return 'Enter the monthly rate as a number.';
     return '';
   };
   const save = async (e, skipConfirm = false) => {
     e?.preventDefault(); const v = valid(); if (v) { setErr(v); return null; }
+    const label = `${brandName()}${m.year ? ` (${m.year})` : ''}`;
     if (!skipConfirm) {
       const ok = await confirm(
         isNew ? 'Save new machine?' : 'Save machine details?',
-        isNew ? `Add ${m.make_model.trim()} to your fleet?` : `Update details for ${m.make_model.trim()}?`,
+        isNew ? `Add ${label} to your fleet?` : `Update details for ${label}?`,
         isNew ? 'Save machine' : 'Save changes',
       );
       if (!ok) return null;
@@ -270,6 +324,16 @@ export function EquipmentForm() {
       const path = await db.upload('machine-photos', `${profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
       await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
       await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
+      setProofNames((n) => ({ ...n, [kind]: file.name }));
+      await reload();
+    } catch (x) { setErr(x.message); }
+    setBusy('');
+  };
+  const removeProof = async (kind) => {
+    setBusy(kind); setErr('');
+    try {
+      await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
+      setProofNames((n) => { const c = { ...n }; delete c[kind]; return c; });
       await reload();
     } catch (x) { setErr(x.message); }
     setBusy('');
@@ -310,28 +374,63 @@ export function EquipmentForm() {
     <div className="stack">
       {confirmEl}
       <div className="row" style={{ gap: '.6rem' }}><BackBtn to="/app/equipment" /><h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1></div>
-      {!isNew && <div className="row wrap-r"><Chip kind={statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div>}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
       <form id="eq-form" onSubmit={save} className="stack" noValidate>
-        <div><label htmlFor="ty">Machine type</label><select id="ty" value={m.type} onChange={set('type')}>{EQUIPMENT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div><label htmlFor="mm">Make and model</label><input id="mm" value={m.make_model} onChange={set('make_model')} placeholder="e.g. JCB 3DX" maxLength={80} /></div>
         <div className="grid2">
-          <div><label htmlFor="cap">Capacity</label><div className="row"><input id="cap" type="number" inputMode="decimal" value={m.capacity ?? ''} onChange={set('capacity')} /><select aria-label="Unit" value={m.capacity_unit || 't'} onChange={set('capacity_unit')} style={{ width: 'auto' }}><option>t</option><option>m</option><option>kW</option><option>kVA</option><option>cu.m</option></select></div></div>
-          <div><label htmlFor="yr">Year</label><input id="yr" type="number" inputMode="numeric" value={m.year ?? ''} onChange={set('year')} /></div>
+          <div>
+            <label htmlFor="mk">Brand (Make)</label>
+            <select
+              id="mk"
+              value={make}
+              onChange={(e) => {
+                const nextBrand = e.target.value;
+                setMake(nextBrand);
+                const list = BRAND_VEHICLES[nextBrand] || BRAND_VEHICLES.Other;
+                if (!list.includes(m.type)) setM({ ...m, type: list[0] });
+              }}
+            >
+              {EQUIPMENT_BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ty">Vehicle type</label>
+            <select id="ty" value={brandVehicles.includes(m.type) ? m.type : brandVehicles[0]} onChange={set('type')}>
+              {brandVehicles.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </div>
+        </div>
+        {make === 'Other' && (
+          <div>
+            <label htmlFor="mk-other">Brand name</label>
+            <input id="mk-other" value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} />
+          </div>
+        )}
+        <div>
+          <label htmlFor="yr">Model (Year)</label>
+          <input
+            id="yr"
+            type="date"
+            max={`${new Date().getFullYear()}-12-31`}
+            value={m.model_date || (m.year ? `${m.year}-01-01` : '')}
+            onChange={(e) => {
+              const val = e.target.value;
+              const yr = val ? val.slice(0, 4) : '';
+              setM({ ...m, model_date: val, year: yr });
+            }}
+          />
         </div>
         <div><label htmlFor="ci">City where it is</label><select id="ci" value={m.city || ''} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div>
           <label htmlFor="rt">Monthly rate (₹)</label>
           <input id="rt" type="number" inputMode="numeric" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
-          <p className="hint">Monthly rate. Diesel, driver stay and transport are excluded.</p>
+          <p className="hint">Diesel and transport excluded.</p>
         </div>
-        <details className="card"><summary><strong>Private details</strong> <span className="small muted">(only RIGR sees these)</span></summary>
-          <div className="stack" style={{ marginTop: '.6rem' }}>
-            <div><label htmlFor="rg">Registration number</label><input id="rg" value={m.reg_number || ''} onChange={set('reg_number')} /></div>
-            <div><label htmlFor="sn">Serial number</label><input id="sn" value={m.serial_number || ''} onChange={set('serial_number')} /></div>
-            <div className="grid2"><div><label htmlFor="ie">Insurance expiry</label><input id="ie" type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div><div><label htmlFor="fe">Fitness expiry</label><input id="fe" type="date" value={m.fitness_expiry || ''} onChange={set('fitness_expiry')} /></div></div>
-          </div>
-        </details>
+        <p className="center" style={{ fontWeight: 700, color: 'var(--navy)', margin: '.25rem 0 0' }}>Ownership Details</p>
+        <div className="stack">
+          <div><label htmlFor="rg">Registration number</label><input id="rg" value={m.reg_number || ''} onChange={set('reg_number')} /></div>
+          <div><label htmlFor="sn">Serial number</label><input id="sn" value={m.serial_number || ''} onChange={set('serial_number')} /></div>
+          <div className="grid2"><div><label htmlFor="ie">Insurance expiry</label><input id="ie" type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div><div><label htmlFor="fe">Fitness expiry</label><input id="fe" type="date" value={m.fitness_expiry || ''} onChange={set('fitness_expiry')} /></div></div>
+        </div>
         {err && <div className="field-error" role="alert">{err}</div>}
         {msg && <div className="alert-ok" role="status">{msg}</div>}
       </form>
@@ -350,23 +449,82 @@ export function EquipmentForm() {
           <section className="card stack">
             <h2>Proof of ownership</h2>
             <p className="small muted">RC, or insurance plus purchase invoice.</p>
-            {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => (
-              <div key={k} className="row between">
-                <div><strong className="small">{label}</strong><div>{has(k) ? <Chip kind="ok">Uploaded</Chip> : <Chip>Not added</Chip>}</div></div>
-                <label className="btn small" style={{ marginBottom: 0 }}>{busy === k ? '...' : has(k) ? 'Replace' : 'Upload'}<input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} /></label>
-              </div>
-            ))}
+            {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => {
+              const p = proofs.find((x) => x.kind === k);
+              const fname = proofNames[k] || (p?.path ? p.path.split('/').pop() : '');
+              return (
+                <div key={k} className="row between" style={{ gap: '.65rem', padding: '.55rem 0', borderBottom: k === 'invoice' ? 'none' : '1px solid #eef2f6' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--navy)' }}>{label}</div>
+                    <div className="small" style={{ marginTop: '.15rem', color: p ? 'var(--ok)' : 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {p ? `● ${fname || 'Uploaded'}` : 'Not added'}
+                    </div>
+                  </div>
+                  <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
+                    <label
+                      className="btn small"
+                      style={{
+                        marginBottom: 0,
+                        minHeight: 34,
+                        padding: '0 .7rem',
+                        fontSize: '.8rem',
+                        borderRadius: 10,
+                        border: '1px solid #d7deea',
+                        background: '#f1f5f9',
+                        color: 'var(--navy)',
+                      }}
+                    >
+                      {busy === k ? '...' : p ? (
+                        <>
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></svg>
+                          Replace
+                        </>
+                      ) : (
+                        <>
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                          Upload
+                        </>
+                      )}
+                      <input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} />
+                    </label>
+                    {p && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${label}`}
+                        disabled={busy === k}
+                        onClick={() => removeProof(k)}
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          border: '1px solid #fecdd3',
+                          background: '#fff1f2',
+                          color: '#be123c',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </section>
 
           <section className="card stack">
             <h2>Go live checklist</h2>
             <ul className="checklist">
-              <li className={r.photos ? 'done' : ''}>{r.photos ? '✔' : '○'} At least 3 photos</li>
-              <li className={r.rate ? 'done' : ''}>{r.rate ? '✔' : '○'} Monthly rate</li>
-              <li className={r.proof ? 'done' : ''}>{r.proof ? '✔' : '○'} Proof of ownership</li>
+              <li className={r.photos ? 'done' : ''}>At least 3 photos</li>
+              <li className={r.rate ? 'done' : ''}>Monthly rate</li>
+              <li className={r.proof ? 'done' : ''}>Proof of ownership</li>
             </ul>
-            {m.status === 'pending' && <div className="alert-ok">RIGR is checking this machine. You will be told when it is live.</div>}
-            {m.status === 'live' && <div className="alert-ok">Live. Changes need a quick RIGR check.</div>}
+            {m.status === 'pending' && <p className="small muted center" style={{ margin: 0 }}>RIGR is checking this machine. You will be told when it is live.</p>}
+            {m.status === 'live' && <p className="small muted center" style={{ margin: 0 }}>Changes need a quick RIGR check.</p>}
             {canSubmit && <button className="btn primary block" disabled={!!busy} onClick={submit}>Send for review</button>}
             {!r.ready && m.status !== 'live' && <p className="small muted">Finish the checklist to send this machine for review.</p>}
           </section>

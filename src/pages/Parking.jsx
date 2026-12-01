@@ -407,48 +407,17 @@ function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
           <p className="small muted">
             Zero placement fee for RIGR Members. You interview and pay the operator's monthly wage directly.
           </p>
-          {machines.length > 0 && (
-            <div>
-              <label htmlFor="op-mach">Select Equipment</label>
-              <select id="op-mach" value={f.equipment_id} onChange={onSelectMachine}>
-                {machines.map((m) => <option key={m.id} value={m.id}>{m.make_model} ({m.type})</option>)}
-                <option value="">Other / Not listed</option>
-              </select>
-            </div>
-          )}
-          <div>
-            <label htmlFor="op-sk">Machine Skill Required</label>
-            <input id="op-sk" value={f.skill} onChange={set('skill')} placeholder="e.g. Excavator, JCB 3DX, Crane" maxLength={80} required />
-          </div>
           <div className="grid2">
-            <div>
-              <label htmlFor="op-sh">Shift</label>
-              <select id="op-sh" value={f.shift} onChange={set('shift')}>
-                <option>Day</option><option>Night</option><option>Both</option>
-              </select>
-            </div>
             <div>
               <label htmlFor="op-sd">Start Date</label>
               <input id="op-sd" type="date" value={f.start_date} onChange={set('start_date')} />
             </div>
-          </div>
-          <div className="grid2">
             <div>
               <label htmlFor="op-du">Duration</label>
               <select id="op-du" value={f.duration} onChange={set('duration')}>
                 <option>Long term</option><option>1 to 3 months</option><option>Less than 1 month</option>
               </select>
             </div>
-            <div>
-              <label htmlFor="op-lg">Preferred Language</label>
-              <select id="op-lg" value={f.language} onChange={set('language')}>
-                <option>Hindi</option><option>English</option><option>Punjabi</option><option>Other</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label htmlFor="op-nt">Specific Requirements / Location Notes</label>
-            <textarea id="op-nt" rows={2} maxLength={300} value={f.notes} onChange={set('notes')} placeholder="e.g. Work site in Gurugram Sector 65, accommodation provided" />
           </div>
           {err && <div className="field-error" role="alert">{err}</div>}
           <button className="btn primary block" disabled={busy}>Submit Operator Request</button>
