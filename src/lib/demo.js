@@ -44,7 +44,11 @@ function seed() {
     messages: [
       { id: m1, thread_id: t1, parent_id: null, author_id: 'u_expert', body: 'Tip: if the hydraulic arm is slow when cold, check the oil level before anything else. (Demo message)', status: 'ok', solved: false, helpful_count: 0, tagged: [], created_at: nowIso() },
     ],
-    kyc_documents: [], equipment: [], equipment_photos: [], equipment_proofs: [], orders: [],
+    kyc_documents: [],
+    equipment: [
+      { id: 'eq_demo_live', owner_id: 'u_owner', type: 'Excavator', make_model: 'CAT 320D3 Excavator', capacity: 20, capacity_unit: 't', year: 2022, city: 'Gurugram', monthly_rate: 185000, reg_number: 'HR-26-EX-4410', serial_number: 'CAT320D3-9921', status: 'live', available: true, added_by_admin: false, created_at: nowIso() },
+    ],
+    equipment_photos: [], equipment_proofs: [], orders: [],
     technician_requests: [], operator_requests: [],
     parking_locations: [{ id: uid(), name: 'RIGR Yard, Gurugram (sample)', address: 'Sample address, Gurugram', map_url: '', slots: 20, max_days: 7, active: true }],
     parking_requests: [], helpful_marks: [], blocks: [], moderation_events: [], reports: [], notifications: [],
@@ -55,7 +59,18 @@ function seed() {
 }
 
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch { /* fall through */ }
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      const me = sessionUser() || 'u_owner';
+      if (Array.isArray(d.equipment) && !d.equipment.some((e) => e.owner_id === me)) {
+        d.equipment.push({ id: `eq_demo_${me}`, owner_id: me, type: 'Excavator', make_model: 'CAT 320D3 Excavator', capacity: 20, capacity_unit: 't', year: 2022, city: 'Gurugram', monthly_rate: 185000, reg_number: 'HR-26-EX-4410', serial_number: 'CAT320D3-9921', status: 'live', available: true, added_by_admin: false, created_at: nowIso() });
+        save(d);
+      }
+      return d;
+    }
+  } catch { /* fall through */ }
   const d = seed();
   save(d);
   return d;

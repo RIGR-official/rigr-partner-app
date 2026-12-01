@@ -127,6 +127,11 @@ export default function Parking() {
                     {fmtDate(r.from_date)} to {fmtDate(r.to_date)}
                     {mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}
                   </div>
+                  {(r.nearby_location || r.state || r.pincode) && (
+                    <div className="small muted">
+                      {[r.nearby_location, r.state, r.pincode].filter(Boolean).join(', ')}
+                    </div>
+                  )}
                   {r.admin_note && <p className="small" style={{ background: '#f1f5f9', padding: '.4rem .6rem', borderRadius: 6, margin: 0 }}>RIGR: {r.admin_note}</p>}
                   {r.status === 'requested' && (
                     <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelParking(r)}>
@@ -250,7 +255,7 @@ export default function Parking() {
 // ------------------------------------------------------------------ 1. Parking Sheet
 function ParkSheet({ loc, machines, profileId, onClose }) {
   const today = new Date().toISOString().slice(0, 10);
-  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', from_date: today, to_date: today });
+  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', from_date: today, to_date: today, nearby_location: '', state: '', pincode: '' });
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -261,9 +266,19 @@ function ParkSheet({ loc, machines, profileId, onClose }) {
     const days = (new Date(f.to_date) - new Date(f.from_date)) / 86400000 + 1;
     if (!(days >= 1)) { setErr('The end date must be after the start date.'); return; }
     if (days > loc.max_days) { setErr(`This yard allows up to ${loc.max_days} days per request.`); return; }
+    if (f.pincode && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
     setBusy(true);
     try {
-      await db.from('parking_requests').insert({ owner_id: profileId, location_id: loc.id, equipment_id: f.equipment_id || null, from_date: f.from_date, to_date: f.to_date });
+      await db.from('parking_requests').insert({
+        owner_id: profileId,
+        location_id: loc.id,
+        equipment_id: f.equipment_id || null,
+        from_date: f.from_date,
+        to_date: f.to_date,
+        nearby_location: f.nearby_location.trim() || null,
+        state: f.state.trim() || null,
+        pincode: f.pincode.trim() || null,
+      });
       setDone(true);
     } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -288,6 +303,14 @@ function ParkSheet({ loc, machines, profileId, onClose }) {
           <div className="grid2">
             <div><label htmlFor="pf">From Date</label><input id="pf" type="date" min={today} value={f.from_date} onChange={set('from_date')} /></div>
             <div><label htmlFor="pt">To Date</label><input id="pt" type="date" min={f.from_date} value={f.to_date} onChange={set('to_date')} /></div>
+          </div>
+          <div>
+            <label htmlFor="pnl">Nearby Location</label>
+            <input id="pnl" type="text" maxLength={100} value={f.nearby_location} onChange={set('nearby_location')} placeholder="e.g. Near IFFCO Chowk, Sector 18" />
+          </div>
+          <div className="grid2">
+            <div><label htmlFor="pst">State</label><input id="pst" type="text" maxLength={60} value={f.state} onChange={set('state')} placeholder="e.g. Haryana" /></div>
+            <div><label htmlFor="ppc">Pincode</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} value={f.pincode} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
           </div>
           <p className="small muted">Complimentary parking for RIGR Members. Max {loc.max_days} days per request. Free entry and 24x7 security.</p>
           {err && <div className="field-error" role="alert">{err}</div>}

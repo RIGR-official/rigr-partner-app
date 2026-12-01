@@ -62,7 +62,7 @@ function Shell() {
         </div>
       </header>
       <main className={`wrap ${inCommunityRoom ? 'nobar' : ''}`}>
-        {loc.pathname !== '/app/parking' && <PolicyFooter />}
+        {loc.pathname.startsWith('/app/community') && <PolicyFooter />}
         <div key={loc.pathname} className="page-flow">
           <Suspense fallback={<Spinner />}><Outlet /></Suspense>
         </div>
