@@ -268,7 +268,7 @@ export function EquipmentForm() {
       <div className="row"><Link to="/app/equipment" className="linkbtn" aria-label="Back">←</Link><h1>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1></div>
       {!isNew && <div className="row wrap-r"><Chip kind={statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div>}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
-      <form onSubmit={save} className="stack" noValidate>
+      <form id="eq-form" onSubmit={save} className="stack" noValidate>
         <div><label htmlFor="ty">Machine type</label><select id="ty" value={m.type} onChange={set('type')}>{EQUIPMENT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div><label htmlFor="mm">Make and model</label><input id="mm" value={m.make_model} onChange={set('make_model')} placeholder="e.g. JCB 3DX" maxLength={80} /></div>
         <div className="grid2">
@@ -290,7 +290,6 @@ export function EquipmentForm() {
         </details>
         {err && <div className="field-error" role="alert">{err}</div>}
         {msg && <div className="alert-ok" role="status">{msg}</div>}
-        <button className="btn primary block" disabled={!!busy}>{busy === 'save' ? '...' : isNew ? 'Save and add photos' : t('Save')}</button>
       </form>
 
       {!isNew && (
@@ -329,6 +328,9 @@ export function EquipmentForm() {
           </section>
         </>
       )}
+      <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
+        {busy === 'save' ? '...' : isNew ? 'Save and add photos' : t('Save')}
+      </button>
     </div>
   );
 }
