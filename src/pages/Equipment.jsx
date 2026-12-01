@@ -49,7 +49,10 @@ export default function EquipmentList() {
   return (
     <div className="stack">
       {toastEl}
-      <div className="row between"><h1>{t('Equipment')}</h1><Link className="btn primary" to="/app/equipment/new">+ {t('Add machine')}</Link></div>
+      <div className="row between wrap-r">
+        <h1 style={{ margin: 0 }}>{t('Equipment')}</h1>
+        <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>
+      </div>
       {machines.length === 0 && (
         <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
       )}
@@ -58,31 +61,34 @@ export default function EquipmentList() {
         const live = m.status === 'live';
         const techOpen = open(tech, m.id); const opOpen = open(ops, m.id);
         return (
-          <article key={m.id} className="card stack">
-            <Link to={`/app/equipment/${m.id}`} className="row" style={{ color: 'inherit', textDecoration: 'none' }}>
-              <div className="thumb">{ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}</div>
-              <div className="grow">
-                <strong>{m.make_model}</strong>
-                <div className="small muted">{m.type}{m.year ? ` · ${m.year}` : ''}{m.city ? ` · ${m.city}` : ''}</div>
-                <div className="row wrap-r" style={{ marginTop: 4 }}>
+          <article key={m.id} className="eq-card stack">
+            <Link to={`/app/equipment/${m.id}`} className="row" style={{ color: 'inherit', textDecoration: 'none', alignItems: 'flex-start', gap: '.85rem' }}>
+              <div className="eq-thumb">{ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}</div>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="row between wrap-r" style={{ gap: '.35rem' }}>
+                  <strong style={{ fontSize: '1.05rem', color: 'var(--navy)' }}>{m.make_model}</strong>
+                  {m.monthly_rate ? <span className="eq-rate">{fmtMoney(m.monthly_rate)}/mo</span> : <span className="small muted">No rate yet</span>}
+                </div>
+                <div className="small muted" style={{ marginTop: '.15rem' }}>{m.type}{m.year ? ` · ${m.year}` : ''}{m.city ? ` · ${m.city}` : ''}</div>
+                <div className="row wrap-r" style={{ marginTop: '.4rem', gap: '.35rem' }}>
                   <Chip kind={statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>
                   {m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}
-                  {m.monthly_rate ? <span className="small">{fmtMoney(m.monthly_rate)}/month</span> : <span className="small muted">No rate yet</span>}
                 </div>
               </div>
             </Link>
-            <div className="row between">
+            <div className="eq-bar">
               <label className="row" style={{ marginBottom: 0 }}>
                 <span className="switch"><input type="checkbox" role="switch" checked={opt[m.id] ?? m.available} onChange={() => toggle(m)} aria-label={`${m.make_model} available`} /><i /></span>
-                <span className="small">{t('Available')}</span>
+                <span className="small" style={{ fontWeight: 700, color: 'var(--navy)' }}>{t('Available')}</span>
               </label>
-              {m.status === 'rejected' && <span className="small field-error">{m.reject_reason}</span>}
+              <Link to={`/app/equipment/${m.id}`} className="small" style={{ fontWeight: 700, textDecoration: 'none', color: 'var(--muted)' }}>Edit →</Link>
             </div>
-            <div className="row wrap-r">
+            {m.status === 'rejected' && <div className="small field-error">{m.reject_reason}</div>}
+            <div className="eq-actions">
               <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}>{techOpen ? 'Technician requested' : t('Request technician')}</button>
               <button className="btn small" disabled={!live || !!opOpen} onClick={() => setSheet({ kind: 'op', machine: m })}>{opOpen ? 'Operator requested' : t('Request operator')}</button>
             </div>
-            {!live && <p className="small muted">These buttons work once the machine is live.</p>}
+            {!live && <p className="small muted" style={{ margin: 0 }}>These buttons work once the machine is live.</p>}
             {(tech || []).filter((r) => r.equipment_id === m.id && r.status !== 'closed').slice(0, 1).map((r) => <RequestLine key={r.id} label="Technician" r={r} />)}
             {(ops || []).filter((r) => r.equipment_id === m.id && r.status === 'provided').slice(0, 1).map((r) => (<div key={r.id} className="row"><span className="tick" aria-hidden="true">✔</span><Chip kind="ok">Operator provided</Chip></div>))}
             {(ops || []).filter((r) => r.equipment_id === m.id && ['requested', 'matching'].includes(r.status)).slice(0, 1).map((r) => <RequestLine key={r.id} label="Operator" r={r} />)}

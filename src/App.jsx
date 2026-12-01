@@ -61,7 +61,9 @@ function Shell() {
         </div>
       </header>
       <main className="wrap">
-        <Suspense fallback={<Spinner />}><Outlet /></Suspense>
+        <div key={loc.pathname} className="page-flow">
+          <Suspense fallback={<Spinner />}><Outlet /></Suspense>
+        </div>
         <PolicyFooter />
       </main>
       <InstallBanner />
@@ -70,9 +72,40 @@ function Shell() {
   );
 }
 
+function useLiquidScroll(key) {
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            e.target.classList.add('in-view');
+            io.unobserve(e.target);
+          }
+        }
+      },
+      { threshold: 0.06, rootMargin: '0px 0px -24px 0px' },
+    );
+    const scan = () => {
+      document.querySelectorAll('.card, .eq-card, .thread, .room').forEach((el) => {
+        if (!el.classList.contains('in-view')) {
+          el.classList.add('liquid-reveal');
+          io.observe(el);
+        }
+      });
+    };
+    scan();
+    const mo = new MutationObserver(scan);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => { io.disconnect(); mo.disconnect(); };
+  }, [key]);
+}
+
 export default function App() {
+  const loc = useLocation();
+  useLiquidScroll(loc.pathname);
   return (
-    <Routes>
+    <Routes location={loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<><NoIndex /><Register /></>} />
@@ -94,5 +127,6 @@ export default function App() {
       <Route path="/admin/*" element={<><NoIndex /><Suspense fallback={<div className="wrap"><Spinner /></div>}><Admin /></Suspense></>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </div>
   );
 }
