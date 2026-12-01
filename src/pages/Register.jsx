@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
-import { validPan, validGstin } from '../lib/validate.js';
+import { validPan, validGstin, normMobile } from '../lib/validate.js';
 import { t, useLang } from '../lib/i18n.js';
 import { Brand, LangSwitch, Spinner } from '../components/ui.jsx';
 
@@ -22,10 +22,9 @@ export default function Register() {
     return () => window.removeEventListener('popstate', onBack);
   }, [profile?.status]);
   if (loading) return <div className="wrap"><Spinner /></div>;
-  if (!session || !profile) return <Navigate to="/login?join=1" replace />;
-  if (profile.status === 'approved') return <Navigate to="/app/equipment" replace />;
-  if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
-  return <Wizard profile={profile} step={step} setStep={setStep} refresh={refresh} nav={nav} />;
+  if (profile?.status === 'approved') return <Navigate to="/app/equipment" replace />;
+  if (profile?.status === 'pending' || profile?.status === 'suspended') return <Navigate to="/app/status" replace />;
+  return <Wizard profile={profile || {}} step={step} setStep={setStep} refresh={refresh} nav={nav} />;
 }
 
 const STEP_NAMES = ['Business', 'KYC Docs', 'Name', 'Review'];
@@ -57,11 +56,13 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
           </div>
         </section>
         {profile.status === 'rejected' && <div className="alert-error" role="alert"><strong>Please fix and send again.</strong> {profile.reject_reason}</div>}
-        <div className="reg-card">
-          {current === 1 && <Details profile={profile} refresh={refresh} next={() => go(2)} />}
-          {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
-          {current === 3 && <Alias profile={profile} refresh={refresh} back={() => go(2)} next={() => go(4)} />}
-          {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={() => nav('/app/status')} />}
+        <div className="reg-card" style={{ overflow: 'hidden' }}>
+          <div key={current} className="page-slide">
+            {current === 1 && <Details profile={profile} refresh={refresh} next={() => go(2)} />}
+            {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
+            {current === 3 && <Alias profile={profile} refresh={refresh} back={() => go(2)} next={() => go(4)} />}
+            {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={() => nav('/app/status')} />}
+          </div>
         </div>
       </main>
     </div>
@@ -69,14 +70,16 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
 }
 
 function Details({ profile, refresh, next }) {
-  const [f, setF] = useState({ business_name: profile.business_name || '', pan: profile.pan || '', gstin: profile.gstin || '', email: profile.email || '', digest: profile.digest_opt_in !== false, consent: false });
+  const [f, setF] = useState({ mobile: profile.mobile ? String(profile.mobile).replace(/^91/, '') : '', business_name: profile.business_name || '', pan: profile.pan || '', gstin: profile.gstin || '', email: profile.email || '', digest: profile.digest_opt_in !== false, consent: false });
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const submit = async (e) => {
     e.preventDefault();
     const pan = f.pan.trim().toUpperCase(); const gstin = f.gstin.trim().toUpperCase();
+    const mob = profile.id ? profile.mobile : normMobile(f.mobile);
     const er = {};
+    if (!profile.id && !mob) er.mobile = 'Enter a 10-digit Indian mobile number.';
     if (!f.business_name.trim()) er.business_name = 'Enter your business name.';
     if (!validPan(pan)) er.pan = 'PAN should look like ABCPE1234F.';
     const g = validGstin(gstin, pan); if (g) er.gstin = g;
@@ -85,7 +88,12 @@ function Details({ profile, refresh, next }) {
     setErr(er);
     if (Object.keys(er).length) return;
     setBusy(true);
-    await db.from('profiles').update({ business_name: f.business_name.trim(), pan, gstin, email: f.email.trim() || null, digest_opt_in: f.digest }, { eq: { id: profile.id } });
+    let pid = profile.id;
+    if (!pid) {
+      const res = await db.auth.verifyOtp(mob, '123456', { join: true });
+      pid = res?.user?.id;
+    }
+    if (pid) await db.from('profiles').update({ business_name: f.business_name.trim(), pan, gstin, email: f.email.trim() || null, digest_opt_in: f.digest }, { eq: { id: pid } });
     await refresh(); setBusy(false); next();
   };
   return (
@@ -96,6 +104,16 @@ function Details({ profile, refresh, next }) {
         <div><label htmlFor="pan">PAN</label><input id="pan" type="text" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={set('pan')} />{err.pan && <p className="field-error">{err.pan}</p>}</div>
         <div><label htmlFor="gst">GSTIN</label><input id="gst" type="text" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={set('gstin')} />{err.gstin && <p className="field-error">{err.gstin}</p>}</div>
       </div>
+      {!profile.id && (
+        <div>
+          <label htmlFor="reg-mob">{t('Mobile number')}</label>
+          <div className="auth-phone-wrap">
+            <span className="auth-cc">+91</span>
+            <input id="reg-mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={set('mobile')} />
+          </div>
+          {err.mobile && <p className="field-error">{err.mobile}</p>}
+        </div>
+      )}
       <div><label htmlFor="em">{t('Email (optional)')}</label><input id="em" type="email" value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}</div>
       <label className="reg-check-box"><input type="checkbox" checked={f.digest} onChange={set('digest')} /><span>Weekly WhatsApp Update</span></label>
       {!profile.business_name && (<label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} style={{ marginTop: 4 }} /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}

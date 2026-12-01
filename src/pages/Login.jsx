@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
 import { normMobile } from '../lib/validate.js';
@@ -18,12 +18,13 @@ export default function Login() {
   const [err, setErr] = useState('');
   const [wait, setWait] = useState(0);
   const nav = useNavigate();
+  const loc = useLocation();
   useEffect(() => { if (wait <= 0) return undefined; const id = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(id); }, [wait]);
 
   if (!loading && session && profile) {
     if (profile.status === 'approved') return <Navigate to="/app/equipment" replace />;
     if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
-    if (sp.get('join')) return <Navigate to="/register" replace />;
+    if (sp.get('join') || loc.state?.verified) return <Navigate to="/register" replace />;
   }
 
   const send = async (e) => {
@@ -40,8 +41,8 @@ export default function Login() {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      await db.auth.verifyOtp(normMobile(mobile), code.trim());
-      nav(sp.get('join') ? '/register' : '/login', { replace: true });
+      await db.auth.verifyOtp(normMobile(mobile), code.trim(), { join: !!sp.get('join') });
+      nav(sp.get('join') ? '/register' : '/login', { replace: true, state: { verified: true } });
     } catch (x) { setErr(x.message); }
     setBusy(false);
   };

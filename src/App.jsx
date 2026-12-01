@@ -128,7 +128,7 @@ export default function App() {
   const loc = useLocation();
   useLiquidScroll(loc.pathname);
   return (
-    <div key={loc.pathname.startsWith('/app') ? 'app' : loc.pathname} className="page-flow">
+    <div key={loc.pathname.startsWith('/app') ? 'app' : loc.pathname} className="page-slide">
       <Routes location={loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />

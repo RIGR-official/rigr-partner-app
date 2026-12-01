@@ -165,11 +165,12 @@ export const demo = {
     async getSession() { const id = sessionUser(); return id ? { user: { id } } : null; },
     onChange(cb) { const h = () => this.getSession().then(cb); window.addEventListener('rigr-auth', h); return () => window.removeEventListener('rigr-auth', h); },
     async sendOtp() { return { ok: true, demoCode: '123456' }; },
-    async verifyOtp(mobile, code) {
+    async verifyOtp(mobile, code, { join = false } = {}) {
       if (String(code || '').trim() !== '123456') throw new Error('That code did not work. Use 123456 in demo mode.');
       const d = load();
       let p = d.profiles.find((x) => x.mobile === mobile || `91${x.mobile}` === mobile);
       if (!p) {
+        if (!join) throw new Error('This number is not registered yet. Please register first.');
         p = {
           id: uid(),
           mobile,

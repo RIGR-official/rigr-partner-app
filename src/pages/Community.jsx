@@ -5,7 +5,7 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
-import { BackBtn, Chip, Spinner, fmtDate, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
 const MAX = 500;
 const BLOCK_TEXT = {
@@ -180,6 +180,7 @@ export function Room() {
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const [composing, setComposing] = useState(false);
   const [toast, setToast, toastEl] = useToast();
+  const [confirm, confirmEl] = useConfirm();
   const blocked = new Set((blocks || []).map((b) => b.blocked_id));
   const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned)).slice(0, 20), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -191,6 +192,7 @@ export function Room() {
   return (
     <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       {toastEl}
+      {confirmEl}
       <div className="row between" style={{ gap: '.6rem' }}>
         <div className="row" style={{ gap: '.6rem', minWidth: 0 }}>
           <BackBtn to="/app/community" />
@@ -263,6 +265,7 @@ export function ThreadView() {
   const [open, setOpen] = useState({});
   const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
   const [toast, setToast, toastEl] = useToast();
+  const [confirm, confirmEl] = useConfirm();
   const thread = ths?.[0];
   const blocked = useMemo(() => new Set((blocks || []).map((b) => b.blocked_id)), [blocks]);
 
@@ -303,9 +306,11 @@ export function ThreadView() {
     setEditErr('');
   };
 
-  const saveEdit = async (m) => {
-    const trimmed = editDraft.trim();
+  const saveEdit = async (m, nextText) => {
+    const trimmed = String(nextText ?? editDraft).trim();
     if (!trimmed || trimmed.length > MAX) { setEditErr(`Messages must be 1–${MAX} characters.`); return; }
+    const ok = await confirm('Save edited message?', 'Update this message in the community?', 'Save');
+    if (!ok) return;
     setEditBusy(true); setEditErr('');
     const prev = editedMap[m.id];
     const stamp = new Date().toISOString();
@@ -338,6 +343,8 @@ export function ThreadView() {
   };
   const solve = async (m) => { try { await db.rpc('mark_solved', { msg: m.id }); setToast('Marked as the fix.'); } catch (e) { setToast(e.message); } };
   const del = async (m) => {
+    const ok = await confirm('Delete this message?', 'Remove this message permanently?', 'Delete');
+    if (!ok) return;
     setDeletedIds((s) => new Set(s).add(m.id));
     try {
       await db.from(tbl.messages).delete({ eq: { id: m.id } });
@@ -349,6 +356,8 @@ export function ThreadView() {
     }
   };
   const delThread = async () => {
+    const ok = await confirm('Delete this post?', 'Remove this post and all its replies?', 'Delete');
+    if (!ok) return;
     try {
       await db.from(tbl.threads).delete({ eq: { id: thread.id } });
       nav(activeRoomId ? `/app/community/${activeRoomId}` : '/app/community', { replace: true });
@@ -411,21 +420,13 @@ export function ThreadView() {
             </div>
             {tagNames.length > 0 && <div className="tw-replying">Replying to <span>{tagNames.map((n) => `@${n}`).join(' ')}</span></div>}
             {editingId === m.id ? (
-              <div className="stack" style={{ gap: '.4rem', marginTop: '.35rem' }}>
-                <textarea
-                  aria-label="Edit message"
-                  rows={2}
-                  maxLength={MAX}
-                  value={editDraft}
-                  onChange={(e) => setEditDraft(e.target.value)}
-                  style={{ minHeight: 60 }}
-                />
-                {editErr && <div className="field-error small" role="alert">{editErr}</div>}
-                <div className="row" style={{ gap: '.4rem' }}>
-                  <button type="button" className="btn primary small" disabled={editBusy} onClick={() => saveEdit(m)}>{editBusy ? '...' : 'Save'}</button>
-                  <button type="button" className="btn small" disabled={editBusy} onClick={() => { setEditingId(null); setEditErr(''); }}>{t('Cancel')}</button>
-                </div>
-              </div>
+              <EditBox
+                initial={editDraft}
+                busy={editBusy}
+                err={editErr}
+                onSave={(txt) => saveEdit(m, txt)}
+                onCancel={() => { setEditingId(null); setEditErr(''); }}
+              />
             ) : (
               <p className="tw-text">{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
             )}
@@ -467,6 +468,7 @@ export function ThreadView() {
   return (
     <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       {toastEl}
+      {confirmEl}
       <div className="row between">
         <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
         {iAmOP && (
@@ -512,6 +514,28 @@ export function ThreadView() {
       )}
       <div className="tw-composer-dock">
         <Composer authors={authors} selfId={profile.id} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
+      </div>
+    </div>
+  );
+}
+
+function EditBox({ initial, busy, err, onSave, onCancel }) {
+  const [draft, setDraft] = useState(initial);
+  return (
+    <div className="stack" style={{ gap: '.4rem', marginTop: '.35rem' }}>
+      <textarea
+        aria-label="Edit message"
+        rows={2}
+        maxLength={MAX}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        autoFocus
+        style={{ minHeight: 60 }}
+      />
+      {err && <div className="field-error small" role="alert">{err}</div>}
+      <div className="row" style={{ gap: '.4rem' }}>
+        <button type="button" className="btn primary small" disabled={busy} onClick={() => onSave(draft)}>{busy ? '...' : 'Save'}</button>
+        <button type="button" className="btn small" disabled={busy} onClick={onCancel}>{t('Cancel')}</button>
       </div>
     </div>
   );

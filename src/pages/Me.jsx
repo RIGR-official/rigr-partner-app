@@ -4,7 +4,7 @@ import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { enablePush } from '../lib/push.js';
 import { getLang, setLang, t, useLang } from '../lib/i18n.js';
-import { Chip, fmtDate, useToast } from '../components/ui.jsx';
+import { Chip, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
 export default function Me() {
   useLang();
@@ -17,9 +17,16 @@ export default function Me() {
   const doPush = async () => { setPushBusy(true); const r = await enablePush(profile.id).catch(() => ({ ok: false, reason: 'error' }));
     setToast(r.ok ? 'Phone notifications are on.' : r.reason === 'unsupported' ? 'This browser cannot show notifications. On iPhone, add RIGR to your Home Screen first.' : r.reason === 'denied' ? 'Notifications are blocked in your browser settings.' : 'Could not turn on notifications.'); setPushBusy(false); };
   const digest = async (e) => { await db.from('profiles').update({ digest_opt_in: e.target.checked }, { eq: { id: profile.id } }); };
-  const out = async () => { await db.auth.signOut(); nav('/', { replace: true }); };
+  const [confirm, confirmEl] = useConfirm();
+  const out = async () => {
+    const ok = await confirm('Log out?', 'Are you sure you want to log out of RIGR?', 'Log out');
+    if (!ok) return;
+    await db.auth.signOut();
+    nav('/', { replace: true });
+  };
   return (
     <div className="stack">
+      {confirmEl}
       {toastEl}
       <h1>{t('Me')}</h1>
       <div className="card"><p className="small muted">Your community name</p><strong>{alias || 'Not chosen yet'}</strong><p className="small muted" style={{ marginTop: 6 }}>{profile.business_name} is known only to RIGR.</p></div>

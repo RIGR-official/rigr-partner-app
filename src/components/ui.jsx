@@ -156,7 +156,7 @@ export function InstallBanner({ withBar = true }) {
       )}
       <div className="row wrap-r">
         {native && !isIos() && <button className="btn primary" onClick={async () => { const ok = await installNow(); if (ok) setShow(false); }}>{t('Add')}</button>}
-        {isIos() && <button className="btn" onClick={() => { markAlreadyAdded(); setShow(false); }}>{t('Already added')}</button>}
+        {!native && <button className="btn primary" onClick={() => { markAlreadyAdded(); setShow(false); }}>{t('Add')}</button>}
         <button className="btn" onClick={() => setShow(false)}>{t('Not now')}</button>
       </div>
     </div>

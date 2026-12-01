@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { Brand, DemoFlag, Spinner } from '../../components/ui.jsx';
+import { Brand, DemoFlag, Spinner, useConfirm } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings } from './Queues.jsx';
 
@@ -23,6 +23,11 @@ const TABS = [
 export default function Admin() {
   const { session, profile, loading, mfa, isStaff, refresh } = useAuth();
   const [tab, setTab] = useState(null);
+  const [confirm, confirmEl] = useConfirm();
+  const handleOut = async () => {
+    const ok = await confirm('Log out?', 'Are you sure you want to log out of Admin?', 'Log out');
+    if (ok) db.auth.signOut();
+  };
   const counts = useAdminCounts(!!session && !!profile && isStaff && !!mfa?.aal2);
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile || !isStaff) return <StaffLogin notStaff={!!session && !!profile && !isStaff} />;
@@ -33,7 +38,8 @@ export default function Admin() {
   return (
     <div className="admin">
       <DemoFlag />
-      <header className="topbar"><Brand to={null} admin /><div className="row"><button className="linkbtn" onClick={() => db.auth.signOut()}>Log out</button></div></header>
+      {confirmEl}
+      <header className="topbar"><Brand to={null} admin /><div className="row"><button className="linkbtn" onClick={handleOut}>Log out</button></div></header>
       <div className="admin-sidebar">
         <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
       </div>
