@@ -284,9 +284,8 @@ export function ThreadView() {
     const isHindi = /[\u0900-\u097F]/.test(raw);
     const tl = isHindi ? 'en' : 'hi';
     try {
-      const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${tl}&dt=t&q=${encodeURIComponent(raw)}`);
-      const data = await res.json();
-      const out = (data?.[0] || []).map((x) => x[0]).join('') || raw;
+      const res = await db.callFn('translate', { text: raw, targetLang: tl });
+      const out = res?.text || raw;
       setTr((s) => ({ ...s, [id]: { text: out, shown: true, busy: false } }));
     } catch {
       setTr((s) => ({ ...s, [id]: { busy: false } }));

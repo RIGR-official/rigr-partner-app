@@ -239,6 +239,18 @@ export const demo = {
     const d = load();
     const me = sessionUser();
     if (name === 'moderate') return demoModerate(body.text);
+    if (name === 'translate') {
+      const txt = String(body?.text || '').trim();
+      const tl = body?.targetLang === 'en' ? 'en' : 'hi';
+      try {
+        const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${tl}&dt=t&q=${encodeURIComponent(txt)}`);
+        const data = await res.json();
+        const out = (data?.[0] || []).map((x) => x[0]).join('').trim();
+        return { text: out || txt };
+      } catch {
+        return { text: txt };
+      }
+    }
     if (name === 'post') {
       const verdict = demoModerate(body.text + (body.title ? ` ${body.title}` : ''));
       d.moderation_events.push({ id: uid(), author_id: me, masked_text: '(demo)', verdict: verdict.v, category: verdict.c, created_at: nowIso() });
