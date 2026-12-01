@@ -20,8 +20,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .stack > * + * { margin-top: .85rem; } .row { display: flex; gap: .6rem; align-items: center; } .row.wrap-r { flex-wrap: wrap; } .grow { flex: 1; } .between { justify-content: space-between; }
 
 /* top bar */
-.topbar { position: sticky; top: 0; z-index: 20; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: .6rem 1rem; padding-top: calc(.6rem + env(safe-area-inset-top, 0px)); }
-.topbar a, .topbar button { color: #fff; } .brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; line-height: 0; }
+.topbar { position: sticky; top: 0; z-index: 20; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: space-between; height: calc(64px + env(safe-area-inset-top, 0px)); padding: 0 1rem; padding-top: env(safe-area-inset-top, 0px); }
+.topbar a, .topbar button { color: #fff; } .topbar .linkbtn { display: inline-flex; align-items: center; height: 44px; line-height: 1; white-space: nowrap; } .brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; line-height: 0; }
 .brand img { display: block; height: 37px; width: auto; }
 .brand small { font-size: .8rem; font-weight: 700; line-height: 1; opacity: .8; text-transform: capitalize; }
 .linkbtn { background: none; border: 0; padding: .5rem; min-height: 44px; cursor: pointer; text-decoration: underline; }
@@ -644,9 +644,36 @@ label.row:has(input[type=checkbox]:not([role])) { text-transform: none; }
   right: 0;
   bottom: 0;
   z-index: 30;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(8px);
+  padding: .65rem 1rem calc(.65rem + var(--safe-b));
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(203, 208, 215, 0.7);
+  box-shadow: 0 -8px 24px rgba(13, 27, 46, 0.08);
 }
+.lp-cta-bar {
+  display: flex;
+  gap: .65rem;
+  max-width: 48rem;
+  margin: 0 auto;
+}
+.lp-btn-login {
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f47920 0%, #ff9442 100%);
+  color: #1a1205;
+  box-shadow: 0 6px 18px rgba(244, 121, 32, 0.35);
+  transition: transform .14s ease, box-shadow .18s ease;
+}
+.lp-btn-login:hover { box-shadow: 0 8px 22px rgba(244, 121, 32, 0.45); transform: translateY(-1px); }
+.lp-btn-register {
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0d1b2e 0%, #1a2b4a 100%);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(13, 27, 46, 0.24);
+  transition: transform .14s ease, box-shadow .18s ease;
+}
+.lp-btn-register:hover { box-shadow: 0 8px 22px rgba(13, 27, 46, 0.34); transform: translateY(-1px); }
 
 /* === Membership Perk Redesign (.mp-*) === */
 .mp-page { gap: 1.15rem; }

@@ -161,7 +161,7 @@ export function InstallBanner({ withBar = true }) {
 }
 
 export function DemoFlag() {
-  return DEMO ? <div className="demo-flag">DEMO MODE: data stays in this browser only. OTP code is 123456.</div> : null;
+  return null;
 }
 
 export const Spinner = () => <div className="skel" aria-busy="true" aria-label="Loading" />;

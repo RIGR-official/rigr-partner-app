@@ -416,6 +416,27 @@ Object.assign(HI, {
   'New reply to your post.': 'आपकी पोस्ट पर नया जवाब आया।',
   'You were mentioned in a post.': 'एक पोस्ट में आपको टैग किया गया।',
   'Ask an expert: today\'s thread': 'एक्सपर्ट से पूछें: आज की बात',
+
+  // Landing & Membership Perk additions
+  'Partner Privileges': 'पार्टनर सुविधाएँ',
+  'Everything verified RIGR equipment partners get inside the app:': 'वेरिफाइड RIGR उपकरण पार्टनर्स को ऐप के अंदर मिलने वाली सभी सुविधाएँ:',
+  'Get matched with steady site deployments from verified contractors across India.': 'पूरे भारत में वेरिफाइड कॉन्ट्रैक्टर्स की साइटों पर लगातार काम पाएं।',
+  'RIGR handles billing & follow-ups and issues clear payment advices on schedule.': 'RIGR बिलिंग और फॉलो-अप संभालता है और समय पर पेमेंट एडवाइस देता है।',
+  'Book complimentary secure parking bays at RIGR yards between contracts.': 'कॉन्ट्रैक्ट के बीच RIGR यार्ड में मुफ़्त सुरक्षित पार्किंग बुक करें।',
+  'Request vetted machine operators at zero placement fee—pay wages directly.': 'बिना किसी प्लेसमेंट शुल्क के जांचे-परखे ऑपरेटर पाएं—सीधे वेतन दें।',
+  'Request expert technician visits with free diagnosis & labour for breakdowns.': 'खराबी के लिए मुफ़्त जांच और लेबर के साथ एक्सपर्ट टेक्नीशियन बुलाएं।',
+  'Discuss rates, site conditions, and technical fixes anonymously with peer owners & RIGR Experts.': 'अन्य मालिकों और RIGR एक्सपर्ट्स से रेट, साइट की स्थिति और तकनीकी हल पर गुप्त रूप से चर्चा करें।',
+  'Quick Onboarding': 'आसान शुरुआत',
+  'Live Demand': 'लाइव मांग',
+  'Direct site requirements & monthly rental leads': 'सीधी साइट की ज़रूरतें और मासिक किराए की लीड्स',
+  'Log in or register to match your idle machines with active contractors in your city.': 'अपने शहर के कॉन्ट्रैक्टर्स से खाली मशीनें जोड़ने के लिए लॉग इन या रजिस्टर करें।',
+  'Open Yards': 'खुले यार्ड',
+  'Operator Req.': 'ऑपरेटर अनुरोध',
+  'Service Req.': 'सर्विस अनुरोध',
+  'All Benefits': 'सभी सुविधाएँ',
+  'Book Free Parking': 'मुफ़्त पार्किंग बुक करें',
+  'Request Operator': 'ऑपरेटर मांगें',
+  'Expert Service': 'एक्सपर्ट सर्विस',
 });
 
 const MONTHS = { Jan: 'जनवरी', Feb: 'फ़रवरी', Mar: 'मार्च', Apr: 'अप्रैल', May: 'मई', Jun: 'जून', Jul: 'जुलाई', Aug: 'अगस्त', Sep: 'सितंबर', Oct: 'अक्टूबर', Nov: 'नवंबर', Dec: 'दिसंबर' };

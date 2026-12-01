@@ -123,7 +123,7 @@ export default function Landing() {
           <section className="lp-card lp-preview-card" aria-labelledby="com">
             <div className="lp-preview-head">
               <h2 id="com" style={{ margin: 0 }}>{t('Community')}</h2>
-              <span className="lp-badge-soft">Example</span>
+              <span className="lp-badge-soft">Sample</span>
             </div>
             <div className="fade-out">
               <div className="msg">
@@ -186,9 +186,9 @@ export default function Landing() {
       </main>
 
       <div className="sticky-cta lp-sticky-cta">
-        <div className="row" style={{ gap: '.6rem', maxWidth: '48rem', margin: '0 auto' }}>
-          <Link className="btn primary grow" to="/login">{t('Login')}</Link>
-          <Link className="btn grow" to="/register">{t('Register')}</Link>
+        <div className="lp-cta-bar">
+          <Link className="btn lp-btn-login grow" to="/login">{t('Login')}</Link>
+          <Link className="btn lp-btn-register grow" to="/register">{t('Register')}</Link>
         </div>
       </div>
       <PolicyFooter />
