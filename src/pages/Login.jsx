@@ -47,27 +47,51 @@ export default function Login() {
   };
 
   return (
-    <div>
+    <div className="auth-page">
       <DemoFlag />
       <header className="topbar"><Brand /><LangSwitch /></header>
-      <main className="wrap nobar stack">
-        <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
-        {!sent ? (
-          <form onSubmit={send} className="stack" noValidate>
-            <div><label htmlFor="mob">{t('Mobile number')}</label><input id="mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={mobile} onChange={(e) => setMobile(e.target.value)} /><p className="hint">Code comes on WhatsApp.</p></div>
-            {err && <div className="field-error" role="alert">{err}</div>}
-            <button className="btn primary block" disabled={busy}>{busy ? '...' : t('Send code')}</button>
-          </form>
-        ) : (
-          <form onSubmit={verify} className="stack" noValidate>
-            <p>Code sent to +{normMobile(mobile)}. {DEMO && <strong>Demo code: 123456</strong>}</p>
-            <div><label htmlFor="otp">6-digit code</label><input id="otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></div>
-            {err && <div className="field-error" role="alert">{err}</div>}
-            <button className="btn primary block" disabled={busy || code.length < 6}>{busy ? '...' : t('Verify')}</button>
-            <button type="button" className="btn block" disabled={wait > 0 || busy} onClick={send}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>
-          </form>
-        )}
-        <p className="small muted center"><Link to="/admin">RIGR staff login</Link></p>
+      <section className="auth-banner">
+        <div className="auth-banner-inner">
+          <div className="auth-banner-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          </div>
+          <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
+          <span className="auth-wa-pill">{!sent ? 'WhatsApp Verification' : `Code sent to +${normMobile(mobile)}`}</span>
+        </div>
+      </section>
+      <main className="auth-main">
+        <div className="auth-card stack">
+          {!sent ? (
+            <form onSubmit={send} className="stack" noValidate>
+              <div>
+                <label htmlFor="mob">{t('Mobile number')}</label>
+                <div className="auth-phone-wrap">
+                  <span className="auth-cc">+91</span>
+                  <input id="mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={mobile} onChange={(e) => setMobile(e.target.value)} />
+                </div>
+              </div>
+              {err && <div className="field-error" role="alert">{err}</div>}
+              <button className="btn primary block" disabled={busy}>{busy ? '...' : t('Send code')}</button>
+            </form>
+          ) : (
+            <form onSubmit={verify} className="stack" noValidate>
+              {DEMO && <div className="alert-ok small">Demo code: <strong>123456</strong></div>}
+              <div>
+                <label htmlFor="otp">6-digit code</label>
+                <input id="otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+              </div>
+              {err && <div className="field-error" role="alert">{err}</div>}
+              <button className="btn primary block" disabled={busy || code.length < 6}>{busy ? '...' : t('Verify')}</button>
+              <button type="button" className="btn block" disabled={wait > 0 || busy} onClick={send}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>
+            </form>
+          )}
+          <div className="auth-foot">
+            <Link to="/admin" className="small muted">RIGR staff login</Link>
+          </div>
+        </div>
       </main>
     </div>
   );

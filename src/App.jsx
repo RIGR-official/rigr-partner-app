@@ -110,7 +110,7 @@ function useLiquidScroll(key) {
       { threshold: 0.06, rootMargin: '0px 0px -24px 0px' },
     );
     const scan = () => {
-      document.querySelectorAll('.card, .eq-card, .thread, .room').forEach((el) => {
+      document.querySelectorAll('.card, .eq-card, .thread, .room, .lp-card, .lp-feature-card, .lp-steps-card, .lp-section-head, .mp-section, .mp-yard-card, .mp-req-card, .adm-mc-card').forEach((el) => {
         if (!el.classList.contains('in-view')) {
           el.classList.add('liquid-reveal');
           io.observe(el);
@@ -128,7 +128,8 @@ export default function App() {
   const loc = useLocation();
   useLiquidScroll(loc.pathname);
   return (
-    <Routes location={loc}>
+    <div key={loc.pathname.startsWith('/app') ? 'app' : loc.pathname} className="page-flow">
+      <Routes location={loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<><NoIndex /><Register /></>} />
@@ -150,6 +151,7 @@ export default function App() {
       </Route>
       <Route path="/admin/*" element={<><NoIndex /><Suspense fallback={<div className="wrap"><Spinner /></div>}><Admin /></Suspense></>} />
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </div>
   );
 }

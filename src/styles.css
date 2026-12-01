@@ -1028,3 +1028,147 @@ label.row:has(input[type=checkbox]:not([role])) { text-transform: none; }
   padding: .85rem .95rem;
 }
 .reg-doc-card.ok { border-left-color: var(--ok); background: #f4fbf7; }
+
+/* === Login Page Redesign (.auth-*) === */
+.auth-page {
+  background: #f7f8fa;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.auth-banner {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle at 85% 20%, rgba(244, 121, 32, 0.25), transparent 50%),
+              linear-gradient(155deg, #0b1629 0%, #162847 65%, #1d355d 100%);
+  color: #fff;
+  padding: 2rem 1rem 2.25rem;
+  border-radius: 0 0 28px 28px;
+  box-shadow: 0 10px 28px rgba(13, 27, 46, 0.16);
+  transform-origin: top center;
+  animation: authLiquidDrop 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.auth-banner::after {
+  content: "";
+  position: absolute;
+  inset: -40% -20%;
+  background: radial-gradient(circle at 30% 40%, rgba(56, 189, 248, 0.12), transparent 50%),
+              radial-gradient(circle at 75% 70%, rgba(244, 121, 32, 0.14), transparent 45%);
+  animation: authLiquidFlow 7s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+.auth-banner-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 24rem;
+  margin: 0 auto;
+  text-align: center;
+  animation: authFadeUp .85s cubic-bezier(0.22, 1, 0.36, 1) .28s both;
+}
+@keyframes authLiquidDrop {
+  0% { opacity: .4; transform: translateY(-35%) scaleY(0.72); border-radius: 0 0 50% 50%; }
+  65% { opacity: 1; transform: translateY(2px) scaleY(1.02); border-radius: 0 0 32px 32px; }
+  100% { opacity: 1; transform: translateY(0) scaleY(1); border-radius: 0 0 28px 28px; }
+}
+@keyframes authLiquidFlow {
+  0% { transform: translate(-6%, -4%) scale(1); }
+  100% { transform: translate(6%, 5%) scale(1.08); }
+}
+@keyframes authFadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.auth-banner-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto .75rem;
+  border-radius: 16px;
+  background: rgba(244, 121, 32, 0.18);
+  border: 1px solid rgba(244, 121, 32, 0.45);
+  color: #ffb37a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.auth-banner h1 { color: #fff; margin: 0 0 .55rem; font-size: 1.55rem; }
+.auth-main {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 1.75rem 1.25rem 2.5rem;
+}
+.auth-card {
+  width: 100%;
+  max-width: 24rem;
+}
+.auth-wa-pill {
+  display: inline-block;
+  font-size: .74rem;
+  font-weight: 700;
+  color: #86efac;
+  background: rgba(22, 101, 52, 0.45);
+  border: 1px solid rgba(134, 239, 172, 0.35);
+  padding: .22rem .7rem;
+  border-radius: 999px;
+}
+.auth-kicker {
+  display: inline-block;
+  font-size: .72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: #b44b00;
+  background: #fde8d7;
+  padding: .22rem .65rem;
+  border-radius: 999px;
+}
+.auth-phone-wrap {
+  display: flex;
+  align-items: center;
+  border: 2px solid var(--control);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.auth-phone-wrap:focus-within {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px rgba(244, 121, 32, 0.22);
+}
+.auth-cc {
+  padding: 0 .8rem;
+  font-weight: 800;
+  color: var(--navy);
+  background: #f8fafc;
+  border-right: 1px solid #e2e8f0;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+}
+.auth-phone-wrap input {
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+.auth-otp-input {
+  text-align: center;
+  letter-spacing: .38em;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.auth-foot {
+  text-align: center;
+  padding-top: .5rem;
+  border-top: 1px solid #eef2f6;
+}
+
+/* === Landing Page Entrance Animations === */
+.lp-hero { animation: authLiquidDrop 1.05s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: top center; }
+.lp-hero-inner { animation: authFadeUp .8s cubic-bezier(0.22, 1, 0.36, 1) .2s both; }
+.lp-sticky-cta { animation: lpBarUp .65s cubic-bezier(0.22, 1, 0.36, 1) .18s both; }
+@keyframes lpBarUp {
+  from { opacity: 0; transform: translateY(100%); }
+  to { opacity: 1; transform: translateY(0); }
+}
