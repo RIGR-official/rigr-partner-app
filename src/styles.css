@@ -3837,3 +3837,11 @@ label.row:has(input[type=checkbox]:not([role])) {
 .lp-blur-peek {
   filter: blur(1.5px) !important;
 }
+
+@media (max-width: 380px) {
+  .lp-benefit:nth-child(6) h3,
+  .lp-benefit-card:nth-child(6) h3 {
+    font-size: 0.84rem !important;
+    white-space: nowrap !important;
+  }
+}
