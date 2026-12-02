@@ -1,12 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
 import { BackBtn, Chip, PolicyFooter, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import { sendMobileNotification } from '../lib/push.js';
+
+const NUM_WORDS = new Set(['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'oh', 'ek', 'do', 'teen', 'char', 'paanch', 'chhe', 'saat', 'aath', 'nau']);
+function hasPersonalInfo(raw) {
+  const s = String(raw || '');
+  if (!s.trim()) return false;
+  // 1. Phone numbers with spaces/dashes/dots (e.g. "4 5 6 7 3 3 2 2 4 5")
+  const compactDigits = s.replace(/[\s\-._()]+/g, '');
+  if (/\d{7,}/.test(compactDigits)) return true;
+  // 2. Emails including spaced Gmail/Yahoo/etc. (e.g. "aysuhh @ gmail com")
+  if (/\S+@\S+\.\S+/i.test(s)) return true;
+  if (/@\s*(gmail|yahoo|outlook|hotmail|icloud|proton)\b/i.test(s)) return true;
+  if (/\b(gmail|yahoo|outlook|hotmail|icloud|proton)\s*(\.|dot|\s)\s*com\b/i.test(s)) return true;
+  // 3. Spelled-out number words (e.g. "seven one five four three")
+  const words = s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  let run = 0;
+  for (const w of words) {
+    if (NUM_WORDS.has(w) || /^\d$/.test(w)) {
+      run += 1;
+      if (run >= 5) return true;
+    } else {
+      run = 0;
+    }
+  }
+  return false;
+}
 
 const MAX = 500;
 const BLOCK_TEXT = {
@@ -76,8 +102,9 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const suggestions = typing ? mentionList.filter((a) => a.id !== selfId && a.alias.toLowerCase().startsWith(typing[1].toLowerCase())).slice(0, 5) : [];
   const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
 
+  const personalInfo = useMemo(() => hasPersonalInfo(full), [full]);
   const blocked = check && check.text === full && check.v === 'block';
-  const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !tooManyTags && !cool;
+  const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !personalInfo && !tooManyTags && !cool;
 
   const mic = () => {
     if (listening) { stop.current?.(); return; }
@@ -129,17 +156,29 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
             {listening ? '■' : '🎤'}
           </button>
         )}
-        <button
-          className="btn primary"
-          disabled={!canSend}
-          aria-label={t('Send')}
-          style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0 }}
-        >
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M22 2L11 13" />
-            <path d="M22 2L15 22L11 13L2 9L22 2Z" />
-          </svg>
-        </button>
+        {blocked ? (
+          <a
+            href={`https://wa.me/${RIGR_WHATSAPP}?text=${encodeURIComponent(`Feedback on blocked message: "${full}"`)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="btn primary"
+            style={{ height: 42, borderRadius: 999, padding: '0 .85rem', fontSize: '.8rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center' }}
+          >
+            Send Feedback
+          </a>
+        ) : (
+          <button
+            className="btn primary"
+            disabled={!canSend}
+            aria-label={t('Send')}
+            style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0 }}
+          >
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M22 2L11 13" />
+              <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+            </svg>
+          </button>
+        )}
       </div>
       {suggestions.length > 0 && <div className="suggest" role="listbox">{suggestions.map((a) => <button type="button" key={a.id} role="option" onClick={() => pick(a)}>@{a.alias}</button>)}</div>}
       {(text.length > 800 || tooManyTags) && (
@@ -148,6 +187,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           <span>{tooManyTags ? 'You can tag up to 3 people.' : ''}</span>
         </div>
       )}
+      {personalInfo && !blocked && <div className="field-error" role="alert">Personal details (phone numbers or emails) cannot be shared.</div>}
       {blocked && <div className="field-error" role="alert">{BLOCK_TEXT[check.c] || 'This message cannot be posted.'}</div>}
       {err && !blocked && <div className="field-error" role="alert">{err}</div>}
     </form>
@@ -262,7 +302,7 @@ export function ThreadView() {
   const { roomId, threadId } = useParams();
   const tbl = getCommunityTables(roomId);
   const nav = useNavigate();
-  const { profile, isStaff } = useAuth();
+  const { profile, isStaff, isAdmin } = useAuth();
   const authors = useAuthors();
   const [sort, setSort] = useState('helpful');
   const [q, setQ] = useState('');
@@ -274,7 +314,7 @@ export function ThreadView() {
   );
   const { rows: marks, reload: reloadMarks } = useRows('helpful_marks', { eq: { user_id: profile.id } });
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
-  const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { user_id: profile.id, thread_id: threadId } }, [threadId]);
+  const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { thread_id: threadId } }, [threadId]);
   const [replyTo, setReplyTo] = useState(null); // message
   const [pending, setPending] = useState([]);
   const [editingId, setEditingId] = useState(null);
@@ -437,7 +477,7 @@ export function ThreadView() {
   const block = async (m) => { await db.from('blocks').insert({ blocker_id: profile.id, blocked_id: m.author_id }); setToast('Blocked. You will no longer see their messages.'); };
   const report = async (m) => { await db.from('reports').insert({ message_id: m.id, reporter_id: profile.id, reason: 'reported' }); setToast('Reported to RIGR. Thank you.'); };
   const toggleMute = async () => {
-    if (muted) await db.from('thread_mutes').delete({ eq: { user_id: profile.id, thread_id: threadId } });
+    if (muted) await db.from('thread_mutes').delete({ eq: { thread_id: threadId } });
     else await db.from('thread_mutes').insert({ user_id: profile.id, thread_id: threadId });
     reloadMutes();
   };
@@ -541,7 +581,7 @@ export function ThreadView() {
       {confirmEl}
       <div className="row between">
         <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
-        {iAmOP && (
+        {(iAmOP || isAdmin) && (
           <div className="row" style={{ gap: '.25rem' }}>
             <button className="linkbtn" onClick={toggleMute}>{muted ? 'Unmute replies' : 'Mute replies'}</button>
             <button className="linkbtn" onClick={delThread}>{t('Delete')}</button>
@@ -602,7 +642,13 @@ export function ThreadView() {
         </div>
       )}
       <div className="tw-composer-dock">
-        <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
+        {muted ? (
+          <div className="card small muted center" style={{ margin: 0, padding: '.75rem' }}>
+            Replies are muted for this post.
+          </div>
+        ) : (
+          <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
+        )}
       </div>
     </div>
   );

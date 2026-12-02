@@ -22,6 +22,7 @@ export default function Login() {
   useEffect(() => { if (wait <= 0) return undefined; const id = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(id); }, [wait]);
 
   if (!loading && session && profile) {
+    if (profile.role === 'admin' || profile.role === 'super_admin') return <Navigate to="/admin" replace />;
     if (profile.status === 'approved') return <Navigate to="/app/equipment" replace />;
     if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
     if (sp.get('join') || loc.state?.verified) return <Navigate to="/register" replace />;

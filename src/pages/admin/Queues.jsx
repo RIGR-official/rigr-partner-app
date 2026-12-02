@@ -54,7 +54,7 @@ export function Owners({ me }) {
   const { rows: alias } = useRows('alias_pool');
   const [need, dlg] = useReverify();
   const [rej, setRej] = useState({});
-  const approve = async (p) => { await db.from('profiles').update({ status: 'approved', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
+  const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
   const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   if (!rows) return <Spinner />;
   return (

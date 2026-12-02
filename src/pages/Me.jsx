@@ -4,7 +4,7 @@ import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { enablePush } from '../lib/push.js';
 import { getLang, setLang, t, useLang } from '../lib/i18n.js';
-import { Chip, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
 export default function Me() {
   useLang();
@@ -58,6 +58,10 @@ export default function Me() {
     <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
       {confirmEl}
       {toastEl}
+      <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
+        <BackBtn to="/app/equipment" label="Back" />
+        <h1 style={{ margin: 0 }}>{t('Profile')}</h1>
+      </div>
 
       <div
         className="card stack"
@@ -89,54 +93,56 @@ export default function Me() {
             {(activeAlias || profile.business_name || 'R').slice(0, 2).toUpperCase()}
           </div>
           <div className="grow" style={{ minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: '1.25rem', color: '#000' }}>{t('Profile')}</h1>
+            <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#000' }}>{activeAlias ? `@${activeAlias}` : 'Not chosen yet'}</h2>
             <p className="small" style={{ margin: 0, color: '#000' }}>{profile.business_name}</p>
           </div>
           {activeAlias ? <Chip kind="ok">Locked</Chip> : null}
         </div>
 
-        <div
-          style={{
-            padding: '.75rem',
-            borderRadius: 12,
-            background: '#fff7ed',
-            border: '1px solid #fed7aa',
-            cursor: !activeAlias ? 'pointer' : 'default',
-          }}
-          onClick={() => { if (!activeAlias && !pickingName) setPickingName(true); }}
-          role={!activeAlias ? 'button' : undefined}
-          tabIndex={!activeAlias ? 0 : undefined}
-          onKeyDown={(e) => { if (!activeAlias && !pickingName && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickingName(true); } }}
-        >
-          <div className="row between" style={{ alignItems: 'center' }}>
-            <span className="small muted">Community name</span>
-            {!activeAlias && <span className="small" style={{ color: 'var(--orange)', fontWeight: 700 }}>Tap to choose</span>}
-          </div>
-          <strong style={{ display: 'block', marginTop: 2, fontSize: '1rem', color: 'var(--navy)' }}>
-            {activeAlias ? `@${activeAlias}` : 'Not chosen yet'}
-          </strong>
-          {pickingName && !activeAlias && (
-            <div className="stack" style={{ gap: '.5rem', marginTop: '.55rem' }} onClick={(e) => e.stopPropagation()}>
-              <p className="small muted" style={{ margin: 0 }}>Pick one auto-generated name (locked once selected):</p>
-              <div className="row wrap-r" style={{ gap: '.4rem' }}>
-                {suggestions.map((item) => {
-                  const label = typeof item === 'string' ? item : item.alias;
-                  return (
-                    <button key={item.id || label} type="button" className="btn small" disabled={savingName} onClick={() => selectName(item)}>
-                      @{label}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="row" style={{ gap: '.65rem' }}>
-                <button type="button" className="linkbtn small" disabled={savingName} onClick={() => setPickingName(false)}>Cancel</button>
-              </div>
+        {!activeAlias && (
+          <div
+            style={{
+              padding: '.75rem',
+              borderRadius: 12,
+              background: '#fff7ed',
+              border: '1px solid #fed7aa',
+              cursor: 'pointer',
+            }}
+            onClick={() => { if (!pickingName) setPickingName(true); }}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (!pickingName && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickingName(true); } }}
+          >
+            <div className="row between" style={{ alignItems: 'center' }}>
+              <span className="small muted">Community name</span>
+              <span className="small" style={{ color: 'var(--orange)', fontWeight: 700 }}>Tap to choose</span>
             </div>
-          )}
-          <p className="small muted" style={{ margin: 0, marginTop: 4 }}>
-            {activeAlias ? 'Your community name is locked and cannot be changed.' : 'Your business name is known only to RIGR.'}
-          </p>
-        </div>
+            <strong style={{ display: 'block', marginTop: 2, fontSize: '1rem', color: 'var(--navy)' }}>
+              Not chosen yet
+            </strong>
+            {pickingName && (
+              <div className="stack" style={{ gap: '.5rem', marginTop: '.55rem' }} onClick={(e) => e.stopPropagation()}>
+                <p className="small muted" style={{ margin: 0 }}>Pick one auto-generated name (locked once selected):</p>
+                <div className="row wrap-r" style={{ gap: '.4rem' }}>
+                  {suggestions.map((item) => {
+                    const label = typeof item === 'string' ? item : item.alias;
+                    return (
+                      <button key={item.id || label} type="button" className="btn small" disabled={savingName} onClick={() => selectName(item)}>
+                        @{label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="row" style={{ gap: '.65rem' }}>
+                  <button type="button" className="linkbtn small" disabled={savingName} onClick={() => setPickingName(false)}>Cancel</button>
+                </div>
+              </div>
+            )}
+            <p className="small muted" style={{ margin: 0, marginTop: 4 }}>
+              Your business name is known only to RIGR.
+            </p>
+          </div>
+        )}
       </div>
 
       <section
@@ -177,7 +183,6 @@ export default function Me() {
           </div>
         )}
         <button className="btn" onClick={doPush} disabled={pushBusy}>Turn on phone notifications</button>
-        <p className="hint" style={{ margin: 0 }}>On iPhone, add RIGR to your Home Screen first.</p>
       </section>
 
       <section

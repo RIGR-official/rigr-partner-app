@@ -127,10 +127,10 @@ export default function Landing() {
             <div className="lp-blur-peek">
               <div className="lp-order-slip">
                 <div className="row between">
-                  <strong>Order #SAMPLE-104</strong>
-                  <span className="lp-amount-pill">₹1,85,000</span>
+                  <strong>Order #RIGR-4821</strong>
+                  <span className="lp-amount-pill">₹2,40,000</span>
                 </div>
-                <div className="small muted" style={{ marginTop: '.3rem' }}>Excavator · Gurugram · Highway Site · 30 Days</div>
+                <div className="small muted" style={{ marginTop: '.3rem' }}>JCB 3DX · Noida Expressway · 45 Days</div>
               </div>
             </div>
             <div className="lp-lock-box stack" style={{ gap: '.5rem', marginTop: '.6rem' }}>

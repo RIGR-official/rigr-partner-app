@@ -260,6 +260,7 @@ export function EquipmentForm() {
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [step, setStep] = useState(0);
   const [confirm, confirmEl] = useConfirm();
   const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: null, capacity_unit: 't', year: MODEL_YEARS[0], city: 'Delhi', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
 
@@ -396,57 +397,79 @@ export function EquipmentForm() {
   return (
     <div className="stack">
       {confirmEl}
-      <div className="row" style={{ gap: '.6rem' }}><BackBtn to="/app/equipment" /><h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1></div>
+      <div className="row" style={{ gap: '.5rem', alignItems: 'center', marginBottom: '-.25rem' }}>
+        <BackBtn to="/app/equipment" />
+        <h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1>
+      </div>
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
-      <form id="eq-form" onSubmit={save} className="stack" noValidate>
-        <div className="grid2">
-          <div>
-            <label htmlFor="mk">Brand (Make)</label>
-            <select
-              id="mk"
-              value={make}
-              onChange={(e) => {
-                const nextBrand = e.target.value;
-                setMake(nextBrand);
-                const list = BRAND_VEHICLES[nextBrand] || BRAND_VEHICLES.Other;
-                if (!list.includes(m.type)) setM({ ...m, type: list[0] });
-              }}
-            >
-              {EQUIPMENT_BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
-            </select>
+      <form id="eq-form" onSubmit={save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
+        <div className="stack" style={{ gap: '.75rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#ea580c' }}>Machine Details</h2>
+          <div className="grid2">
+            <div>
+              <label htmlFor="mk" className="small muted" style={{ fontWeight: 700 }}>Brand (Make)</label>
+              <select
+                id="mk"
+                value={make}
+                onChange={(e) => {
+                  const nextBrand = e.target.value;
+                  setMake(nextBrand);
+                  const list = BRAND_VEHICLES[nextBrand] || BRAND_VEHICLES.Other;
+                  if (!list.includes(m.type)) setM({ ...m, type: list[0] });
+                }}
+              >
+                {EQUIPMENT_BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="ty" className="small muted" style={{ fontWeight: 700 }}>Vehicle type</label>
+              <select id="ty" value={brandVehicles.includes(m.type) ? m.type : brandVehicles[0]} onChange={set('type')}>
+                {brandVehicles.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+            </div>
           </div>
-          <div>
-            <label htmlFor="ty">Vehicle type</label>
-            <select id="ty" value={brandVehicles.includes(m.type) ? m.type : brandVehicles[0]} onChange={set('type')}>
-              {brandVehicles.map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
+          {make === 'Other' && (
+            <div>
+              <label htmlFor="mk-other" className="small muted" style={{ fontWeight: 700 }}>Brand name</label>
+              <input id="mk-other" value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} />
+            </div>
+          )}
+          <div className="grid2">
+            <div>
+              <label htmlFor="yr" className="small muted" style={{ fontWeight: 700 }}>Model (Year)</label>
+              <select id="yr" value={String(m.year || '')} onChange={set('year')}>
+                <option value="">Select year</option>
+                {MODEL_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="ci" className="small muted" style={{ fontWeight: 700 }}>City</label>
+              <select id="ci" value={m.city || ''} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
+            </div>
           </div>
         </div>
-        {make === 'Other' && (
+
+        <div className="stack" style={{ gap: '.6rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#059669' }}>Rental Rate</h2>
           <div>
-            <label htmlFor="mk-other">Brand name</label>
-            <input id="mk-other" value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} />
+            <label htmlFor="rt" className="small muted" style={{ fontWeight: 700 }}>Monthly rate (₹)</label>
+            <input id="rt" type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
+            <p className="hint" style={{ margin: '.25rem 0 0' }}>Diesel and transport excluded.</p>
           </div>
-        )}
-        <div>
-          <label htmlFor="yr">Model (Year)</label>
-          <select id="yr" value={String(m.year || '')} onChange={set('year')}>
-            <option value="">Select year</option>
-            {MODEL_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
         </div>
-        <div><label htmlFor="ci">City where it is</label><select id="ci" value={m.city || ''} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div>
-          <label htmlFor="rt">Monthly rate (₹)</label>
-          <input id="rt" type="number" inputMode="numeric" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
-          <p className="hint">Diesel and transport excluded.</p>
+
+        <div className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#2563eb' }}>Ownership Details</h2>
+          <div className="grid2">
+            <div><label htmlFor="rg" className="small muted" style={{ fontWeight: 700 }}>Registration no.</label><input id="rg" value={m.reg_number || ''} onChange={set('reg_number')} disabled={m.status === 'live'} /></div>
+            <div><label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial no.</label><input id="sn" value={m.serial_number || ''} onChange={set('serial_number')} disabled={m.status === 'live'} /></div>
+          </div>
+          <div className="grid2">
+            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
+            <div><label htmlFor="fe" className="small muted" style={{ fontWeight: 700 }}>Fitness expiry</label><input id="fe" type="date" value={m.fitness_expiry || ''} onChange={set('fitness_expiry')} /></div>
+          </div>
         </div>
-        <p className="center" style={{ fontWeight: 700, color: 'var(--navy)', margin: '.25rem 0 0' }}>Ownership Details</p>
-        <div className="stack">
-          <div><label htmlFor="rg">Registration number</label><input id="rg" value={m.reg_number || ''} onChange={set('reg_number')} disabled={m.status === 'live'} /></div>
-          <div><label htmlFor="sn">Serial number</label><input id="sn" value={m.serial_number || ''} onChange={set('serial_number')} disabled={m.status === 'live'} /></div>
-          <div className="grid2"><div><label htmlFor="ie">Insurance expiry</label><input id="ie" type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div><div><label htmlFor="fe">Fitness expiry</label><input id="fe" type="date" value={m.fitness_expiry || ''} onChange={set('fitness_expiry')} /></div></div>
-        </div>
+
         {err && <div className="field-error" role="alert">{err}</div>}
         {msg && <div className="alert-ok" role="status">{msg}</div>}
       </form>

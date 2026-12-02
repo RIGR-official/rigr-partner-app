@@ -361,6 +361,20 @@ export const demo = {
       return { ok: true, body: txt, status, edited_at: editedAt, verdict };
     }
     if (name === 'photo-check') return { ok: true };
+    if (name === 'verify-kyc') {
+      const p = d.profiles.find((x) => x.id === me);
+      const docs = (d.kyc_documents || []).filter((x) => x.owner_id === me);
+      if (!p || !p.business_name?.trim() || !p.pan?.trim() || docs.length === 0) {
+        const reason = 'Please provide valid business details and upload your KYC documents.';
+        if (p) { p.status = 'rejected'; p.reject_reason = reason; save(d); emit('profiles'); }
+        return { approved: false, reason };
+      }
+      p.status = 'approved';
+      p.role = 'vendor';
+      p.reject_reason = null;
+      save(d); emit('profiles');
+      return { approved: true };
+    }
     if (name === 'notify') {
       d.notifications.push({ id: uid(), user_id: body.userId, kind: body.kind || 'status', ref_id: body.refId || null, text: body.text, read: false, created_at: nowIso() });
       save(d); emit('notifications'); return { ok: true };

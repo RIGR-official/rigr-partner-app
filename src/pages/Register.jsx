@@ -199,7 +199,17 @@ function Alias({ profile, refresh, back, next }) {
 
 function Review({ profile, refresh, back, done }) {
   const [busy, setBusy] = useState(false);
-  const submit = async () => { setBusy(true); await db.from('profiles').update({ status: 'pending' }, { eq: { id: profile.id } }); await refresh(); done(); };
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await db.callFn('verify-kyc', {});
+    } catch {
+      await db.from('profiles').update({ status: 'pending' }, { eq: { id: profile.id } });
+    }
+    await refresh();
+    setBusy(false);
+    done();
+  };
   return (
     <div className="stack">
       <h1>Ready to send</h1>
