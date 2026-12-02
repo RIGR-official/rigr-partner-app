@@ -160,11 +160,11 @@ export default function Community() {
   const { rows: rooms } = useRows('rooms', { order: ['sort', true] });
   const { rows: notes } = useRows('notifications', { eq: { read: false } });
   return (
-    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingBottom: '5.5rem' }}>
       <div className="row between"><h1 style={{ margin: 0 }}>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
-      {(notes || []).length > 0 && <div className="alert-ok small" style={{ margin: 0 }}>You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
+      {(notes || []).length > 0 && <div className="alert-ok small">You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
       {!rooms ? <Spinner /> : rooms.map((r) => (
-        <Link key={r.id} to={`/app/community/${r.id}`} className="card room" style={{ margin: 0 }}><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
+        <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
       ))}
       <PolicyFooter />
     </div>
@@ -196,7 +196,7 @@ export function Room() {
     return res;
   };
   return (
-    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
+    <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
       {toastEl}
       {confirmEl}
       <div className="row between" style={{ gap: '.6rem' }}>
@@ -536,7 +536,7 @@ export function ThreadView() {
   const roots = tree.get('root') || [];
 
   return (
-    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
+    <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
       {toastEl}
       {confirmEl}
       <div className="row between">
@@ -656,7 +656,7 @@ export function Fixes() {
       .filter((x) => !q || `${x.th.title} ${x.th.body} ${x.m.body}`.toLowerCase().includes(q.toLowerCase()));
   }, [solved, threads, q]);
   return (
-    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
+    <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
       <div className="row" style={{ gap: '.6rem' }}><BackBtn to="/app/community" /><h1 style={{ margin: 0 }}>Fixes library</h1></div>
       <p className="small muted">Solved questions. Search before you ask.</p>
       <input type="search" aria-label="Search fixes" placeholder="Search, e.g. hydraulic, starter" value={q} onChange={(e) => setQ(e.target.value)} />
