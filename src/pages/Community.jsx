@@ -5,7 +5,7 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
-import { BackBtn, Chip, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, PolicyFooter, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import { sendMobileNotification } from '../lib/push.js';
 
 const MAX = 500;
@@ -160,12 +160,13 @@ export default function Community() {
   const { rows: rooms } = useRows('rooms', { order: ['sort', true] });
   const { rows: notes } = useRows('notifications', { eq: { read: false } });
   return (
-    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
-      <div className="row between"><h1>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
-      {(notes || []).length > 0 && <div className="alert-ok small">You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
+    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
+      <div className="row between"><h1 style={{ margin: 0 }}>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
+      {(notes || []).length > 0 && <div className="alert-ok small" style={{ margin: 0 }}>You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
       {!rooms ? <Spinner /> : rooms.map((r) => (
-        <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
+        <Link key={r.id} to={`/app/community/${r.id}`} className="card room" style={{ margin: 0 }}><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
       ))}
+      <PolicyFooter />
     </div>
   );
 }
@@ -195,7 +196,7 @@ export function Room() {
     return res;
   };
   return (
-    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
+    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
       {toastEl}
       {confirmEl}
       <div className="row between" style={{ gap: '.6rem' }}>
@@ -282,6 +283,10 @@ export function ThreadView() {
   const [editBusy, setEditBusy] = useState(false);
   const [editedMap, setEditedMap] = useState({});
   const [deletedIds, setDeletedIds] = useState(() => new Set());
+  const [deletingIds, setDeletingIds] = useState(() => new Set());
+  const [visibleCount, setVisibleCount] = useState(5);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMoreRef = useRef(null);
   const [open, setOpen] = useState({});
   const [menuId, setMenuId] = useState(null);
   const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
@@ -306,7 +311,35 @@ export function ThreadView() {
     (msgs || []).forEach((m) => { if (m?.author_id) ids.add(m.author_id); });
     return ids;
   }, [thread, msgs]);
-  if (!ths || !msgs) return <Spinner />;
+  useEffect(() => { setVisibleCount(5); }, [threadId, sort, q]);
+
+  const isPaginated = visible.length > 100;
+  const hasMore = isPaginated && visibleCount < (tree.get('root')?.length || 0);
+
+  useEffect(() => {
+    if (!hasMore || loadingMore || !loadMoreRef.current) return undefined;
+    const el = loadMoreRef.current;
+    const obs = new IntersectionObserver((entries) => {
+      if (!entries[0]?.isIntersecting) return;
+      setLoadingMore(true);
+      setTimeout(() => {
+        setVisibleCount((c) => c + 5);
+        setLoadingMore(false);
+      }, 350);
+    }, { rootMargin: '120px' });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMore, loadingMore, visibleCount]);
+
+  if (!ths || !msgs) {
+    return (
+      <div className="stack">
+        <div className="tw-skeleton" style={{ height: 110 }} />
+        <div className="tw-skeleton" style={{ height: 84 }} />
+        <div className="tw-skeleton" style={{ height: 84, opacity: 0.7 }} />
+      </div>
+    );
+  }
   if (!thread) return <div className="stack"><BackBtn to="/app/community" label="Back" /><p className="muted">This post is not available.</p></div>;
 
   const activeRoomId = thread.room_id || roomId;
@@ -378,6 +411,9 @@ export function ThreadView() {
   const del = async (m) => {
     const ok = await confirm('Delete this message?', 'Remove this message permanently?', 'Delete');
     if (!ok) return;
+    setDeletingIds((s) => new Set(s).add(m.id));
+    await new Promise((r) => setTimeout(r, 200));
+    setDeletingIds((s) => { const n = new Set(s); n.delete(m.id); return n; });
     setDeletedIds((s) => new Set(s).add(m.id));
     try {
       await db.from(tbl.messages).delete({ eq: { id: m.id } });
@@ -436,7 +472,7 @@ export function ThreadView() {
     const pend = pending.filter((p) => p.parentId === m.id);
     const hasChildren = shown.length > 0 || pend.length > 0;
     return (
-      <div className={`tw-node ${m.solved ? 'solved' : ''}`}>
+      <div className={`tw-node ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
         <div className="tw-row">
           <div className="tw-gutter">
             <div className={`tw-avatar ${a?.is_expert ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
@@ -500,7 +536,7 @@ export function ThreadView() {
   const roots = tree.get('root') || [];
 
   return (
-    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
+    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
       {toastEl}
       {confirmEl}
       <div className="row between">
@@ -556,8 +592,13 @@ export function ThreadView() {
       </div>
       {(roots.length > 0 || rootPending.length > 0) && (
         <div className="tw-feed">
-          {roots.map((m) => <Node key={m.id} m={m} depth={0} />)}
+          {(isPaginated ? roots.slice(0, visibleCount) : roots).map((m) => <Node key={m.id} m={m} depth={0} />)}
           {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
+          {hasMore && (
+            <div ref={loadMoreRef} style={{ padding: '.75rem 0', display: 'flex', justifyContent: 'center' }}>
+              <Spinner />
+            </div>
+          )}
         </div>
       )}
       <div className="tw-composer-dock">
@@ -615,7 +656,7 @@ export function Fixes() {
       .filter((x) => !q || `${x.th.title} ${x.th.body} ${x.m.body}`.toLowerCase().includes(q.toLowerCase()));
   }, [solved, threads, q]);
   return (
-    <div className="stack" style={{ paddingBottom: '5.5rem' }}>
+    <div className="stack" style={{ gap: '.55rem', paddingBottom: '5.5rem' }}>
       <div className="row" style={{ gap: '.6rem' }}><BackBtn to="/app/community" /><h1 style={{ margin: 0 }}>Fixes library</h1></div>
       <p className="small muted">Solved questions. Search before you ask.</p>
       <input type="search" aria-label="Search fixes" placeholder="Search, e.g. hydraulic, starter" value={q} onChange={(e) => setQ(e.target.value)} />

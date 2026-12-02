@@ -87,9 +87,6 @@ function Shell() {
             <Suspense fallback={<Spinner />}><Outlet /></Suspense>
           </PageBoundary>
         </div>
-        {loc.pathname.startsWith('/app/community') && !hideTabBar && (
-          <div className="community-policy-dock"><PolicyFooter /></div>
-        )}
       </main>
       <InstallBanner withBar={!hideTabBar} />
       {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} />}
