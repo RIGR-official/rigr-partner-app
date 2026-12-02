@@ -28,7 +28,6 @@ export default function Orders() {
     <div className="stack">
       {toastEl}
       <h1>{t('Order History')}</h1>
-      <p className="small muted">RIGR handles the renter and sends the payment advice.</p>
       {!orders ? <Spinner /> : orders.length === 0 ? (
         <div className="card center"><p><strong>No orders yet.</strong></p><p className="small muted">Orders appear here with payment advice.</p></div>
       ) : orders.map((o) => (

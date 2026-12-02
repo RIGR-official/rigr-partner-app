@@ -25,32 +25,32 @@ export default function Landing() {
     {
       num: '01',
       title: 'Continuous Rentals',
-      desc: 'Get matched with steady site deployments from verified contractors across India.',
+      desc: "Don't let your machine be idle",
     },
     {
       num: '02',
       title: 'Timely Payments',
-      desc: 'RIGR handles billing & follow-ups and issues clear payment advices on schedule.',
+      desc: 'Worry free timely payments',
     },
     {
       num: '03',
       title: 'Free Parking',
-      desc: 'Book complimentary secure parking bays at RIGR yards between contracts.',
+      desc: 'Parking issues resolved forever',
     },
     {
       num: '04',
       title: 'Operator Support',
-      desc: 'Request vetted machine operators at zero placement fee—pay wages directly.',
+      desc: 'Rely on our operator network - free for members',
     },
     {
       num: '05',
       title: 'Free Service Engineer',
-      desc: 'Request expert technician visits with free diagnosis & labour for breakdowns.',
+      desc: 'Fast and reliable Technical support',
     },
     {
       num: '06',
       title: 'Support From Owners Community',
-      desc: 'Discuss rates, site conditions, and technical fixes anonymously with peer owners & RIGR Experts.',
+      desc: 'Interact with industry veterans like yourself',
     },
   ];
 
@@ -123,7 +123,6 @@ export default function Landing() {
           <section className="lp-card lp-preview-card" aria-labelledby="ord">
             <div className="lp-preview-head">
               <h2 id="ord" style={{ margin: 0 }}>New Enquiry</h2>
-              <span className="lp-badge-soft">Sample</span>
             </div>
             <div className="lp-blur-peek">
               <div className="lp-order-slip">
@@ -135,7 +134,6 @@ export default function Landing() {
               </div>
             </div>
             <div className="lp-lock-box stack" style={{ gap: '.5rem', marginTop: '.6rem' }}>
-              <span className="lock-badge">Members Only</span>
               <div className="ph w80" />
               <div className="ph w60" />
               <button className="btn small" disabled style={{ alignSelf: 'flex-start' }}>{t('Download Advice')}</button>
@@ -145,7 +143,6 @@ export default function Landing() {
           <section className="lp-card lp-preview-card" aria-labelledby="com">
             <div className="lp-preview-head">
               <h2 id="com" style={{ margin: 0 }}>{t('Community')}</h2>
-              <span className="lp-badge-soft">Sample</span>
             </div>
             <div className="lp-blur-peek">
               <div className="msg">
@@ -158,7 +155,6 @@ export default function Landing() {
               </div>
             </div>
             <div className="lp-lock-box" style={{ marginTop: '.6rem' }}>
-              <span className="lock-badge">Members Only</span>
               <div className="ph w80" />
               <div className="ph w60" />
             </div>
@@ -193,7 +189,6 @@ export default function Landing() {
           <Link className="btn lp-btn-register grow" to="/register">{t('Register')}</Link>
         </div>
       </div>
-      <PolicyFooter />
       <InstallBanner withBar={false} />
     </div>
   );

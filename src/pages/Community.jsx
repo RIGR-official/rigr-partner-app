@@ -6,6 +6,7 @@ import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
 import { BackBtn, Chip, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
+import { sendMobileNotification } from '../lib/push.js';
 
 const MAX = 500;
 const BLOCK_TEXT = {
@@ -28,7 +29,7 @@ function useAuthors() {
 
 // ------------------------------------------------------------------ composer
 // Checks the draft while typing so the verdict is ready when Send is pressed. The server checks again every time.
-function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors, selfId }) {
+function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors, selfId, participantIds = null }) {
   useLang();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -60,14 +61,19 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
     return () => clearTimeout(id);
   }, [full]);
 
+  const mentionList = useMemo(
+    () => (participantIds ? authors.list.filter((a) => participantIds.has(a.id)) : authors.list),
+    [authors.list, participantIds],
+  );
+
   const manualTags = useMemo(() => {
     const names = [...text.matchAll(/@([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase());
-    return [...new Set(names)].map((n) => authors.byAlias.get(n)).filter((a) => a && a.id !== selfId);
-  }, [text, authors, selfId]);
+    return [...new Set(names)].map((n) => authors.byAlias.get(n)).filter((a) => a && a.id !== selfId && (!participantIds || participantIds.has(a.id)));
+  }, [text, authors, selfId, participantIds]);
   const tooManyTags = manualTags.length > 3;
 
   const typing = /@([\p{L}\p{N}_]*)$/u.exec(text);
-  const suggestions = typing ? authors.list.filter((a) => a.id !== selfId && a.alias.toLowerCase().startsWith(typing[1].toLowerCase())).slice(0, 5) : [];
+  const suggestions = typing ? mentionList.filter((a) => a.id !== selfId && a.alias.toLowerCase().startsWith(typing[1].toLowerCase())).slice(0, 5) : [];
   const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
 
   const blocked = check && check.text === full && check.v === 'block';
@@ -156,7 +162,6 @@ export default function Community() {
   return (
     <div className="stack" style={{ paddingBottom: '5.5rem' }}>
       <div className="row between"><h1>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
-      <p className="small muted">Owners only. No phone numbers, rates or outside links.</p>
       {(notes || []).length > 0 && <div className="alert-ok small">You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
       {!rooms ? <Spinner /> : rooms.map((r) => (
         <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
@@ -245,6 +250,7 @@ export function ThreadView() {
   const { profile, isStaff } = useAuth();
   const authors = useAuthors();
   const [sort, setSort] = useState('helpful');
+  const [q, setQ] = useState('');
   const { rows: ths } = useRows(tbl.threads, { eq: { id: threadId } }, [roomId, threadId]);
   const { rows: msgs, reload: reloadMsgs } = useRows(
     tbl.messages,
@@ -263,6 +269,7 @@ export function ThreadView() {
   const [editedMap, setEditedMap] = useState({});
   const [deletedIds, setDeletedIds] = useState(() => new Set());
   const [open, setOpen] = useState({});
+  const [menuId, setMenuId] = useState(null);
   const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
@@ -275,11 +282,19 @@ export function ThreadView() {
 
   const visible = useMemo(() => (msgs || [])
     .filter((m) => !deletedIds.has(m.id) && !blocked.has(m.author_id) && (m.status === 'ok' || m.author_id === profile.id))
+    .filter((m) => !q.trim() || String(m.body || '').toLowerCase().includes(q.trim().toLowerCase()))
     .map((m) => (editedMap[m.id] ? { ...m, ...editedMap[m.id] } : m)),
-  [msgs, deletedIds, blocked, profile.id, editedMap]);
+  [msgs, deletedIds, blocked, profile.id, editedMap, q]);
   const tree = useMemo(() => buildTree(visible, sort), [visible, sort]);
   if (!ths || !msgs) return <Spinner />;
   if (!thread) return <div className="stack"><BackBtn to="/app/community" label="Back" /><p className="muted">This post is not available.</p></div>;
+
+  const participantIds = useMemo(() => {
+    const ids = new Set();
+    if (thread?.author_id) ids.add(thread.author_id);
+    (msgs || []).forEach((m) => { if (m?.author_id) ids.add(m.author_id); });
+    return ids;
+  }, [thread, msgs]);
 
   const activeRoomId = thread.room_id || roomId;
   const isOP = (id) => id === thread.author_id;
@@ -296,7 +311,12 @@ export function ThreadView() {
     setPending((p) => p.filter((x) => x.key !== key));
     if (res.ok === false) return res;
     if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
-    else if (target?.alias) setToast(`Reply sent to @${target.alias}`);
+    else {
+      if (tagged?.length > 0) {
+        sendMobileNotification('RIGR Community', `${profile.alias || 'Someone'} mentioned you in a chat`);
+      }
+      if (target?.alias) setToast(`Reply sent to @${target.alias}`);
+    }
     return res;
   };
 
@@ -416,7 +436,18 @@ export function ThreadView() {
               {a?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
               {m.solved && <Chip kind="ok">Fix</Chip>}
               <span className="muted">· {ago(m.created_at)}{m.edited_at ? ' (edited)' : ''}</span>
-              {mine && <span className="ticks" aria-label={m.status === 'ok' ? 'Delivered' : 'Under review'}>{m.status === 'ok' ? '✓✓' : 'Under review'}</span>}
+              {mine && m.status !== 'ok' && <span className="ticks">Under review</span>}
+              {mine && (
+                <div className="tw-more" style={{ marginLeft: 'auto' }}>
+                  <button type="button" className="tw-dots-btn" aria-label="More actions" aria-expanded={menuId === m.id} onClick={() => setMenuId(menuId === m.id ? null : m.id)}>⋯</button>
+                  {menuId === m.id && (
+                    <div className="tw-menu" role="menu">
+                      <button type="button" role="menuitem" onClick={() => { setMenuId(null); startEdit(m); }}>Edit</button>
+                      <button type="button" role="menuitem" className="danger" onClick={() => { setMenuId(null); del(m); }}>{t('Delete')}</button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             {tagNames.length > 0 && <div className="tw-replying">Replying to <span>{tagNames.map((n) => `@${n}`).join(' ')}</span></div>}
             {editingId === m.id ? (
@@ -432,22 +463,12 @@ export function ThreadView() {
             )}
             <div className="tw-actions">
               <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
-              <button className="linkbtn" onClick={() => setReplyTo({ ...m, depth, alias: a?.alias })}>{t('Reply')}</button>
+              <button className="linkbtn" onClick={() => setReplyTo({ ...m, depth, alias: a?.alias || 'Member' })}>{t('Reply')}</button>
               <button className={`linkbtn ${tr[m.id]?.shown ? 'on' : ''}`} disabled={tr[m.id]?.busy} onClick={() => toggleTranslate(m.id, m.body)}>
                 {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
               </button>
               {(iAmOP || isStaff) && !m.solved && !mine && <button className="linkbtn" onClick={() => solve(m)}>Mark as the fix</button>}
-              {mine ? (
-                <>
-                  <button className="linkbtn" onClick={() => startEdit(m)}>Edit</button>
-                  <button className="linkbtn" onClick={() => del(m)}>{t('Delete')}</button>
-                </>
-              ) : (
-                <>
-                  <button className="linkbtn" onClick={() => block(m)}>Block</button>
-                  <button className="linkbtn" onClick={() => report(m)}>Report</button>
-                </>
-              )}
+              {!mine && (<><button className="linkbtn" onClick={() => block(m)}>Block</button><button className="linkbtn" onClick={() => report(m)}>Report</button></>)}
             </div>
             {hasChildren && (
               <div className="tw-children">
@@ -478,33 +499,47 @@ export function ThreadView() {
           </div>
         )}
       </div>
-      <article className="card stack">
-        <div className="row wrap-r">{thread.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
+      <article className="card rd-post stack">
         <div className="tw-row" style={{ alignItems: 'center' }}>
           <div className={`tw-avatar ${a0?.is_expert ? 'expert' : ''}`}>{initials(a0?.alias || 'RIGR')}</div>
-          <div className="tw-head"><b>{a0?.alias || 'RIGR'}</b><Chip>OP</Chip>{a0?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}<span className="muted">· {ago(thread.created_at)}</span></div>
+          <div className="tw-head">
+            <b>{a0?.alias || 'RIGR'}</b>
+            <Chip>OP</Chip>
+            {a0?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
+            {thread.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}
+            <span className="muted">· {ago(thread.created_at)}</span>
+          </div>
         </div>
-        <h1 style={{ margin: '.2rem 0 0' }}>{thread.title}</h1>
-        <p style={{ margin: 0 }}>{tr[thread.id]?.shown ? tr[thread.id].text : thread.body}</p>
-        <div className="tw-actions">
-          <button className={`linkbtn ${tr[thread.id]?.shown ? 'on' : ''}`} disabled={tr[thread.id]?.busy} onClick={() => toggleTranslate(thread.id, thread.body)}>
+        <h1 className="rd-post-title">{thread.title}</h1>
+        <p className="rd-post-body">{tr[thread.id]?.shown ? tr[thread.id].text : thread.body}</p>
+        <div className="row wrap-r" style={{ gap: '.45rem' }}>
+          <span className="rd-pill-stat">💬 {roots.length} {roots.length === 1 ? 'reply' : 'replies'}</span>
+          <button type="button" className="rd-pill-btn" onClick={() => setReplyTo({ id: null, depth: 0, alias: a0?.alias || 'RIGR', author_id: thread.author_id })}>{t('Reply')}</button>
+          <button type="button" className={`rd-pill-btn ${tr[thread.id]?.shown ? 'on' : ''}`} disabled={tr[thread.id]?.busy} onClick={() => toggleTranslate(thread.id, thread.body)}>
             {tr[thread.id]?.busy ? '...' : tr[thread.id]?.shown ? 'Show original' : 'Translate'}
           </button>
         </div>
       </article>
-      <div className="row between" style={{ alignItems: 'center' }}>
-        <strong>{roots.length} {roots.length === 1 ? 'reply' : 'replies'}</strong>
+      <div className="row wrap-r between" style={{ gap: '.5rem', alignItems: 'center' }}>
         <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 600 }}>
-          <span>Sort by</span>
+          <span>Sort by:</span>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            style={{ width: 'auto', minHeight: 32, height: 32, padding: '0 .55rem', fontSize: '.82rem', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
+            style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: '.82rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
           >
             <option value="helpful">This fixed it</option>
             <option value="new">Newest</option>
           </select>
         </label>
+        <input
+          type="search"
+          aria-label="Search comments"
+          placeholder="Search comments"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          style={{ width: 'auto', flex: 1, minWidth: 140, maxWidth: 220, minHeight: 34, height: 34, padding: '0 .8rem', fontSize: '.82rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff' }}
+        />
       </div>
       {(roots.length > 0 || rootPending.length > 0) && (
         <div className="tw-feed">
@@ -513,7 +548,7 @@ export function ThreadView() {
         </div>
       )}
       <div className="tw-composer-dock">
-        <Composer authors={authors} selfId={profile.id} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
+        <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
       </div>
     </div>
   );

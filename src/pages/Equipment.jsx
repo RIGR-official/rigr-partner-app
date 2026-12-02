@@ -107,30 +107,53 @@ export default function EquipmentList() {
       {machines.map((m) => {
         const ph = (photos || []).filter((p) => p.equipment_id === m.id);
         const live = m.status === 'live';
+        const isAvail = opt[m.id] ?? m.available;
         const techOpen = open(tech, m.id); const opOpen = open(ops, m.id);
         return (
           <article key={m.id} className="eq-card stack">
             <Link to={`/app/equipment/${m.id}`} className="row" style={{ color: 'inherit', textDecoration: 'none', alignItems: 'flex-start', gap: '.85rem' }}>
-              <div className="eq-thumb">{ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}</div>
+              <div className="eq-thumb" style={{ position: 'relative' }}>
+                {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
+                <span style={{ position: 'absolute', left: 4, bottom: 4, pointerEvents: 'none' }}>
+                  <Chip kind={live && !isAvail ? 'bad' : statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>
+                </span>
+              </div>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="row between wrap-r" style={{ gap: '.35rem' }}>
                   <strong style={{ fontSize: '1.05rem', color: 'var(--navy)' }}>{m.make_model}</strong>
                   {m.monthly_rate ? <span className="eq-rate">{fmtMoney(m.monthly_rate)}/mo</span> : <span className="small muted">No rate yet</span>}
                 </div>
                 <div className="small muted" style={{ marginTop: '.15rem' }}>{m.type}{m.year ? ` · ${m.year}` : ''}{m.city ? ` · ${m.city}` : ''}</div>
-                <div className="row wrap-r" style={{ marginTop: '.4rem', gap: '.35rem' }}>
-                  <Chip kind={statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>
-                  {m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}
-                </div>
+                {m.added_by_admin && (
+                  <div className="row wrap-r" style={{ marginTop: '.4rem', gap: '.35rem' }}>
+                    <Chip kind="orange">Added by RIGR</Chip>
+                  </div>
+                )}
               </div>
             </Link>
             <div className="eq-bar">
               <label className="row" style={{ marginBottom: 0 }}>
-                <span className="switch"><input type="checkbox" role="switch" checked={opt[m.id] ?? m.available} onChange={() => toggle(m)} aria-label={`${m.make_model} available`} /><i /></span>
+                <span className="switch"><input type="checkbox" role="switch" checked={isAvail} onChange={() => toggle(m)} aria-label={`${m.make_model} available`} /><i /></span>
                 <span className="small" style={{ fontWeight: 700, color: 'var(--navy)' }}>{t('Available')}</span>
               </label>
               <Link to={`/app/equipment/${m.id}`} className="small" style={{ fontWeight: 700, textDecoration: 'none', color: 'var(--muted)' }}>Edit →</Link>
             </div>
+            {!isAvail && (
+              <div className="row between" style={{ gap: '.5rem', background: '#fff8f6', border: '1px solid #fecdd3', borderRadius: 10, padding: '.45rem .65rem' }}>
+                <label htmlFor={`nad-${m.id}`} className="small" style={{ margin: 0, color: 'var(--error)', fontWeight: 700 }}>Next available date</label>
+                <input
+                  id={`nad-${m.id}`}
+                  type="date"
+                  min={new Date().toISOString().slice(0, 10)}
+                  value={m.next_available_date || ''}
+                  onChange={async (e) => {
+                    const val = e.target.value || null;
+                    try { await db.from('equipment').update({ next_available_date: val }, { eq: { id: m.id } }); } catch { setToast('Could not save date.'); }
+                  }}
+                  style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .5rem', fontSize: '.82rem' }}
+                />
+              </div>
+            )}
             {m.status === 'rejected' && <div className="small field-error">{m.reject_reason}</div>}
             <div className="eq-actions">
               <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}>{techOpen ? 'Technician requested' : t('Request technician')}</button>
@@ -407,17 +430,10 @@ export function EquipmentForm() {
         )}
         <div>
           <label htmlFor="yr">Model (Year)</label>
-          <input
-            id="yr"
-            type="date"
-            max={`${new Date().getFullYear()}-12-31`}
-            value={m.model_date || (m.year ? `${m.year}-01-01` : '')}
-            onChange={(e) => {
-              const val = e.target.value;
-              const yr = val ? val.slice(0, 4) : '';
-              setM({ ...m, model_date: val, year: yr });
-            }}
-          />
+          <select id="yr" value={String(m.year || '')} onChange={set('year')}>
+            <option value="">Select year</option>
+            {MODEL_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
         </div>
         <div><label htmlFor="ci">City where it is</label><select id="ci" value={m.city || ''} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div>
@@ -427,8 +443,8 @@ export function EquipmentForm() {
         </div>
         <p className="center" style={{ fontWeight: 700, color: 'var(--navy)', margin: '.25rem 0 0' }}>Ownership Details</p>
         <div className="stack">
-          <div><label htmlFor="rg">Registration number</label><input id="rg" value={m.reg_number || ''} onChange={set('reg_number')} /></div>
-          <div><label htmlFor="sn">Serial number</label><input id="sn" value={m.serial_number || ''} onChange={set('serial_number')} /></div>
+          <div><label htmlFor="rg">Registration number</label><input id="rg" value={m.reg_number || ''} onChange={set('reg_number')} disabled={m.status === 'live'} /></div>
+          <div><label htmlFor="sn">Serial number</label><input id="sn" value={m.serial_number || ''} onChange={set('serial_number')} disabled={m.status === 'live'} /></div>
           <div className="grid2"><div><label htmlFor="ie">Insurance expiry</label><input id="ie" type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div><div><label htmlFor="fe">Fitness expiry</label><input id="fe" type="date" value={m.fitness_expiry || ''} onChange={set('fitness_expiry')} /></div></div>
         </div>
         {err && <div className="field-error" role="alert">{err}</div>}
@@ -440,10 +456,16 @@ export function EquipmentForm() {
           <section className="card stack">
             <h2>Photos <span className="small muted">({photos.length}/8, at least 3)</span></h2>
             <div className="photo-grid">
-              {photos.map((p) => (<div key={p.id} className="photo"><Thumb path={p.path} alt="Machine" /><button type="button" className="x" aria-label="Remove photo" onClick={() => removePhoto(p)}>✕</button>{p.flagged && <span className="chip warn">Under review</span>}</div>))}
+              {photos.map((p) => (
+                <div key={p.id} className="photo">
+                  <Thumb path={p.path} alt="Machine" />
+                  {m.status !== 'live' && <button type="button" className="x" aria-label="Remove photo" onClick={() => removePhoto(p)}>✕</button>}
+                  {p.flagged && <span className="chip warn">Under review</span>}
+                </div>
+              ))}
               {photos.length < 8 && (<label className="photo add">{busy === 'photo' ? '...' : '+ Add'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhotos(e.target.files)} /></label>)}
             </div>
-            <p className="hint">Clear photos of the whole machine. No phone numbers.</p>
+            <p className="hint">{m.status === 'live' ? 'Approved photos are locked. You can still add new photos.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>
 
           <section className="card stack">
@@ -460,54 +482,60 @@ export function EquipmentForm() {
                       {p ? `● ${fname || 'Uploaded'}` : 'Not added'}
                     </div>
                     <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
-                      <label
-                        className="btn small"
-                        style={{
-                          marginBottom: 0,
-                          minHeight: 34,
-                          padding: '0 .7rem',
-                          fontSize: '.8rem',
-                          borderRadius: 10,
-                          border: '1px solid #d7deea',
-                          background: '#f1f5f9',
-                          color: 'var(--navy)',
-                        }}
-                      >
-                        {busy === k ? '...' : p ? (
-                          <>
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></svg>
-                            Replace
-                          </>
-                        ) : (
-                          <>
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-                            Upload
-                          </>
-                        )}
-                        <input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} />
-                      </label>
-                      {p && (
-                        <button
-                          type="button"
-                          aria-label={`Remove ${label}`}
-                          disabled={busy === k}
-                          onClick={() => removeProof(k)}
-                          style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: 10,
-                            border: '1px solid #fecdd3',
-                            background: '#fff1f2',
-                            color: '#be123c',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          ✕
-                        </button>
+                      {p && m.status === 'live' ? (
+                        <span className="chip ok">Locked</span>
+                      ) : (
+                        <>
+                          <label
+                            className="btn small"
+                            style={{
+                              marginBottom: 0,
+                              minHeight: 34,
+                              padding: '0 .7rem',
+                              fontSize: '.8rem',
+                              borderRadius: 10,
+                              border: '1px solid #d7deea',
+                              background: '#f1f5f9',
+                              color: 'var(--navy)',
+                            }}
+                          >
+                            {busy === k ? '...' : p ? (
+                              <>
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></svg>
+                                Replace
+                              </>
+                            ) : (
+                              <>
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                                Upload
+                              </>
+                            )}
+                            <input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} />
+                          </label>
+                          {p && (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${label}`}
+                              disabled={busy === k}
+                              onClick={() => removeProof(k)}
+                              style={{
+                                width: 34,
+                                height: 34,
+                                borderRadius: 10,
+                                border: '1px solid #fecdd3',
+                                background: '#fff1f2',
+                                color: '#be123c',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>

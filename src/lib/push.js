@@ -22,3 +22,17 @@ export async function enablePush(userId) {
   await db.from('push_subscriptions').insert({ user_id: userId, endpoint: j.endpoint, keys: j.keys });
   return { ok: true };
 }
+
+export async function sendMobileNotification(title, body) {
+  if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg?.showNotification) {
+        await reg.showNotification(title, { body });
+        return;
+      }
+    }
+    new Notification(title, { body });
+  } catch { /* ignore notification errors */ }
+}

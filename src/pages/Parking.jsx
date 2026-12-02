@@ -46,14 +46,15 @@ export default function Parking() {
             <div className="mp-brand-row">
               <span className="mp-gem" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-                  <polygon points="6.5,4.5 17.5,4.5 21.5,9.5 12,20.5 2.5,9.5" fill="url(#mpGem)" stroke="#fef08a" strokeWidth="1.2" strokeLinejoin="round" />
                   <defs>
                     <linearGradient id="mpGem" x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
                       <stop offset="0%" stopColor="#fef08a" />
-                      <stop offset="55%" stopColor="#f59e0b" />
+                      <stop offset="50%" stopColor="#f59e0b" />
                       <stop offset="100%" stopColor="#ea580c" />
                     </linearGradient>
                   </defs>
+                  <polygon points="6.5,4.5 17.5,4.5 21.5,9.5 12,20.5 2.5,9.5" fill="url(#mpGem)" stroke="#92400e" strokeWidth="1.4" strokeLinejoin="round" />
+                  <path d="M2.5 9.5h19M8.5 4.5L7 9.5l5 11 5-11-1.5-5" stroke="#fef9c3" strokeWidth="1.1" strokeLinejoin="round" opacity="0.85" />
                 </svg>
               </span>
               <h1>{t('Membership benefit')}</h1>

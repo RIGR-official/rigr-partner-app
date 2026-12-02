@@ -304,14 +304,12 @@ export const demo = {
     if (name === 'translate') {
       const txt = String(body?.text || '').trim();
       const tl = body?.targetLang === 'en' ? 'en' : 'hi';
-      try {
-        const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${tl}&dt=t&q=${encodeURIComponent(txt)}`);
-        const data = await res.json();
-        const out = (data?.[0] || []).map((x) => x[0]).join('').trim();
-        return { text: out || txt };
-      } catch {
-        return { text: txt };
-      }
+      const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${tl}&dt=t&q=${encodeURIComponent(txt)}`);
+      if (!res.ok) throw new Error('Translation unavailable');
+      const data = await res.json();
+      const out = (data?.[0] || []).map((x) => x[0]).join('').trim();
+      if (!out) throw new Error('Translation unavailable');
+      return { text: out };
     }
     if (name === 'post') {
       const verdict = demoModerate(body.text + (body.title ? ` ${body.title}` : ''));
@@ -333,8 +331,13 @@ export const demo = {
         const thread = (d[tbl.threads] || []).find((t) => t.id === body.threadId) || d.threads.find((t) => t.id === body.threadId);
         if (thread) { thread.reply_count = (thread.reply_count || 0) + 1; thread.last_activity = nowIso(); }
         const parent = body.parentId ? (d[tbl.messages] || []).find((m) => m.id === body.parentId) : null;
+        const taggedSet = new Set(tagged);
         const notify = new Set([...tagged, thread?.author_id, parent?.author_id].filter((x) => x && x !== me));
-        notify.forEach((u) => !(d.thread_mutes || []).some((m) => m.user_id === u && m.thread_id === body.threadId && u === thread?.author_id) && d.notifications.push({ id: uid(), user_id: u, kind: 'reply', ref_id: body.threadId, text: 'New reply to your thread', read: false, created_at: nowIso() }));
+        notify.forEach((u) => {
+          if ((d.thread_mutes || []).some((m) => m.user_id === u && m.thread_id === body.threadId && u === thread?.author_id)) return;
+          const isMention = taggedSet.has(u);
+          d.notifications.push({ id: uid(), user_id: u, kind: isMention ? 'mention' : 'reply', ref_id: body.threadId, text: isMention ? 'You were mentioned in a chat' : 'New reply to your thread', read: false, created_at: nowIso() });
+        });
       }
       save(d); emit(tbl.messages); emit(tbl.threads); emit('messages'); emit('notifications');
       return { ok: true, verdict, id: row.id };
