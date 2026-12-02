@@ -511,8 +511,20 @@ export function Settings({ me }) {
         {(locs || []).map((l) => <div key={l.id} className="row between"><span>{l.name} <span className="small muted">{l.address}</span></span><button className="btn small" onClick={() => db.from('parking_locations').update({ active: !l.active }, { eq: { id: l.id } })}>{l.active ? 'Close' : 'Open'}</button></div>)}
         <form onSubmit={addLoc} className="stack"><input aria-label="Yard name" placeholder="Yard name" value={loc.name} onChange={(x) => setLoc({ ...loc, name: x.target.value })} /><input aria-label="Address" placeholder="Address" value={loc.address} onChange={(x) => setLoc({ ...loc, address: x.target.value })} /><input aria-label="Map link" placeholder="Map link (optional)" value={loc.map_url} onChange={(x) => setLoc({ ...loc, map_url: x.target.value })} />
           <div className="grid2"><input aria-label="Slots" type="number" value={loc.slots} onChange={(x) => setLoc({ ...loc, slots: x.target.value })} /><input aria-label="Max days" type="number" value={loc.max_days} onChange={(x) => setLoc({ ...loc, max_days: x.target.value })} /></div><button className="btn small">Add yard</button></form></section>
-      <section className="card stack"><h2>Staff roles</h2><p className="small muted">New staff sign up as an account in Supabase first (see README), then you set the role here. A fresh authenticator code is needed.</p>
-        {(staff || []).filter((p) => p.role !== 'owner').map((p) => <div key={p.id} className="row between"><span>{p.business_name || p.email}</span><select aria-label="Role" value={p.role} onChange={(x) => setRole(p, x.target.value)} style={{ width: 'auto' }}><option>admin</option><option>kyc</option><option>moderator</option><option>expert</option></select></div>)}</section>
+      <section className="card stack"><h2>Roles</h2><p className="small muted">Every user starts as a Vendor on first login. Promote or change any user&apos;s role here.</p>
+        {(staff || []).map((p) => {
+          const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
+          return (
+            <div key={p.id} className="row between" style={{ gap: '.5rem' }}>
+              <span className="grow" style={{ minWidth: 0 }}>{p.business_name || p.mobile || p.email}</span>
+              <select aria-label="Role" value={curRole} onChange={(x) => setRole(p, x.target.value)} style={{ width: 'auto' }}>
+                <option value="vendor">Vendor</option>
+                <option value="admin">Admin</option>
+                <option value="super_admin">Super Admin</option>
+              </select>
+            </div>
+          );
+        })}</section>
     </div>
   );
 }

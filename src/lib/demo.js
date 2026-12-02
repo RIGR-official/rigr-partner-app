@@ -246,12 +246,12 @@ export const demo = {
     const d = load();
     const me = sessionUser();
     const mine = () => d.alias_pool.filter((a) => a.held_by === me && a.status === 'held').sort((a, b) => (b.offered_at || '').localeCompare(a.offered_at || ''));
-    const grab = () => {
-      const free = d.alias_pool.filter((a) => a.status === 'free').sort(() => Math.random() - 0.5).slice(0, 3);
+    const grab = (n = 5) => {
+      const free = d.alias_pool.filter((a) => a.status === 'free').sort(() => Math.random() - 0.5).slice(0, n);
       const stamp = nowIso();
       free.forEach((a) => { a.status = 'held'; a.held_by = me; a.offered_at = stamp; });
     };
-    if (name === 'offer_aliases') { if (!mine().length) grab(); save(d); return structuredClone(mine()); }
+    if (name === 'offer_aliases') { if (mine().length < 5) grab(5 - mine().length); save(d); return structuredClone(mine()); }
     if (name === 'more_aliases') {
       const p = d.profiles.find((x) => x.id === me);
       if ((p.alias_refreshes || 0) < 2) { grab(); p.alias_refreshes = (p.alias_refreshes || 0) + 1; }

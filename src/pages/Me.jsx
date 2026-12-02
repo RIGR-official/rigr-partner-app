@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
@@ -6,80 +6,36 @@ import { enablePush } from '../lib/push.js';
 import { getLang, setLang, t, useLang } from '../lib/i18n.js';
 import { Chip, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
-const CHARACTER_NAMES = [
-  'Naruto', 'Goku', 'Luffy', 'Pikachu', 'Vegeta', 'Sasuke', 'Tanjiro', 'Gojo',
-  'Zoro', 'Itachi', 'Doraemon', 'Shinchan', 'Nobita', 'ChhotaBheem', 'Motu',
-  'Patlu', 'Tom', 'Jerry', 'Scooby', 'Popeye', 'Ben10', 'Dexter', 'JohnnyBravo',
-  'SpongeBob', 'Patrick', 'BugsBunny', 'Daffy', 'Simba', 'Mickey', 'Donald',
-  'Stitch', 'Minion', 'Batman', 'SpiderMan', 'IronMan', 'Thor', 'Hulk', 'Flash',
-];
-
-function generateUnusedNames(takenSet, count = 6) {
-  const out = [];
-  const seen = new Set(takenSet);
-  const shuffled = [...CHARACTER_NAMES].sort(() => Math.random() - 0.5);
-  for (const base of shuffled) {
-    if (out.length >= count) break;
-    if (!seen.has(base.toLowerCase())) {
-      seen.add(base.toLowerCase());
-      out.push(base);
-    }
-  }
-  let tries = 0;
-  while (out.length < count && tries < 200) {
-    tries += 1;
-    const base = CHARACTER_NAMES[Math.floor(Math.random() * CHARACTER_NAMES.length)];
-    const num = Math.floor(10 + Math.random() * 89);
-    const candidate = `${base}_${num}`;
-    if (!seen.has(candidate.toLowerCase())) {
-      seen.add(candidate.toLowerCase());
-      out.push(candidate);
-    }
-  }
-  return out;
-}
-
 export default function Me() {
   useLang();
-  const { profile, alias } = useAuth();
+  const { profile, alias, refresh } = useAuth();
   const nav = useNavigate();
   const { rows: notes, reload } = useRows('notifications', { eq: { user_id: profile.id }, order: ['created_at', false], limit: 20 });
-  const { rows: authors, reload: reloadAuthors } = useRows('authors');
   const [, setToast, toastEl] = useToast();
   const [pushBusy, setPushBusy] = useState(false);
   const [pickingName, setPickingName] = useState(false);
   const [savingName, setSavingName] = useState(false);
-  const [seed, setSeed] = useState(0);
+  const [suggestions, setSuggestions] = useState([]);
   const [chosenAlias, setChosenAlias] = useState('');
 
   const activeAlias = alias || chosenAlias;
-  const takenSet = useMemo(
-    () => new Set((authors || []).map((a) => String(a?.alias || '').toLowerCase()).filter(Boolean)),
-    [authors],
-  );
-  const suggestions = useMemo(
-    () => (pickingName && !activeAlias ? generateUnusedNames(takenSet, 6) : []),
-    [pickingName, activeAlias, takenSet, seed],
-  );
 
-  const selectName = async (name) => {
+  useEffect(() => {
+    if (!pickingName || activeAlias || suggestions.length > 0) return;
+    db.rpc('offer_aliases')
+      .then((rows) => setSuggestions((rows || []).slice(0, 5)))
+      .catch((e) => setToast(e.message || 'Could not load names.'));
+  }, [pickingName, activeAlias, suggestions.length, setToast]);
+
+  const selectName = async (pick) => {
     if (activeAlias || savingName) return;
-    if (takenSet.has(name.toLowerCase())) {
-      setToast('That name was just taken. Please pick another.');
-      setSeed((s) => s + 1);
-      return;
-    }
+    const name = typeof pick === 'string' ? pick : pick.alias;
     setSavingName(true);
     try {
-      const existing = (authors || []).find((a) => a.id === profile.id);
-      if (existing) {
-        await db.from('authors').update({ alias: name }, { eq: { id: profile.id } });
-      } else {
-        await db.from('authors').insert({ id: profile.id, alias: name, is_expert: false });
-      }
+      await db.rpc('choose_alias', { pick: pick.id || name });
       setChosenAlias(name);
       setPickingName(false);
-      await reloadAuthors();
+      await refresh();
       setToast(`Community name @${name} locked in.`);
     } catch (e) {
       setToast(e.message || 'Could not save community name.');
@@ -99,58 +55,153 @@ export default function Me() {
     nav('/', { replace: true });
   };
   return (
-    <div className="stack">
+    <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
       {confirmEl}
       {toastEl}
-      <h1>{t('Profile')}</h1>
+
       <div
         className="card stack"
-        style={{ gap: '.4rem', cursor: !activeAlias ? 'pointer' : 'default' }}
-        onClick={() => { if (!activeAlias && !pickingName) setPickingName(true); }}
-        role={!activeAlias ? 'button' : undefined}
-        tabIndex={!activeAlias ? 0 : undefined}
-        onKeyDown={(e) => { if (!activeAlias && !pickingName && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickingName(true); } }}
+        style={{
+          gap: '.75rem',
+          padding: '1rem',
+          background: '#fff7ed',
+          color: '#000',
+          border: '1px solid #fed7aa',
+        }}
+      >
+        <div className="row" style={{ gap: '.8rem', alignItems: 'center' }}>
+          <div
+            style={{
+              width: 46,
+              height: 46,
+              borderRadius: '999px',
+              background: '#fff7ed',
+              border: '1px solid #fed7aa',
+              color: '#ea580c',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '1.05rem',
+              flexShrink: 0,
+            }}
+          >
+            {(activeAlias || profile.business_name || 'R').slice(0, 2).toUpperCase()}
+          </div>
+          <div className="grow" style={{ minWidth: 0 }}>
+            <h1 style={{ margin: 0, fontSize: '1.25rem', color: '#000' }}>{t('Profile')}</h1>
+            <p className="small" style={{ margin: 0, color: '#000' }}>{profile.business_name}</p>
+          </div>
+          {activeAlias ? <Chip kind="ok">Locked</Chip> : null}
+        </div>
+
+        <div
+          style={{
+            padding: '.75rem',
+            borderRadius: 12,
+            background: '#fff7ed',
+            border: '1px solid #fed7aa',
+            cursor: !activeAlias ? 'pointer' : 'default',
+          }}
+          onClick={() => { if (!activeAlias && !pickingName) setPickingName(true); }}
+          role={!activeAlias ? 'button' : undefined}
+          tabIndex={!activeAlias ? 0 : undefined}
+          onKeyDown={(e) => { if (!activeAlias && !pickingName && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickingName(true); } }}
+        >
+          <div className="row between" style={{ alignItems: 'center' }}>
+            <span className="small muted">Community name</span>
+            {!activeAlias && <span className="small" style={{ color: 'var(--orange)', fontWeight: 700 }}>Tap to choose</span>}
+          </div>
+          <strong style={{ display: 'block', marginTop: 2, fontSize: '1rem', color: 'var(--navy)' }}>
+            {activeAlias ? `@${activeAlias}` : 'Not chosen yet'}
+          </strong>
+          {pickingName && !activeAlias && (
+            <div className="stack" style={{ gap: '.5rem', marginTop: '.55rem' }} onClick={(e) => e.stopPropagation()}>
+              <p className="small muted" style={{ margin: 0 }}>Pick one auto-generated name (locked once selected):</p>
+              <div className="row wrap-r" style={{ gap: '.4rem' }}>
+                {suggestions.map((item) => {
+                  const label = typeof item === 'string' ? item : item.alias;
+                  return (
+                    <button key={item.id || label} type="button" className="btn small" disabled={savingName} onClick={() => selectName(item)}>
+                      @{label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="row" style={{ gap: '.65rem' }}>
+                <button type="button" className="linkbtn small" disabled={savingName} onClick={() => setPickingName(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          <p className="small muted" style={{ margin: 0, marginTop: 4 }}>
+            {activeAlias ? 'Your community name is locked and cannot be changed.' : 'Your business name is known only to RIGR.'}
+          </p>
+        </div>
+      </div>
+
+      <section
+        className="card stack"
+        style={{
+          gap: '.6rem',
+          background: '#eff6ff',
+          color: '#000',
+          border: '1px solid #bfdbfe',
+        }}
       >
         <div className="row between" style={{ alignItems: 'center' }}>
-          <p className="small muted" style={{ margin: 0 }}>Your community name</p>
-          {activeAlias ? <Chip kind="ok">Locked</Chip> : <span className="small" style={{ color: 'var(--orange)', fontWeight: 700 }}>Tap to choose</span>}
+          <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>🔔 Notifications</h2>
+          {(notes || []).some((n) => !n.read) && <button className="linkbtn small" onClick={markAll}>Mark all read</button>}
         </div>
-        <strong>{activeAlias ? `@${activeAlias}` : 'Not chosen yet'}</strong>
-        {pickingName && !activeAlias && (
-          <div className="stack" style={{ gap: '.5rem', marginTop: '.35rem' }} onClick={(e) => e.stopPropagation()}>
-            <p className="small muted" style={{ margin: 0 }}>Pick one auto-generated name (locked once selected):</p>
-            <div className="row wrap-r" style={{ gap: '.4rem' }}>
-              {suggestions.map((name) => (
-                <button key={name} type="button" className="btn small" disabled={savingName} onClick={() => selectName(name)}>
-                  @{name}
-                </button>
-              ))}
-            </div>
-            <div className="row" style={{ gap: '.5rem' }}>
-              <button type="button" className="linkbtn small" disabled={savingName} onClick={() => setSeed((s) => s + 1)}>New suggestions</button>
-              <button type="button" className="linkbtn small" disabled={savingName} onClick={() => setPickingName(false)}>Cancel</button>
-            </div>
+        {!notes ? null : notes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
+          <div className="stack" style={{ gap: '.45rem' }}>
+            {notes.map((n) => (
+              <Link
+                key={n.id}
+                to={n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : '/app/equipment'}
+                className="row between"
+                style={{
+                  color: 'inherit',
+                  textDecoration: 'none',
+                  padding: '.45rem .55rem',
+                  borderRadius: 10,
+                  background: n.read ? 'transparent' : '#fff7ed',
+                }}
+              >
+                <span className={n.read ? 'muted small' : 'small'} style={{ fontWeight: n.read ? 400 : 600 }}>
+                  {!n.read && <span style={{ color: '#f97316', marginRight: 6 }}>●</span>}
+                  {n.text}
+                </span>
+                <span className="small muted" style={{ flexShrink: 0, marginLeft: 8 }}>{fmtDate(n.created_at)}</span>
+              </Link>
+            ))}
           </div>
         )}
-        <p className="small muted" style={{ margin: 0, marginTop: 2 }}>
-          {activeAlias ? 'Your community name is locked and cannot be changed.' : `${profile.business_name} is known only to RIGR.`}
-        </p>
-      </div>
-      <section className="card stack">
-        <div className="row between"><h2>Notifications</h2>{(notes || []).some((n) => !n.read) && <button className="linkbtn" onClick={markAll}>Mark all read</button>}</div>
-        {!notes ? null : notes.length === 0 ? <p className="small muted">Nothing yet.</p> : notes.map((n) => (
-          <Link key={n.id} to={n.ref_id && n.kind === 'reply' ? `/app/community/t/${n.ref_id}` : '/app/equipment'} className="row between" style={{ color: 'inherit', textDecoration: 'none' }}>
-            <span className={n.read ? 'muted' : ''}>{!n.read && '● '}{n.text}</span><span className="small muted">{fmtDate(n.created_at)}</span>
-          </Link>
-        ))}
         <button className="btn" onClick={doPush} disabled={pushBusy}>Turn on phone notifications</button>
-        <p className="hint">On iPhone, add RIGR to your Home Screen first.</p>
+        <p className="hint" style={{ margin: 0 }}>On iPhone, add RIGR to your Home Screen first.</p>
       </section>
-      <section className="card stack">
-        <h2>Settings</h2>
-        <div className="row between"><span>Language</span><div className="row"><button className={`btn small ${getLang() === 'en' ? 'primary' : ''}`} onClick={() => setLang('en')}>English</button><button className={`btn small ${getLang() === 'hi' ? 'primary' : ''}`} onClick={() => setLang('hi')}>हिन्दी</button></div></div>
-        <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" defaultChecked={profile.digest_opt_in} onChange={digest} /> Weekly WhatsApp Update</label>
+
+      <section
+        className="card stack"
+        style={{
+          gap: '.65rem',
+          background: '#ecfdf5',
+          color: '#000',
+          border: '1px solid #a7f3d0',
+        }}
+      >
+        <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>⚙️ Settings</h2>
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <span>Language</span>
+          <div className="row" style={{ gap: '.35rem' }}>
+            <button className={`btn small ${getLang() === 'en' ? 'primary' : ''}`} onClick={() => setLang('en')}>English</button>
+            <button className={`btn small ${getLang() === 'hi' ? 'primary' : ''}`} onClick={() => setLang('hi')}>हिन्दी</button>
+          </div>
+        </div>
+        <label className="row" style={{ fontWeight: 400, gap: '.5rem', cursor: 'pointer' }}>
+          <input type="checkbox" defaultChecked={profile.digest_opt_in} onChange={digest} /> Weekly WhatsApp Update
+        </label>
       </section>
+
       <button className="btn block" onClick={out}>{t('Log out')}</button>
     </div>
   );

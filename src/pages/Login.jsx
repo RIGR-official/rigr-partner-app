@@ -90,7 +90,7 @@ export default function Login() {
             </form>
           )}
           <div className="auth-foot">
-            <Link to="/admin" className="small muted">RIGR staff login</Link>
+
           </div>
         </div>
       </main>

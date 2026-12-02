@@ -5,7 +5,7 @@ import { DEMO } from '../lib/config.js';
 import { countOpen, shouldShowBanner, canPromptNatively, installNow, isIos, isInAppBrowser, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
 
 export function Toast({ msg, onDone }) {
-  useEffect(() => { if (!msg) return undefined; const id = setTimeout(onDone, 3200); return () => clearTimeout(id); }, [msg, onDone]);
+  useEffect(() => { if (!msg) return undefined; const id = setTimeout(onDone, 3000); return () => clearTimeout(id); }, [msg, onDone]);
   return msg ? <div className="toast" role="status">{msg}</div> : null;
 }
 export function useToast() {

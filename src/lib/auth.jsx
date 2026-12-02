@@ -3,7 +3,7 @@ import { db } from './db.js';
 
 const Ctx = createContext(null);
 export const useAuth = () => useContext(Ctx);
-const STAFF = ['admin', 'kyc', 'moderator', 'expert'];
+const STAFF = ['super_admin', 'admin', 'kyc', 'moderator', 'expert'];
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ loading: true, session: null, profile: null, alias: null, mfa: null });
@@ -28,7 +28,18 @@ export function AuthProvider({ children }) {
     return () => { off1(); off2(); };
   }, [load]);
 
-  const value = useMemo(() => ({ ...state, refresh: load, isStaff: !!state.profile && STAFF.includes(state.profile.role) }), [state, load]);
+  const value = useMemo(() => {
+    const role = state.profile?.role || 'vendor';
+    return {
+      ...state,
+      refresh: load,
+      role,
+      isStaff: !!state.profile && STAFF.includes(role),
+      isAdmin: role === 'admin' || role === 'super_admin',
+      isSuperAdmin: role === 'super_admin',
+      isVendor: role === 'owner' || role === 'vendor',
+    };
+  }, [state, load]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

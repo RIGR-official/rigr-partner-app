@@ -41,7 +41,7 @@ create table if not exists profiles (
   alias_refreshes int not null default 0,
   status text not null default 'draft' check (status in ('draft','pending','approved','rejected','suspended')),
   reject_reason text,
-  role text not null default 'owner' check (role in ('owner','admin','kyc','moderator','expert')),
+  role text not null default 'owner' check (role in ('owner','vendor','admin','super_admin','kyc','moderator','expert')),
   lang text not null default 'en' check (lang in ('en','hi')),
   digest_opt_in boolean not null default true,
   strikes int not null default 0,
@@ -66,7 +66,12 @@ $$;
 
 -- Staff roles must be signed in with two-step verification (aal2).
 create or replace function is_staff(roles text[]) returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from profiles where id = auth.uid() and role = any(roles))
+  select exists (select 1 from profiles where id = auth.uid() and (role = any(roles) or role = 'super_admin'))
+         and coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
+$$;
+
+create or replace function is_super_admin() returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role = 'super_admin')
          and coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
 $$;
 
@@ -365,7 +370,7 @@ begin
   update alias_pool set status='free', held_by=null, held_until=null where status='held' and held_until < now();
   if not exists (select 1 from alias_pool where held_by = me and status = 'held') then
     update alias_pool set status='held', held_by=me, held_until=now()+interval '24 hours', offered_at=now()
-    where id in (select id from alias_pool where status='free' order by random() limit 3 for update skip locked);
+    where id in (select id from alias_pool where status='free' order by random() limit 5 for update skip locked);
   end if;
   return query select * from alias_pool where held_by = me and status = 'held' order by offered_at desc, alias;
 end $$;
@@ -376,7 +381,7 @@ begin
   select alias_refreshes into used from profiles where id = me;
   if used < 2 then
     update alias_pool set status='held', held_by=me, held_until=now()+interval '24 hours', offered_at=now()
-    where id in (select id from alias_pool where status='free' order by random() limit 3 for update skip locked);
+    where id in (select id from alias_pool where status='free' order by random() limit 5 for update skip locked);
     update profiles set alias_refreshes = alias_refreshes + 1 where id = me;
   end if;
   return query select * from alias_pool where held_by = me and status = 'held' order by offered_at desc, alias;
@@ -445,7 +450,10 @@ create policy p_self_update on profiles for update using (id = auth.uid()) with 
 create or replace function guard_profile_update() returns trigger language plpgsql set search_path = public as $$
 begin
   if current_user not in ('authenticated','anon') then return new; end if;
-  if is_staff(array['admin','kyc']) then return new; end if;
+  if is_staff(array['admin','kyc']) then
+    if not is_super_admin() then new.role := old.role; end if;
+    return new;
+  end if;
   new.role := old.role;
   new.strikes := old.strikes;
   new.muted_until := old.muted_until;

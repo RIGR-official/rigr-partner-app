@@ -3769,3 +3769,40 @@ label.row:has(input[type=checkbox]:not([role])) {
   white-space: nowrap !important;
   font-size: clamp(0.82rem, 3.6vw, 1.05rem) !important;
 }
+
+.topbar {
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
+
+@keyframes toastFade {
+  0% { opacity: 0; transform: translate(-50%, 8px); }
+  10% { opacity: 1; transform: translate(-50%, 0); }
+  88% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 6px); }
+}
+.toast {
+  top: auto !important;
+  bottom: 5.25rem !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  max-width: min(90vw, 340px);
+  background: #fff3e6 !important;
+  color: #9a3412 !important;
+  border: 1px solid #fed7aa !important;
+  border-radius: 999px !important;
+  padding: .5rem 1.05rem !important;
+  font-size: .84rem !important;
+  font-weight: 600 !important;
+  box-shadow: 0 8px 24px rgba(13, 27, 46, 0.14) !important;
+  text-align: center;
+  z-index: 60;
+  animation: toastFade 3s ease forwards;
+}
+
+.auth-page .topbar,
+.lp-page .topbar {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom: 0 !important;
+}
