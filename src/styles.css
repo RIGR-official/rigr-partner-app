@@ -3703,3 +3703,18 @@ label.row:has(input[type=checkbox]:not([role])) {
 .tw-menu button.danger {
   color: var(--error);
 }
+
+.tw-actions {
+  flex-wrap: nowrap !important;
+  gap: .25rem !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tw-actions::-webkit-scrollbar { display: none; }
+.tw-actions .linkbtn {
+  padding: .22rem .45rem !important;
+  min-height: 24px !important;
+  font-size: .7rem !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

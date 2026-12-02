@@ -232,8 +232,22 @@ export function Room() {
 
 // ------------------------------------------------------------------ one thread
 function buildTree(msgs, sort) {
+  const byId = new Map(msgs.map((m) => [m.id, m]));
+  const rootOf = (m) => {
+    let cur = m;
+    const seen = new Set();
+    while (cur.parent_id && byId.has(cur.parent_id) && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = byId.get(cur.parent_id);
+    }
+    return cur.id;
+  };
   const kids = new Map();
-  msgs.forEach((m) => { const k = m.parent_id || 'root'; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(m); });
+  msgs.forEach((m) => {
+    const k = m.parent_id && byId.has(m.parent_id) ? rootOf(m) : 'root';
+    if (!kids.has(k)) kids.set(k, []);
+    kids.get(k).push(m);
+  });
   const cmp = sort === 'helpful'
     ? (a, b) => ((b.helpful_count || 0) - (a.helpful_count || 0)) || String(a.created_at || '').localeCompare(String(b.created_at || ''))
     : (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''));
@@ -286,15 +300,14 @@ export function ThreadView() {
     .map((m) => (editedMap[m.id] ? { ...m, ...editedMap[m.id] } : m)),
   [msgs, deletedIds, blocked, profile.id, editedMap, q]);
   const tree = useMemo(() => buildTree(visible, sort), [visible, sort]);
-  if (!ths || !msgs) return <Spinner />;
-  if (!thread) return <div className="stack"><BackBtn to="/app/community" label="Back" /><p className="muted">This post is not available.</p></div>;
-
   const participantIds = useMemo(() => {
     const ids = new Set();
     if (thread?.author_id) ids.add(thread.author_id);
     (msgs || []).forEach((m) => { if (m?.author_id) ids.add(m.author_id); });
     return ids;
   }, [thread, msgs]);
+  if (!ths || !msgs) return <Spinner />;
+  if (!thread) return <div className="stack"><BackBtn to="/app/community" label="Back" /><p className="muted">This post is not available.</p></div>;
 
   const activeRoomId = thread.room_id || roomId;
   const isOP = (id) => id === thread.author_id;
@@ -303,7 +316,7 @@ export function ThreadView() {
 
   const send = async ({ text, tagged }) => {
     const target = replyTo;
-    const parentId = target ? (target.depth >= 2 ? target.parent_id : target.id) : null;
+    const parentId = target ? (target.depth >= 1 ? target.parent_id : target.id) : null;
     const key = `p${Date.now()}`;
     setPending((p) => [...p, { key, text, parentId, state: 'sent' }]); // single tick: instantly visible to the sender
     setReplyTo(null);
@@ -471,8 +484,8 @@ export function ThreadView() {
               {!mine && (<><button className="linkbtn" onClick={() => block(m)}>Block</button><button className="linkbtn" onClick={() => report(m)}>Report</button></>)}
             </div>
             {hasChildren && (
-              <div className="tw-children">
-                {shown.map((k) => <Node key={k.id} m={k} depth={depth + 1} />)}
+              <div className="tw-children" style={depth >= 1 ? { paddingLeft: 0, marginLeft: 0, borderLeft: 'none' } : undefined}>
+                {shown.map((k) => <Node key={k.id} m={k} depth={1} />)}
                 {pend.map((p) => <PendingMsg key={p.key} p={p} />)}
                 {collapsed && <button className="linkbtn small" onClick={() => setOpen({ ...open, [key]: true })}>Show {kids.length - 2} more {kids.length - 2 === 1 ? 'reply' : 'replies'}</button>}
               </div>
