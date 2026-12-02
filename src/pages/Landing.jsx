@@ -49,7 +49,7 @@ export default function Landing() {
     },
     {
       num: '06',
-      title: 'Support From Owners Community',
+      title: 'Owner community support',
       desc: 'Interact with industry veterans like yourself',
     },
   ];

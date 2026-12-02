@@ -1,4 +1,4 @@
-import { env, json, readBody, requireUser } from './_lib.js';
+import { authed, env, json, readJson } from './_lib.js';
 
 const SYSTEM = `You translate short messages between English and everyday spoken Hindi for Indian heavy-equipment owners.
 Rules:
@@ -8,10 +8,10 @@ Rules:
 
 export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-  const { user, error } = await requireUser(req);
-  if (!user) return json({ error }, 401);
+  const ctx = await authed(req);
+  if (!ctx) return json({ error: 'Unauthorized' }, 401);
 
-  const body = await readBody(req).catch(() => null);
+  const body = await readJson(req, 4096).catch(() => null);
   const text = String(body?.text || '').trim();
   const targetLang = body?.targetLang === 'en' ? 'en' : 'hi';
   if (!text || text.length > 2000) return json({ error: 'Invalid text' }, 400);

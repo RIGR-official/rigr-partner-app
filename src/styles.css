@@ -3710,7 +3710,11 @@ label.row:has(input[type=checkbox]:not([role])) {
   overflow-x: auto;
   scrollbar-width: none;
 }
-.tw-actions::-webkit-scrollbar { display: none; }
+
+.tw-actions::-webkit-scrollbar {
+  display: none;
+}
+
 .tw-actions .linkbtn {
   padding: .22rem .45rem !important;
   min-height: 24px !important;
@@ -3720,25 +3724,48 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 @keyframes twSlideIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
+
 @keyframes twShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
 }
-.tw-node, .tw-card {
+
+.tw-node,
+.tw-card {
   animation: twSlideIn .22s cubic-bezier(.22, .61, .36, 1) both;
 }
+
 .tw-node.tw-deleting {
   opacity: 0;
   transform: translateY(-6px) scale(.98);
   transition: opacity .2s ease, transform .2s ease;
   pointer-events: none;
 }
+
 .tw-skeleton {
   background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
   background-size: 200% 100%;
   animation: twShimmer 1.3s infinite linear;
   border-radius: 12px;
+}
+
+.lp-benefit-card h3,
+.lp-benefit-title {
+  white-space: nowrap !important;
+  font-size: clamp(0.82rem, 3.6vw, 1.05rem) !important;
 }
