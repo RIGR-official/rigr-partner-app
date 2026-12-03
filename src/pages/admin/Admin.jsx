@@ -14,9 +14,6 @@ const TABS = [
   ['operator', 'Operator requests', Operator, ['super_admin', 'admin']],
   ['parking', 'Parking requests', Parking, ['super_admin', 'admin']],
   ['chat', 'Flagged chat', Chat, ['super_admin', 'admin', 'moderator']],
-  ['photos', 'Flagged photos', Photos, ['super_admin', 'admin']],
-  ['expert', 'Expert questions', Expert, ['super_admin', 'admin', 'moderator', 'expert']],
-  ['orders', 'Orders and advices', Orders, ['super_admin', 'admin']],
   ['users', 'Staff', Users, ['super_admin']],
   ['settings', 'Settings', Settings, ['super_admin', 'admin']],
 ];
@@ -51,9 +48,11 @@ export default function Admin() {
         </div>
         <div className="row"><button className="linkbtn" onClick={handleOut}>Log out</button></div>
       </header>
-      <div className="admin-sidebar">
-        <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
-      </div>
+      {current[0] !== 'users' && (
+        <div className="admin-sidebar">
+          <AdminTabs allowed={allowed.filter((x) => x[0] !== 'users')} current={current[0]} setTab={setTab} counts={counts} />
+        </div>
+      )}
       <main className="admin-content">
         {current[0] !== 'users' && <AdminAlerts go={setTab} role={profile.role} />}
         {current[0] !== 'users' && <AdminKpis allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />}

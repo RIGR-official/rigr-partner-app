@@ -583,8 +583,8 @@ export function ThreadView() {
         <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
         {(iAmOP || isAdmin) && (
           <div className="row" style={{ gap: '.25rem' }}>
-            <button className="linkbtn" onClick={toggleMute}>{muted ? 'Unmute replies' : 'Mute replies'}</button>
-            <button className="linkbtn" onClick={delThread}>{t('Delete')}</button>
+            <button type="button" onClick={toggleMute} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: '.8rem', fontWeight: 700, background: muted ? '#fff7ed' : '#f1f5f9', color: muted ? '#ea580c' : 'var(--navy)', border: `1px solid ${muted ? '#fed7aa' : '#e2e8f0'}`, cursor: 'pointer' }}>{muted ? 'Unmute replies' : 'Mute replies'}</button>
+            <button type="button" onClick={delThread} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: '.8rem', fontWeight: 700, background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', cursor: 'pointer' }}>{t('Delete')}</button>
           </div>
         )}
       </div>

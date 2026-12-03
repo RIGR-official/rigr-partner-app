@@ -458,7 +458,7 @@ function AddOrder({ me, owners, machines, onClose }) {
 }
 
 // ------------------------------------------------------------------ settings
-export function Settings({ me }) {
+export function Settings({ me, onlyParking = true }) {
   const { rows: locs } = useRows('parking_locations');
   const { rows: enq } = useRows('enquiry_weekly', { order: ['week_start', false], limit: 30 });
   const { rows: pool } = useRows('alias_pool');
@@ -512,23 +512,27 @@ export function Settings({ me }) {
   const setRole = async (p, role) => { if (!(await need())) return; await db.from('profiles').update({ role }, { eq: { id: p.id } }); await audit(me, `role_${role}`, p.id); };
   return (
     <div className="stack">{dlg}<h1>Settings</h1>
-      <section className="card stack"><h2>Limits and alerts</h2><p className="small muted">The alert panel at the top warns you as these fill up. Change them when you upgrade a plan.</p>
-        {[['storage_limit_mb', 'File storage limit (MB)'], ['db_limit_mb', 'Database limit (MB)'], ['ai_monthly_cap', 'Message checks per month'], ['names_warn', 'Warn when free names are below'], ['names_critical', 'Urgent when free names are below']].map(([k, label]) => (
-          <div key={k} className="row between"><label htmlFor={`lim-${k}`} style={{ margin: 0 }}>{label}</label><input id={`lim-${k}`} type="number" style={{ width: 130 }} defaultValue={(lim || []).find((r) => r.key === k)?.value ?? DEFAULT_LIMITS[k]} onBlur={(e) => saveLimit(k, e.target.value)} key={`${k}-${(lim || []).find((r) => r.key === k)?.value}`} /></div>
-        ))}</section>
-      <section className="card stack"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
-        <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
-      <section className="card stack"><h2>Enquiry counts (this is what the public teaser shows, only if above 12)</h2>
-        <form onSubmit={saveEnq} className="row wrap-r"><select aria-label="Category" value={e.category} onChange={(x) => setE({ ...e, category: x.target.value })} style={{ width: 'auto' }}>{EQUIPMENT_TYPES.map((c) => <option key={c}>{c}</option>)}</select><input aria-label="Week start" type="date" value={e.week_start} onChange={(x) => setE({ ...e, week_start: x.target.value })} style={{ width: 'auto' }} /><input aria-label="Real number of enquiries" type="number" placeholder="Real count" value={e.total} onChange={(x) => setE({ ...e, total: x.target.value })} style={{ width: 120 }} /><button className="btn small primary">Save</button></form>
-        <p className="small muted">Enter real counts only.</p>
-        <table className="table"><tbody>{(enq || []).map((r) => <tr key={`${r.category}${r.week_start}`}><td>{r.category}</td><td>{fmtDate(r.week_start)}</td><td>{r.total}</td></tr>)}</tbody></table></section>
+      {!onlyParking && (
+        <>
+          <section className="card stack"><h2>Limits and alerts</h2><p className="small muted">The alert panel at the top warns you as these fill up. Change them when you upgrade a plan.</p>
+            {[['storage_limit_mb', 'File storage limit (MB)'], ['db_limit_mb', 'Database limit (MB)'], ['ai_monthly_cap', 'Message checks per month'], ['names_warn', 'Warn when free names are below'], ['names_critical', 'Urgent when free names are below']].map(([k, label]) => (
+              <div key={k} className="row between"><label htmlFor={`lim-${k}`} style={{ margin: 0 }}>{label}</label><input id={`lim-${k}`} type="number" style={{ width: 130 }} defaultValue={(lim || []).find((r) => r.key === k)?.value ?? DEFAULT_LIMITS[k]} onBlur={(e) => saveLimit(k, e.target.value)} key={`${k}-${(lim || []).find((r) => r.key === k)?.value}`} /></div>
+            ))}</section>
+          <section className="card stack"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
+            <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
+          <section className="card stack"><h2>Enquiry counts (this is what the public teaser shows, only if above 12)</h2>
+            <form onSubmit={saveEnq} className="row wrap-r"><select aria-label="Category" value={e.category} onChange={(x) => setE({ ...e, category: x.target.value })} style={{ width: 'auto' }}>{EQUIPMENT_TYPES.map((c) => <option key={c}>{c}</option>)}</select><input aria-label="Week start" type="date" value={e.week_start} onChange={(x) => setE({ ...e, week_start: x.target.value })} style={{ width: 'auto' }} /><input aria-label="Real number of enquiries" type="number" placeholder="Real count" value={e.total} onChange={(x) => setE({ ...e, total: x.target.value })} style={{ width: 120 }} /><button className="btn small primary">Save</button></form>
+            <p className="small muted">Enter real counts only.</p>
+            <table className="table"><tbody>{(enq || []).map((r) => <tr key={`${r.category}${r.week_start}`}><td>{r.category}</td><td>{fmtDate(r.week_start)}</td><td>{r.total}</td></tr>)}</tbody></table></section>
+        </>
+      )}
       <section className="card stack"><h2>Parking locations</h2>
         {(locs || []).map((l) => <div key={l.id} className="row between"><span>{l.name} <span className="small muted">{l.address}</span></span><button className="btn small" onClick={() => db.from('parking_locations').update({ active: !l.active }, { eq: { id: l.id } })}>{l.active ? 'Close' : 'Open'}</button></div>)}
         <form onSubmit={addLoc} className="stack"><input aria-label="Yard name" placeholder="Yard name" value={loc.name} onChange={(x) => setLoc({ ...loc, name: x.target.value })} /><input aria-label="Address" placeholder="Address" value={loc.address} onChange={(x) => setLoc({ ...loc, address: x.target.value })} /><input aria-label="Map link" placeholder="Map link (optional)" value={loc.map_url} onChange={(x) => setLoc({ ...loc, map_url: x.target.value })} />
           <div className="grid2"><input aria-label="Slots" type="number" value={loc.slots} onChange={(x) => setLoc({ ...loc, slots: x.target.value })} /><input aria-label="Max days" type="number" value={loc.max_days} onChange={(x) => setLoc({ ...loc, max_days: x.target.value })} /></div><button className="btn small">Add yard</button></form></section>
-      <section className="card stack"><h2>Roles</h2><p className="small muted">Every user starts as a Vendor on first login. Promote or add new Admin / Super Admin credentials here.</p>
-        {me.role === 'super_admin' && (
-          <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem', paddingBottom: '.5rem', borderBottom: '1px solid #e2e8f0' }}>
+      {!onlyParking && me.role === 'super_admin' && (
+        <section className="card stack"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email and password.</p>
+          <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
             <div className="grid2">
               <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
               <input aria-label="Admin password" type="password" placeholder="Password" value={newAdm.password} onChange={(x) => setNewAdm({ ...newAdm, password: x.target.value })} required />
@@ -542,20 +546,8 @@ export function Settings({ me }) {
             </div>
             <button className="btn small primary">Add Admin</button>
           </form>
-        )}
-        {(staff || []).map((p) => {
-          const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
-          return (
-            <div key={p.id} className="row between" style={{ gap: '.5rem' }}>
-              <span className="grow" style={{ minWidth: 0 }}>{p.business_name || p.mobile || p.email}</span>
-              <select aria-label="Role" value={curRole} onChange={(x) => setRole(p, x.target.value)} style={{ width: 'auto' }}>
-                <option value="vendor">Vendor</option>
-                <option value="admin">Admin</option>
-                <option value="super_admin">Super Admin</option>
-              </select>
-            </div>
-          );
-        })}</section>
+        </section>
+      )}
     </div>
   );
 }
@@ -565,6 +557,7 @@ export function Users({ me }) {
   const { rows: docs, reload: reloadDocs } = useRows('kyc_documents');
   const [selected, setSelected] = useState(null);
   const [roleMenu, setRoleMenu] = useState(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [confirm, confirmEl] = useConfirm();
 
   const changeRole = async (p, nextRole) => {
@@ -599,8 +592,13 @@ export function Users({ me }) {
           </div>
         </Sheet>
       )}
-      <h1>Staff</h1>
-      {profiles.map((p, idx) => {
+      <div className="row between" style={{ alignItems: 'center' }}>
+        <h1 style={{ margin: 0 }}>Staff</h1>
+        <button type="button" className={`btn small ${showSettings ? 'primary' : ''}`} onClick={() => setShowSettings((s) => !s)}>
+          {showSettings ? '← Back to Staff' : '⚙️ Settings'}
+        </button>
+      </div>
+      {showSettings ? <Settings me={me} onlyParking={false} /> : profiles.map((p, idx) => {
         const rowKey = `${p.id || 'u'}-${idx}`;
         const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
         const userDocs = (docs || []).filter((d) => d.owner_id === p.id);

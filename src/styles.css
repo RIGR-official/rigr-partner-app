@@ -3848,22 +3848,24 @@ label.row:has(input[type=checkbox]:not([role])) {
   }
 }
 
-.tabbar[style*="--tab-count: 3"] .tabbar-slider {
-  width: calc(100% / 3) !important;
-  left: calc(var(--tab-idx, 0) * (100% / 3)) !important;
-  transform: none !important;
-}
+@media (max-width: 759px) {
+  .tabbar[style*="--tab-count: 3"] .tabbar-slider {
+    width: calc(100% / 3) !important;
+    left: calc(var(--tab-idx, 0) * (100% / 3)) !important;
+    transform: none !important;
+  }
 
-.tabbar {
-  grid-template-columns: repeat(var(--tab-count, 4), 1fr) !important;
-  position: fixed !important;
-  bottom: 12px !important;
-  animation: none !important;
-}
+  .tabbar {
+    grid-template-columns: repeat(var(--tab-count, 4), 1fr) !important;
+    position: fixed !important;
+    bottom: 12px !important;
+    animation: none !important;
+  }
 
-.tabbar[data-admin="1"] .tabbar-slider::before,
-.tabbar[data-admin="1"] .tabbar-slider::after {
-  display: none !important;
+  .tabbar[data-admin="1"] .tabbar-slider::before,
+  .tabbar[data-admin="1"] .tabbar-slider::after {
+    display: none !important;
+  }
 }
 
 .admin-content {
@@ -3872,4 +3874,11 @@ label.row:has(input[type=checkbox]:not([role])) {
 
 html, body {
   touch-action: pan-x pan-y;
+}
+
+@media (min-width: 760px) {
+  .admin .admin-sidebar,
+  .admin .admin-content {
+    margin-left: 220px;
+  }
 }
