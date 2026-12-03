@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { EQUIPMENT_TYPES, CITIES } from '../lib/config.js';
@@ -640,63 +640,6 @@ export function EquipmentForm() {
   const has = (k) => proofs.some((p) => p.kind === k);
   const canSubmit = !isNew && r.ready && ['draft', 'rejected', 'paused'].includes(m.status);
 
-  if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
-    return (
-      <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
-        <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => setPreview(null)}>← Back</button>
-          <h1 style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
-        </div>
-        {previewPhotos.length > 0 && (
-          <div className="card stack" style={{ gap: '.55rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>Photos</h2>
-            <div className="row wrap-r" style={{ gap: '.55rem' }}>
-              {previewPhotos.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setFullPhoto(p.path)}
-                  style={{ width: 140, height: 105, borderRadius: 12, overflow: 'hidden', border: '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: 'none' }}
-                >
-                  <Thumb path={p.path} alt={preview.make_model} />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="card stack" style={{ gap: '.55rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Machine Details</h2>
-          <div className="grid2 small" style={{ gap: '.5rem .85rem' }}>
-            <div><span className="muted">Type:</span> <b>{preview.type || '—'}</b></div>
-            <div><span className="muted">Year:</span> <b>{preview.year || '—'}</b></div>
-            <div><span className="muted">City:</span> <b>{preview.city || '—'}</b></div>
-            <div><span className="muted">Rate:</span> <b>{preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'}</b></div>
-            <div><span className="muted">Status:</span> <b>{STATUS_LABEL[preview.status] || preview.status}</b></div>
-            <div><span className="muted">Available:</span> <b>{preview.available ? 'Yes' : 'No'}</b></div>
-          </div>
-        </div>
-        {fullPhoto && (
-          <div
-            onClick={() => setFullPhoto(null)}
-            style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-          >
-            <button
-              type="button"
-              aria-label="Close image"
-              onClick={() => setFullPhoto(null)}
-              style={{ position: 'fixed', top: 16, right: 16, width: 40, height: 40, borderRadius: '999px', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '1.2rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              ✕
-            </button>
-            <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: '94vw', maxHeight: '88vh' }}>
-              <Thumb path={fullPhoto} alt={preview.make_model} />
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="stack">
@@ -801,63 +744,6 @@ export function EquipmentForm() {
             {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => {
               const p = proofs.find((x) => x.kind === k);
               const fname = proofNames[k] || (p?.path ? p.path.split('/').pop() : '');
-              if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
-    return (
-      <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
-        <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => setPreview(null)}>← Back</button>
-          <h1 style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
-        </div>
-        {previewPhotos.length > 0 && (
-          <div className="card stack" style={{ gap: '.55rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>Photos</h2>
-            <div className="row wrap-r" style={{ gap: '.55rem' }}>
-              {previewPhotos.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setFullPhoto(p.path)}
-                  style={{ width: 140, height: 105, borderRadius: 12, overflow: 'hidden', border: '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: 'none' }}
-                >
-                  <Thumb path={p.path} alt={preview.make_model} />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="card stack" style={{ gap: '.55rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Machine Details</h2>
-          <div className="grid2 small" style={{ gap: '.5rem .85rem' }}>
-            <div><span className="muted">Type:</span> <b>{preview.type || '—'}</b></div>
-            <div><span className="muted">Year:</span> <b>{preview.year || '—'}</b></div>
-            <div><span className="muted">City:</span> <b>{preview.city || '—'}</b></div>
-            <div><span className="muted">Rate:</span> <b>{preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'}</b></div>
-            <div><span className="muted">Status:</span> <b>{STATUS_LABEL[preview.status] || preview.status}</b></div>
-            <div><span className="muted">Available:</span> <b>{preview.available ? 'Yes' : 'No'}</b></div>
-          </div>
-        </div>
-        {fullPhoto && (
-          <div
-            onClick={() => setFullPhoto(null)}
-            style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-          >
-            <button
-              type="button"
-              aria-label="Close image"
-              onClick={() => setFullPhoto(null)}
-              style={{ position: 'fixed', top: 16, right: 16, width: 40, height: 40, borderRadius: '999px', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '1.2rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              ✕
-            </button>
-            <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: '94vw', maxHeight: '88vh' }}>
-              <Thumb path={fullPhoto} alt={preview.make_model} />
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
 
   return (
                 <div key={k} className="stack" style={{ gap: '.4rem', padding: '.6rem 0', borderBottom: k === 'invoice' ? 'none' : '1px solid #eef2f6' }}>

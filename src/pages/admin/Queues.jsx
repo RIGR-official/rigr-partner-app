@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
 import { compressImage } from '../../lib/img.js';
@@ -537,15 +538,43 @@ export function Settings({ me, onlyParking = true }) {
             </div>
             <div className="grid2">
               <input aria-label="Admin mobile" type="tel" placeholder="Mobile (optional)" value={newAdm.mobile} onChange={(x) => setNewAdm({ ...newAdm, mobile: x.target.value })} />
-              <select aria-label="New admin role" value={newAdm.role} onChange={(x) => setNewAdm({ ...newAdm, role: x.target.value })}>
-                <option value="admin">Admin</option>
-                <option value="super_admin">Super Admin</option>
-              </select>
+              <RoleSelect value={newAdm.role} onChange={(role) => setNewAdm({ ...newAdm, role })} />
             </div>
             <button className="btn small primary">Add Admin</button>
             {admMsg && <div className="small muted">{admMsg}</div>}
           </form>
         </section>
+      )}
+    </div>
+  );
+}
+
+function RoleSelect({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const opts = [['vendor', 'Vendor'], ['admin', 'Admin'], ['super_admin', 'Super Admin']];
+  const label = (opts.find(([v]) => v === value) || opts[1])[1];
+  return (
+    <div style={{ position: 'relative' }}>
+      <button type="button" aria-label="New admin role" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '.55rem .85rem', borderRadius: 10, border: `1px solid ${open ? '#f97316' : '#cbd5e1'}`, background: '#fff', color: '#0f172a', fontWeight: 600, fontSize: '.9rem', cursor: 'pointer', transition: 'border-color .15s ease' }}>
+        <span>{label}</span>
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform .2s ease' }}><path d="M6 8l4 4 4-4" /></svg>
+      </button>
+      {open && createPortal(
+        <Sheet title="Select role" onClose={() => setOpen(false)}>
+          <div className="stack" style={{ gap: '.5rem' }}>
+            {opts.map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                className={`btn block ${val === value ? 'primary' : ''}`}
+                onClick={() => { onChange(val); setOpen(false); }}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </Sheet>,
+        document.body
       )}
     </div>
   );

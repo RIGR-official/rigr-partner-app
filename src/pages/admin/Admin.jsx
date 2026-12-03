@@ -198,34 +198,58 @@ function StaffLogin({ notStaff }) {
   };
 
   return (
-    <main className="wrap nobar stack" style={{ maxWidth: 420, margin: '0 auto', paddingTop: '2rem' }}>
+    <div className="auth-page">
       <DemoFlag />
-      <Brand to={null} admin onLight />
-      <h1>Admin &amp; Super Admin Login</h1>
-      {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: 12 }}>
-        <button type="button" onClick={() => { setMode('email'); setErr(''); }} style={{ padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: mode === 'email' ? '#fff' : 'transparent', color: mode === 'email' ? '#0f172a' : '#64748b' }}>Email &amp; Password</button>
-        <button type="button" onClick={() => { setMode('otp'); setErr(''); }} style={{ padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: mode === 'otp' ? '#fff' : 'transparent', color: mode === 'otp' ? '#0f172a' : '#64748b' }}>Mobile &amp; OTP</button>
-      </div>
-      {mode === 'email' ? (
-        <form onSubmit={submitEmail} className="stack">
-          <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-          <div><label htmlFor="ap">Password</label><input id="ap" type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
-          <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" checked={f.trust} onChange={(e) => setF({ ...f, trust: e.target.checked })} /> Trust this device for 30 days</label>
-          {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy}>Continue</button>
-        </form>
-      ) : (
-        <form onSubmit={f.sent ? verifyOtp : sendOtp} className="stack">
-          <div><label htmlFor="am">Mobile Number</label><input id="am" type="tel" inputMode="numeric" placeholder="10-digit mobile number" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} /></div>
-          {f.sent && <div><label htmlFor="ac">OTP Code</label><input id="ac" inputMode="numeric" placeholder="6-digit OTP" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} /></div>}
-          {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy}>{f.sent ? 'Verify & Log In' : 'Send OTP'}</button>
-        </form>
-      )}
-      {DEMO && <p className="small muted">Demo: any email and password. Then use the code 123456.</p>}
-      <p className="small"><Link to="/">← RIGR</Link></p>
-    </main>
+      <header className="topbar"><Brand admin /></header>
+      <section className="auth-banner">
+        <div className="auth-banner-inner">
+          <div className="auth-banner-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          </div>
+          <h1 style={{ whiteSpace: 'nowrap' }}>Admin Login</h1>
+          <span className="auth-wa-pill">{mode === 'email' ? 'Operations Console' : (!f.sent ? 'WhatsApp Verification' : `Code sent to +91${f.mobile.replace(/\D/g, '').slice(-10)}`)}</span>
+        </div>
+      </section>
+      <main className="auth-main">
+        <div className="auth-card stack">
+          {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
+          <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: 12 }}>
+            <div aria-hidden="true" style={{ position: 'absolute', top: 4, bottom: 4, left: 4, width: 'calc(50% - 4px)', borderRadius: 9, background: '#fff', boxShadow: '0 1px 3px rgba(15,23,42,0.08)', transform: mode === 'email' ? 'translateX(0%)' : 'translateX(100%)', transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)' }} />
+            <button type="button" onClick={() => { setMode('email'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'email' ? '#0f172a' : '#64748b', transition: 'color 0.2s ease' }}>Email &amp; Password</button>
+            <button type="button" onClick={() => { setMode('otp'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'otp' ? '#0f172a' : '#64748b', transition: 'color 0.2s ease' }}>Mobile &amp; OTP</button>
+          </div>
+          <div style={{ overflow: 'hidden' }}>
+            <div style={{ display: 'flex', width: '200%', transform: mode === 'email' ? 'translateX(0%)' : 'translateX(-50%)', transition: 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)' }}>
+              <form onSubmit={submitEmail} className="stack" style={{ width: '50%', flexShrink: 0, paddingRight: 2 }}>
+                <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" placeholder="admin@rigr.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+                <div><label htmlFor="ap">Password</label><input id="ap" type="password" autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
+                {err && <div className="field-error" role="alert">{err}</div>}
+                <button className="btn primary block" disabled={busy}>{busy ? '...' : 'Continue'}</button>
+              </form>
+              <form onSubmit={f.sent ? verifyOtp : sendOtp} className="stack" style={{ width: '50%', flexShrink: 0, paddingLeft: 2 }}>
+                <div>
+                  <label htmlFor="am">Mobile number</label>
+                  <div className="auth-phone-wrap">
+                    <span className="auth-cc">+91</span>
+                    <input id="am" type="tel" inputMode="numeric" placeholder="98XXXXXXXX" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} />
+                  </div>
+                </div>
+                {f.sent && <div><label htmlFor="ac">6-digit code</label><input id="ac" className="auth-otp-input" inputMode="numeric" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} autoFocus /></div>}
+                {err && <div className="field-error" role="alert">{err}</div>}
+                <button className="btn primary block" disabled={busy}>{busy ? '...' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
+              </form>
+            </div>
+          </div>
+          {DEMO && <p className="small muted">Demo: any email and password. Then use the code 123456.</p>}
+          <div className="auth-foot">
+            <Link to="/">← RIGR</Link>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
 
