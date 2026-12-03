@@ -347,9 +347,24 @@ export function Chat({ me }) {
       <h2>Held for review</h2>
       {threads.length + msgs.length === 0 ? <Empty /> : <>{threads.map((x) => <Row key={x.id} table="threads" x={x} title={x.title} />)}{msgs.map((x) => <Row key={x.id} table="messages" x={x} />)}</>}
       <h2>Reported by owners</h2>
-      {!reports || reports.length === 0 ? <Empty>No reports.</Empty> : reports.map((r) => { const m = allMsgs?.find((x) => x.id === r.message_id); return m ? (
-        <article key={r.id} className="card stack"><div className="small muted">Reported message by {who(owners, m.author_id)}</div><p>{m.body}</p>
-          <div className="row wrap-r"><button className="btn small" onClick={() => dismiss(r)}>Dismiss</button><button className="btn small" onClick={async () => { await remove('messages', m, false); }}>Delete</button><button className="btn small" onClick={async () => { await remove('messages', m, true); }}>Delete and strike</button></div></article>) : null; })}
+      {!reports || reports.length === 0 ? <Empty>No reports.</Empty> : reports.map((r) => {
+        const m = allMsgs?.find((x) => x.id === r.message_id);
+        const authorId = m?.author_id || r.author_id;
+        const body = m?.body || r.message_body || '(message deleted)';
+        return (
+          <article key={r.id} className="card stack">
+            <div className="small muted">
+              Message by <strong>{who(owners, authorId)}</strong> · Reported by <strong>{who(owners, r.reporter_id)}</strong>
+            </div>
+            <p>{body}</p>
+            <div className="row wrap-r">
+              <button className="btn small" onClick={() => dismiss(r)}>Dismiss</button>
+              {m && <button className="btn small" onClick={async () => { await remove('messages', m, false); await dismiss(r); }}>Delete</button>}
+              {m && <button className="btn small" onClick={async () => { await remove('messages', m, true); await dismiss(r); }}>Delete and strike</button>}
+            </div>
+          </article>
+        );
+      })}
       <h2>Blocked automatically (category only)</h2>
       <table className="table"><thead><tr><th>When</th><th>Who</th><th>Verdict</th><th>Category</th></tr></thead><tbody>{(events || []).map((e) => <tr key={e.id}><td>{fmtDate(e.created_at)}</td><td>{who(owners, e.author_id)}</td><td>{e.verdict}</td><td>{e.category || '-'}</td></tr>)}</tbody></table>
     </div>

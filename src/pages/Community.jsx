@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { RIGR_WHATSAPP } from '../lib/config.js';
@@ -7,7 +8,7 @@ import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
 import { hasPersonalInfo } from '../../shared/normalize.js';
-import { BackBtn, Chip, PolicyFooter, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import { sendMobileNotification } from '../lib/push.js';
 
 const MAX = 500;
@@ -262,6 +263,41 @@ function buildTree(msgs, sort) {
   return kids;
 }
 
+function MoreMenu({ children }) {
+  const [pos, setPos] = useState(null);
+  const btnRef = useRef(null);
+  const toggle = (e) => {
+    e.stopPropagation();
+    if (pos) { setPos(null); return; }
+    const r = btnRef.current?.getBoundingClientRect();
+    if (r) {
+      const openUp = r.bottom + 160 > window.innerHeight;
+      setPos({
+        ...(openUp ? { bottom: Math.max(8, window.innerHeight - r.top + 6) } : { top: r.bottom + 6 }),
+        right: Math.max(8, window.innerWidth - r.right),
+      });
+    }
+  };
+  useEffect(() => {
+    if (!pos) return undefined;
+    const close = () => setPos(null);
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); };
+  }, [pos]);
+  return (
+    <>
+      <button ref={btnRef} type="button" className="linkbtn" aria-label="More actions" aria-expanded={!!pos} onClick={toggle} style={{ paddingInline: '.55rem', letterSpacing: '1px' }}>•••</button>
+      {pos && createPortal(
+        <div onClick={(e) => { e.stopPropagation(); setPos(null); }} style={{ position: 'fixed', ...(pos.top != null ? { top: pos.top } : { bottom: pos.bottom }), right: pos.right, zIndex: 1000, minWidth: 165, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 6, boxShadow: '0 10px 28px rgba(15,23,42,0.14)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {children}
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
 export function ThreadView() {
   useLang();
   const { roomId, threadId } = useParams();
@@ -440,7 +476,7 @@ export function ThreadView() {
     }
   };
   const block = async (m) => { await db.from('blocks').insert({ blocker_id: profile.id, blocked_id: m.author_id }); setToast('Blocked. You will no longer see their messages.'); };
-  const report = async (m) => { await db.from('reports').insert({ message_id: m.id, reporter_id: profile.id, reason: 'reported' }); setToast('Reported to RIGR. Thank you.'); };
+  const report = async (m) => { await db.from('reports').insert({ message_id: m.id, message_body: m.body, author_id: m.author_id, reporter_id: profile.id, reason: 'reported' }); setToast('Reported to RIGR. Thank you.'); };
   const toggleMute = async () => {
     try {
       await db.from(tbl.threads).update({ replies_locked: !muted }, { eq: { id: thread.id } });
@@ -523,8 +559,12 @@ export function ThreadView() {
               <button className={`linkbtn ${tr[m.id]?.shown ? 'on' : ''}`} disabled={tr[m.id]?.busy} onClick={() => toggleTranslate(m.id, m.body)}>
                 {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
               </button>
-              {(iAmOP || isStaff) && !m.solved && !mine && <button className="linkbtn" onClick={() => solve(m)}>Mark as the fix</button>}
-              {!mine && (<><button className="linkbtn" onClick={() => block(m)}>Block</button><button className="linkbtn" onClick={() => report(m)}>Report</button></>)}
+              {(mine || isStaff || !mine) && (
+                <MoreMenu>
+                  {(mine || isStaff) && <button type="button" className="btn block danger" onClick={() => del(m)}>{t('Delete')}</button>}
+                  {!mine && <button type="button" className="btn block" onClick={() => report(m)}>Report</button>}
+                </MoreMenu>
+              )}
             </div>
             {hasChildren && (
               <div className="tw-children" style={depth >= 1 ? { paddingLeft: 0, marginLeft: 0, borderLeft: 'none' } : undefined}>
