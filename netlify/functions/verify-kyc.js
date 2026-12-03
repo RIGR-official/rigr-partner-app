@@ -2,10 +2,14 @@ import { audit, authed, env, fail, json, sbAdmin, throttle } from './_lib.js';
 import { validGstin, validPan } from '../../src/lib/validate.js';
 
 const SYSTEM = `You are a strict KYC verification agent for RIGR (an Indian heavy-equipment rental platform).
-Inspect the applicant's business_name, pan, gstin, city, AND the actual uploaded document images/PDFs.
+Open and inspect the applicant's business_name, pan, gstin, city, AND the actual uploaded document images/PDFs.
 Respond ONLY with valid JSON: {"approved": boolean, "reason": string}.
-Approve ONLY if business_name, PAN, GSTIN (if provided), and all uploaded KYC documents appear genuine, legible, and consistent with the applicant details.
-Reject with a clear reason if any document is blank, unrelated, unreadable, tampered, mismatched, or fake.`;
+Strictly REJECT if ANY document is:
+1. Blurred, out of focus, or low resolution.
+2. Has details that are not clearly visible or unreadable.
+3. Has any words/numbers hidden, erased, torn, cropped, covered, or tampered with.
+4. Blank, unrelated, mismatched with the applicant's business_name/PAN/GSTIN, or fake.
+Approve ONLY if all documents are sharp, completely legible, intact, and match the applicant details.`;
 
 function detectMime(buf) {
   if (buf.length < 4) return null;
@@ -25,6 +29,16 @@ export default async (req) => {
     if (!throttle(`kyc:${profile.id}`, 5, 3600e3)) return fail(429, 'Too many verification attempts. Try again later.');
 
     const sb = sbAdmin();
+    // If previously rejected by AI, route 2nd+ submission directly to manual admin review
+    const { count: prevRejects } = await sb
+      .from('audit_log')
+      .select('*', { count: 'exact', head: true })
+      .eq('actor_id', profile.id)
+      .eq('action', 'ai_reject_kyc');
+    if (profile.status === 'rejected' || (prevRejects || 0) >= 1) {
+      await sb.from('profiles').update({ status: 'pending', reject_reason: null }).eq('id', profile.id);
+      return json({ approved: false, pending: true, reason: 'Queued for manual admin review.' });
+    }
     const gstErr = profile.gstin ? validGstin(profile.gstin, profile.pan) : '';
     if (!profile.business_name?.trim() || !validPan(profile.pan) || gstErr) {
       const reason = gstErr || 'Invalid business name, PAN, or GSTIN format.';

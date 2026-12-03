@@ -51,17 +51,6 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   }, [replyTo]);
 
   const full = `${title} ${text}`.trim();
-  useEffect(() => {
-    if (!full) { setCheck(null); return undefined; }
-    const my = ++seq.current;
-    const id = setTimeout(async () => {
-      try {
-        const r = await Promise.race([db.callFn('moderate', { text: full }), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 3000))]);
-        if (my === seq.current) setCheck({ text: full, v: r.v, c: r.c });
-      } catch { if (my === seq.current) setCheck({ text: full, v: 'unknown' }); }
-    }, 450);
-    return () => clearTimeout(id);
-  }, [full]);
 
   const mentionList = useMemo(
     () => (participantIds ? authors.list.filter((a) => participantIds.has(a.id)) : authors.list),

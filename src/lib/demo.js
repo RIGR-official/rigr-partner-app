@@ -384,9 +384,15 @@ export const demo = {
     if (name === 'verify-kyc') {
       const p = d.profiles.find((x) => x.id === me);
       const docs = (d.kyc_documents || []).filter((x) => x.owner_id === me);
+      if (p && (p.status === 'rejected' || p.kyc_rejected_once)) {
+        p.status = 'pending';
+        p.reject_reason = null;
+        save(d); emit('profiles');
+        return { approved: false, pending: true, reason: 'Queued for manual admin review.' };
+      }
       if (!p || !p.business_name?.trim() || !p.pan?.trim() || docs.length === 0) {
         const reason = 'Please provide valid business details and upload your KYC documents.';
-        if (p) { p.status = 'rejected'; p.reject_reason = reason; save(d); emit('profiles'); }
+        if (p) { p.status = 'rejected'; p.kyc_rejected_once = true; p.reject_reason = reason; save(d); emit('profiles'); }
         return { approved: false, reason };
       }
       p.status = 'approved';

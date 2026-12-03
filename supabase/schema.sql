@@ -15,7 +15,6 @@ create table if not exists admin_users (
   created_at timestamptz not null default now()
 );
 alter table admin_users enable row level security;
-create policy admin_users_super_only on admin_users for all using (is_super_admin()) with check (is_super_admin());
 
 create table if not exists alias_pool (
   id uuid primary key default gen_random_uuid(),
@@ -449,6 +448,9 @@ alter table audit_log enable row level security;
 
 -- Anonymous visitors get NOTHING from any table. The teaser comes from a server function.
 
+drop policy if exists admin_users_super_only on admin_users;
+create policy admin_users_super_only on admin_users for all using (is_super_admin()) with check (is_super_admin());
+
 -- profiles: own row, and staff
 drop policy if exists p_self_read on profiles;
 create policy p_self_read on profiles for select using (id = auth.uid() or is_staff(array['admin','kyc','moderator']));
@@ -592,6 +594,21 @@ create policy thr_staff on threads for all using (is_staff(array['admin','modera
 -- Owners can edit and delete their own messages and delete their own threads.
 drop policy if exists msg_update_own on messages;
 create policy msg_update_own on messages for update using (author_id = auth.uid()) with check (author_id = auth.uid());
+
+create or replace function guard_message_update() returns trigger language plpgsql set search_path = public as $$
+begin
+  if is_staff(array['admin','moderator']) or auth.role() = 'service_role' then return new; end if;
+  new.thread_id := old.thread_id;
+  new.parent_id := old.parent_id;
+  new.author_id := old.author_id;
+  new.status := old.status;
+  new.solved := old.solved;
+  new.helpful_count := old.helpful_count;
+  new.tagged := old.tagged;
+  return new;
+end $$;
+drop trigger if exists msg_update_guard on messages;
+create trigger msg_update_guard before update on messages for each row execute function guard_message_update();
 drop policy if exists msg_delete_own on messages;
 create policy msg_delete_own on messages for delete using (author_id = auth.uid());
 drop policy if exists thr_delete_own on threads;
@@ -922,6 +939,8 @@ begin
     execute format('create policy msg_staff on %I for update using (is_staff(array[''admin'',''moderator''])) with check (is_staff(array[''admin'',''moderator'']))', msg);
     execute format('drop policy if exists msg_update_own on %I', msg);
     execute format('create policy msg_update_own on %I for update using (author_id = auth.uid()) with check (author_id = auth.uid())', msg);
+    execute format('drop trigger if exists msg_update_guard on %I', msg);
+    execute format('create trigger msg_update_guard before update on %I for each row execute function guard_message_update()', msg);
     execute format('drop policy if exists msg_delete_own on %I', msg);
     execute format('create policy msg_delete_own on %I for delete using (author_id = auth.uid())', msg);
 
@@ -950,3 +969,9 @@ begin
   returning calls into new_calls;
   return new_calls is not null;
 end $$;
+
+-- O(1) indexed lookup for auth user id by email (used on OTP creation race recovery)
+create or replace function auth_user_id_by_email(p_email text) returns uuid
+language sql stable security definer set search_path = auth, public as $$
+  select id from auth.users where email = lower(p_email) limit 1;
+$$;

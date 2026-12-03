@@ -33,10 +33,9 @@ export default async (req) => {
         if (retryProf) {
           profile = retryProf;
         } else {
-          const { data: listed } = await sb.auth.admin.listUsers({ page: 1, perPage: 1000 });
-          const existing = listed?.users?.find((x) => x.email === email);
-          if (!existing) return fail(500, 'Could not create the account.');
-          userId = existing.id;
+          const { data: existingId } = await sb.rpc('auth_user_id_by_email', { p_email: email });
+          if (!existingId) return fail(500, 'Could not create the account.');
+          userId = existingId;
         }
       }
       if (!profile && userId) {

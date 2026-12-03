@@ -73,7 +73,6 @@ export function Owners({ me }) {
           </article>
         );
       })}
-      </div>
     </div>
   );
 }
@@ -259,7 +258,6 @@ export function Technician({ me }) {
           </article>
         );
       })}
-      </div>
     </div>
   );
 }

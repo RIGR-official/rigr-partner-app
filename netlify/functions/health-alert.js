@@ -7,6 +7,7 @@ export const config = { schedule: '30 3 * * *' };
 
 export default async (req) => {
   const secret = env('CRON_SECRET');
+  if (!secret && env('CONTEXT') === 'production') return new Response('forbidden', { status: 403 });
   if (secret && req?.headers?.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 });
   if (!(await claimRun('health-alert', 20))) return new Response('already ran recently');
   const sb = sbAdmin();

@@ -5,6 +5,7 @@ export const config = { schedule: '0 4 * * 1' };
 
 export default async (req) => {
   const secret = env('CRON_SECRET');
+  if (!secret && env('CONTEXT') === 'production') return new Response('forbidden', { status: 403 });
   if (secret && req?.headers?.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 });
   if (!(await claimRun('digest', 150))) return new Response('already ran recently');
   const template = env('WHATSAPP_DIGEST_TEMPLATE');
