@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { Brand, DemoFlag, Spinner, useConfirm } from '../../components/ui.jsx';
+import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings } from './Queues.jsx';
 
@@ -39,7 +39,15 @@ export default function Admin() {
     <div className="admin">
       <DemoFlag />
       {confirmEl}
-      <header className="topbar"><Brand to={null} admin /><div className="row"><button className="linkbtn" onClick={handleOut}>Log out</button></div></header>
+      <header className="topbar">
+        <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
+          <Brand to={null} />
+          <span className="chip" style={{ background: profile.role === 'super_admin' ? '#f97316' : 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
+            {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
+          </span>
+        </div>
+        <div className="row"><button className="linkbtn" onClick={handleOut}>Log out</button></div>
+      </header>
       <div className="admin-sidebar">
         <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
       </div>
@@ -48,6 +56,7 @@ export default function Admin() {
         <AdminKpis allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
         <div key={current[0]} className="admin-panel"><View me={profile} /></div>
       </main>
+      <TabBar isAdmin />
     </div>
   );
 }

@@ -102,18 +102,24 @@ function CrownIcon() {
   );
 }
 
-export function TabBar({ unread = 0 }) {
+export function TabBar({ unread = 0, isAdmin = false }) {
   useLang();
   const loc = useLocation();
-  const tabs = [
-    ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
-    ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
-    ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
-    ['/app/parking', 'Benefit', null, <CrownIcon />],
-  ];
+  const tabs = isAdmin
+    ? [
+        ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
+        ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
+        ['/admin', 'Admin', 'M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z'],
+      ]
+    : [
+        ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
+        ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
+        ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
+        ['/app/parking', 'Benefit', null, <CrownIcon />],
+      ];
   const activeIdx = tabs.findIndex(([to]) => loc.pathname.startsWith(to));
   return (
-    <nav className="tabbar" aria-label="Main" style={{ '--tab-idx': Math.max(0, activeIdx) }}>
+    <nav className="tabbar" aria-label="Main" style={{ '--tab-idx': Math.max(0, activeIdx), '--tab-count': tabs.length }}>
       {activeIdx >= 0 && <span className="tabbar-slider" aria-hidden="true" />}
       {tabs.map(([to, label, d, customIcon]) => (
         <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>

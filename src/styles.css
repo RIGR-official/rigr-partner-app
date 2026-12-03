@@ -3847,3 +3847,25 @@ label.row:has(input[type=checkbox]:not([role])) {
     white-space: nowrap !important;
   }
 }
+
+.tabbar[style*="--tab-count: 3"] .tabbar-slider {
+  width: calc(100% / 3) !important;
+  left: calc(var(--tab-idx, 0) * (100% / 3)) !important;
+  transform: none !important;
+}
+
+.tabbar {
+  grid-template-columns: repeat(var(--tab-count, 4), 1fr) !important;
+  position: fixed !important;
+  bottom: 12px !important;
+  animation: none !important;
+}
+
+.tabbar[style*="--tab-count: 3"] .tabbar-slider::before,
+.tabbar[style*="--tab-count: 3"] .tabbar-slider::after {
+  display: none !important;
+}
+
+.admin-content {
+  padding-bottom: 6.5rem !important;
+}

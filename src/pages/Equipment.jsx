@@ -68,8 +68,8 @@ export function readiness(m, photos, proofs) {
 // ------------------------------------------------------------------ list
 export default function EquipmentList() {
   useLang();
-  const { profile } = useAuth();
-  const { rows: machines } = useRows('equipment', { eq: { owner_id: profile.id }, order: ['created_at', false] });
+  const { profile, isAdmin } = useAuth();
+  const { rows: machines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false] } : { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const { rows: photos } = useRows('equipment_photos');
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id } });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id } });
@@ -99,7 +99,7 @@ export default function EquipmentList() {
       {confirmEl}
       <div className="row between wrap-r">
         <h1 style={{ margin: 0 }}>{t('Equipment')}</h1>
-        <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>
+        {!isAdmin && <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>}
       </div>
       {machines.length === 0 && (
         <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
@@ -155,11 +155,15 @@ export default function EquipmentList() {
               </div>
             )}
             {m.status === 'rejected' && <div className="small field-error">{m.reject_reason}</div>}
-            <div className="eq-actions">
-              <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}>{techOpen ? 'Technician requested' : t('Request technician')}</button>
-              <button className="btn small" disabled={!live || !!opOpen} onClick={() => setSheet({ kind: 'op', machine: m })}>{opOpen ? 'Operator requested' : t('Request operator')}</button>
-            </div>
-            {!live && <p className="small muted" style={{ margin: 0 }}>These buttons work once the machine is live.</p>}
+            {m.owner_id === profile.id && !isAdmin && (
+              <>
+                <div className="eq-actions">
+                  <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}>{techOpen ? 'Technician requested' : t('Request technician')}</button>
+                  <button className="btn small" disabled={!live || !!opOpen} onClick={() => setSheet({ kind: 'op', machine: m })}>{opOpen ? 'Operator requested' : t('Request operator')}</button>
+                </div>
+                {!live && <p className="small muted" style={{ margin: 0 }}>These buttons work once the machine is live.</p>}
+              </>
+            )}
             {(tech || []).filter((r) => r.equipment_id === m.id && r.status !== 'closed').slice(0, 1).map((r) => <RequestLine key={r.id} label="Technician" r={r} />)}
             {(ops || []).filter((r) => r.equipment_id === m.id && r.status === 'provided').slice(0, 1).map((r) => (<div key={r.id} className="row"><span className="tick" aria-hidden="true">✔</span><Chip kind="ok">Operator provided</Chip></div>))}
             {(ops || []).filter((r) => r.equipment_id === m.id && ['requested', 'matching'].includes(r.status)).slice(0, 1).map((r) => <RequestLine key={r.id} label="Operator" r={r} />)}

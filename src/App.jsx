@@ -51,7 +51,7 @@ function NoIndex() {
 
 function Shell() {
   useLang();
-  const { session, profile, loading } = useAuth();
+  const { session, profile, loading, isAdmin, isSuperAdmin } = useAuth();
   const loc = useLocation();
   const { rows: unread } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const inCommunityRoom = loc.pathname.startsWith('/app/community/') && loc.pathname !== '/app/community/fixes';
@@ -64,7 +64,14 @@ function Shell() {
       <NoIndex />
       <DemoFlag />
       <header className="topbar">
-        <Brand to="/app/equipment" />
+        <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
+          <Brand to="/app/equipment" />
+          {isAdmin && (
+            <span className="chip" style={{ background: isSuperAdmin ? '#f97316' : 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
+              {isSuperAdmin ? 'Super Admin' : 'Admin'}
+            </span>
+          )}
+        </div>
         <div className="row">
           <LangSwitch />
           <Link
@@ -89,7 +96,7 @@ function Shell() {
         </div>
       </main>
       <InstallBanner withBar={!hideTabBar} />
-      {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} />}
+      {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} isAdmin={isAdmin} />}
     </div>
   );
 }
@@ -127,7 +134,7 @@ export default function App() {
   const loc = useLocation();
   useLiquidScroll(loc.pathname);
   return (
-    <div key={loc.pathname.startsWith('/app') ? 'app' : loc.pathname} className="page-slide">
+    <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">
       <Routes location={loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
