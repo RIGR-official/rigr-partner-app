@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
-import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings } from './Queues.jsx';
+import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users } from './Queues.jsx';
 
 const TABS = [
   ['owners', 'Owner approvals', Owners, ['super_admin', 'admin', 'kyc']],
@@ -17,12 +17,15 @@ const TABS = [
   ['photos', 'Flagged photos', Photos, ['super_admin', 'admin']],
   ['expert', 'Expert questions', Expert, ['super_admin', 'admin', 'moderator', 'expert']],
   ['orders', 'Orders and advices', Orders, ['super_admin', 'admin']],
+  ['users', 'Staff', Users, ['super_admin']],
   ['settings', 'Settings', Settings, ['super_admin', 'admin']],
 ];
 
 export default function Admin() {
-  const { session, profile, loading, mfa, isStaff, refresh } = useAuth();
-  const [tab, setTab] = useState(null);
+  const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh } = useAuth();
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useState(() => sp.get('tab'));
+  useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
   const [confirm, confirmEl] = useConfirm();
   const handleOut = async () => {
     const ok = await confirm('Log out?', 'Are you sure you want to log out of Admin?', 'Log out');
@@ -52,11 +55,11 @@ export default function Admin() {
         <AdminTabs allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
       </div>
       <main className="admin-content">
-        <AdminAlerts go={setTab} role={profile.role} />
-        <AdminKpis allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />
+        {current[0] !== 'users' && <AdminAlerts go={setTab} role={profile.role} />}
+        {current[0] !== 'users' && <AdminKpis allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />}
         <div key={current[0]} className="admin-panel"><View me={profile} /></div>
       </main>
-      <TabBar isAdmin />
+      <TabBar isAdmin isSuperAdmin={isSuperAdmin} />
     </div>
   );
 }

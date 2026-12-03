@@ -96,7 +96,7 @@ function Shell() {
         </div>
       </main>
       <InstallBanner withBar={!hideTabBar} />
-      {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} isAdmin={isAdmin} />}
+      {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} isAdmin={isAdmin} isSuperAdmin={isSuperAdmin} />}
     </div>
   );
 }

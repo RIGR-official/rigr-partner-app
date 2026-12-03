@@ -196,9 +196,10 @@ export const demo = {
     },
     async staffLogin(email, password) {
       const d = load();
-      let p = d.profiles.find((x) => (email ? x.email === email : true) && x.role === 'admin');
+      const wantRole = String(email || '').toLowerCase() === 'superadmin@rigr.in' ? 'super_admin' : 'admin';
+      let p = d.profiles.find((x) => (email ? x.email === email : true) && x.role === wantRole);
       if (!p) {
-        p = { id: 'u_admin', mobile: '9999900000', business_name: 'RIGR Admin', email: email || 'admin@rigr.in', alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() };
+        p = { id: wantRole === 'super_admin' ? 'u_superadmin' : 'u_admin', mobile: wantRole === 'super_admin' ? '9999900001' : '9999900000', business_name: wantRole === 'super_admin' ? 'RIGR Super Admin' : 'RIGR Admin', email: email || 'admin@rigr.in', alias_id: null, status: 'approved', role: wantRole, lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() };
         d.profiles.push(p); save(d); emit('profiles');
       }
       localStorage.removeItem('rigr_demo_logged_out');

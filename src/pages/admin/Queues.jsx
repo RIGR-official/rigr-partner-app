@@ -5,7 +5,7 @@ import { compressImage } from '../../lib/img.js';
 import { validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
-import { Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind } from '../../components/ui.jsx';
+import { Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm } from '../../components/ui.jsx';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
@@ -556,6 +556,72 @@ export function Settings({ me }) {
             </div>
           );
         })}</section>
+    </div>
+  );
+}
+
+export function Users({ me }) {
+  const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false] });
+  const { rows: docs, reload: reloadDocs } = useRows('kyc_documents');
+  const [selected, setSelected] = useState(null);
+  const [confirm, confirmEl] = useConfirm();
+
+  const changeRole = async (p, nextRole) => {
+    const label = nextRole === 'super_admin' ? 'Super Admin' : nextRole === 'admin' ? 'Admin' : 'Vendor';
+    const ok = await confirm('Change user role?', `Change ${p.business_name || p.mobile || p.email} to ${label}?`, 'Confirm');
+    if (!ok) return;
+    await db.from('profiles').update({ role: nextRole }, { eq: { id: p.id } });
+    await audit(me, `role_${nextRole}`, p.id);
+  };
+
+  if (!profiles) return <Spinner />;
+  return (
+    <div className="stack">
+      {confirmEl}
+      <h1>Staff</h1>
+      {profiles.map((p, idx) => {
+        const rowKey = p.id || idx;
+        const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
+        const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
+        const open = selected === rowKey;
+        return (
+          <div key={rowKey} className="card stack" style={{ gap: '.5rem' }}>
+            <div className="row between" style={{ gap: '.5rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                className="linkbtn grow"
+                style={{ textAlign: 'left', padding: 0, textDecoration: 'none', color: 'inherit' }}
+                onClick={() => { const next = open ? null : rowKey; setSelected(next); if (next !== null) { reloadProfiles(); reloadDocs(); } }}
+              >
+                <strong>{p.business_name || p.mobile || p.email || 'User'}</strong>
+                <div className="small muted">{p.mobile || p.email} · {p.status || 'pending'}</div>
+              </button>
+              <select
+                aria-label="User role"
+                value={curRole}
+                onChange={(e) => changeRole(p, e.target.value)}
+                style={{ width: 'auto', minHeight: 36 }}
+              >
+                <option value="vendor">Vendor</option>
+                <option value="admin">Admin</option>
+                <option value="super_admin">Super Admin</option>
+              </select>
+            </div>
+            {open && (
+              <div className="stack small" style={{ gap: '.25rem', paddingTop: '.45rem', borderTop: '1px solid #e2e8f0' }}>
+                <div><b>Business:</b> {p.business_name || '—'}</div>
+                <div><b>Mobile:</b> {p.mobile || '—'}</div>
+                <div><b>Email:</b> {p.email || '—'}</div>
+                <div><b>City:</b> {p.city || '—'}</div>
+                <div><b>PAN:</b> {p.pan || '—'}</div>
+                <div><b>GST:</b> {p.gst || '—'}</div>
+                <div><b>Status:</b> {p.status || '—'}</div>
+                <div><b>Documents:</b> {userDocs.length > 0 ? userDocs.map((d) => d.kind).join(', ') : 'None'}</div>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
