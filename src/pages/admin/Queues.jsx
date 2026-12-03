@@ -494,6 +494,21 @@ export function Settings({ me }) {
   };
   const addLoc = async (ev) => { ev.preventDefault(); if (!loc.name.trim()) return; await db.from('parking_locations').insert({ ...loc, slots: Number(loc.slots), max_days: Number(loc.max_days), active: true }); setLoc({ ...loc, name: '', address: '', map_url: '' }); };
   const saveEnq = async (ev) => { ev.preventDefault(); if (e.total === '') return; await db.from('enquiry_weekly').delete({ eq: { category: e.category, week_start: e.week_start } }); await db.from('enquiry_weekly').insert({ category: e.category, week_start: e.week_start, total: Number(e.total) }); await audit(me, 'set_enquiries', e.category); setE({ ...e, total: '' }); };
+  const [newAdm, setNewAdm] = useState({ email: '', password: '', mobile: '', role: 'admin' });
+  const addAdmin = async (ev) => {
+    ev.preventDefault();
+    if (!newAdm.email.trim() || !newAdm.password.trim()) return;
+    if (!(await need())) return;
+    await db.from('admin_users').insert({
+      email: newAdm.email.trim().toLowerCase(),
+      password_hash: newAdm.password,
+      mobile: newAdm.mobile.trim() ? `91${newAdm.mobile.replace(/\D/g, '').slice(-10)}` : null,
+      role: newAdm.role,
+      created_by: me.id,
+    });
+    await audit(me, `add_${newAdm.role}`, newAdm.email.trim());
+    setNewAdm({ email: '', password: '', mobile: '', role: 'admin' });
+  };
   const setRole = async (p, role) => { if (!(await need())) return; await db.from('profiles').update({ role }, { eq: { id: p.id } }); await audit(me, `role_${role}`, p.id); };
   return (
     <div className="stack">{dlg}<h1>Settings</h1>
@@ -511,7 +526,23 @@ export function Settings({ me }) {
         {(locs || []).map((l) => <div key={l.id} className="row between"><span>{l.name} <span className="small muted">{l.address}</span></span><button className="btn small" onClick={() => db.from('parking_locations').update({ active: !l.active }, { eq: { id: l.id } })}>{l.active ? 'Close' : 'Open'}</button></div>)}
         <form onSubmit={addLoc} className="stack"><input aria-label="Yard name" placeholder="Yard name" value={loc.name} onChange={(x) => setLoc({ ...loc, name: x.target.value })} /><input aria-label="Address" placeholder="Address" value={loc.address} onChange={(x) => setLoc({ ...loc, address: x.target.value })} /><input aria-label="Map link" placeholder="Map link (optional)" value={loc.map_url} onChange={(x) => setLoc({ ...loc, map_url: x.target.value })} />
           <div className="grid2"><input aria-label="Slots" type="number" value={loc.slots} onChange={(x) => setLoc({ ...loc, slots: x.target.value })} /><input aria-label="Max days" type="number" value={loc.max_days} onChange={(x) => setLoc({ ...loc, max_days: x.target.value })} /></div><button className="btn small">Add yard</button></form></section>
-      <section className="card stack"><h2>Roles</h2><p className="small muted">Every user starts as a Vendor on first login. Promote or change any user&apos;s role here.</p>
+      <section className="card stack"><h2>Roles</h2><p className="small muted">Every user starts as a Vendor on first login. Promote or add new Admin / Super Admin credentials here.</p>
+        {me.role === 'super_admin' && (
+          <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem', paddingBottom: '.5rem', borderBottom: '1px solid #e2e8f0' }}>
+            <div className="grid2">
+              <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
+              <input aria-label="Admin password" type="password" placeholder="Password" value={newAdm.password} onChange={(x) => setNewAdm({ ...newAdm, password: x.target.value })} required />
+            </div>
+            <div className="grid2">
+              <input aria-label="Admin mobile" type="tel" placeholder="Mobile (optional)" value={newAdm.mobile} onChange={(x) => setNewAdm({ ...newAdm, mobile: x.target.value })} />
+              <select aria-label="New admin role" value={newAdm.role} onChange={(x) => setNewAdm({ ...newAdm, role: x.target.value })}>
+                <option value="admin">Admin</option>
+                <option value="super_admin">Super Admin</option>
+              </select>
+            </div>
+            <button className="btn small primary">Add Admin</button>
+          </form>
+        )}
         {(staff || []).map((p) => {
           const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
           return (

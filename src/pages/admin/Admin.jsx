@@ -8,16 +8,16 @@ import { evaluateHealth } from '../../../shared/health.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings } from './Queues.jsx';
 
 const TABS = [
-  ['owners', 'Owner approvals', Owners, ['admin', 'kyc']],
-  ['machines', 'Machine requests', Machines, ['admin']],
-  ['tech', 'Technician requests', Technician, ['admin']],
-  ['operator', 'Operator requests', Operator, ['admin']],
-  ['parking', 'Parking requests', Parking, ['admin']],
-  ['chat', 'Flagged chat', Chat, ['admin', 'moderator']],
-  ['photos', 'Flagged photos', Photos, ['admin']],
-  ['expert', 'Expert questions', Expert, ['admin', 'moderator', 'expert']],
-  ['orders', 'Orders and advices', Orders, ['admin']],
-  ['settings', 'Settings', Settings, ['admin']],
+  ['owners', 'Owner approvals', Owners, ['super_admin', 'admin', 'kyc']],
+  ['machines', 'Machine requests', Machines, ['super_admin', 'admin']],
+  ['tech', 'Technician requests', Technician, ['super_admin', 'admin']],
+  ['operator', 'Operator requests', Operator, ['super_admin', 'admin']],
+  ['parking', 'Parking requests', Parking, ['super_admin', 'admin']],
+  ['chat', 'Flagged chat', Chat, ['super_admin', 'admin', 'moderator']],
+  ['photos', 'Flagged photos', Photos, ['super_admin', 'admin']],
+  ['expert', 'Expert questions', Expert, ['super_admin', 'admin', 'moderator', 'expert']],
+  ['orders', 'Orders and advices', Orders, ['super_admin', 'admin']],
+  ['settings', 'Settings', Settings, ['super_admin', 'admin']],
 ];
 
 export default function Admin() {
@@ -142,9 +142,11 @@ function AdminTabs({ allowed, current, setTab, counts }) {
 
 // ------------------------------------------------------------------ step 1: email and password
 function StaffLogin({ notStaff }) {
-  const [f, setF] = useState({ email: '', password: '', trust: false });
+  const [mode, setMode] = useState('email'); // 'email' | 'otp'
+  const [f, setF] = useState({ email: '', password: '', mobile: '', code: '', sent: false, trust: false });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const submit = async (e) => {
+
+  const submitEmail = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       await db.auth.staffLogin(f.email.trim(), f.password);
@@ -152,19 +154,64 @@ function StaffLogin({ notStaff }) {
     } catch (x) { setErr(/invalid/i.test(x.message) ? 'Email or password is not right.' : x.message); }
     setBusy(false);
   };
+
+  const sendOtp = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try {
+      const digits = f.mobile.replace(/\D/g, '').slice(-10);
+      if (digits.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
+      const mobile = `91${digits}`;
+      const rows = await db.from('profiles').select({ eq: { mobile } }).catch(() => []);
+      const allowed = (rows || []).some((p) => p.role === 'admin' || p.role === 'super_admin');
+      if (!allowed) throw new Error('Not authorised for admin login.');
+      await db.auth.sendOtp(mobile);
+      setF((s) => ({ ...s, sent: true }));
+    } catch (x) { setErr(x.message || 'Not authorised for admin login.'); }
+    setBusy(false);
+  };
+
+  const verifyOtp = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try {
+      const digits = f.mobile.replace(/\D/g, '').slice(-10);
+      const mobile = `91${digits}`;
+      await db.auth.verifyOtp(mobile, f.code.trim(), {});
+      const rows = await db.from('profiles').select({ eq: { mobile } }).catch(() => []);
+      const allowed = (rows || []).some((p) => p.role === 'admin' || p.role === 'super_admin');
+      if (!allowed) {
+        await db.auth.signOut().catch(() => {});
+        throw new Error('Not authorised for admin login.');
+      }
+    } catch (x) { setErr(x.message || 'Not authorised for admin login.'); }
+    setBusy(false);
+  };
+
   return (
     <main className="wrap nobar stack" style={{ maxWidth: 420, margin: '0 auto', paddingTop: '2rem' }}>
       <DemoFlag />
       <Brand to={null} admin onLight />
-      <h1>Staff Login</h1>
-      {notStaff && <div className="alert-error">This account is not a staff account.</div>}
-      <form onSubmit={submit} className="stack">
-        <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-        <div><label htmlFor="ap">Password</label><input id="ap" type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
-        <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" checked={f.trust} onChange={(e) => setF({ ...f, trust: e.target.checked })} /> Trust this device for 30 days</label>
-        {err && <div className="field-error" role="alert">{err}</div>}
-        <button className="btn primary block" disabled={busy}>Continue</button>
-      </form>
+      <h1>Admin &amp; Super Admin Login</h1>
+      {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: 12 }}>
+        <button type="button" onClick={() => { setMode('email'); setErr(''); }} style={{ padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: mode === 'email' ? '#fff' : 'transparent', color: mode === 'email' ? '#0f172a' : '#64748b' }}>Email &amp; Password</button>
+        <button type="button" onClick={() => { setMode('otp'); setErr(''); }} style={{ padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: mode === 'otp' ? '#fff' : 'transparent', color: mode === 'otp' ? '#0f172a' : '#64748b' }}>Mobile &amp; OTP</button>
+      </div>
+      {mode === 'email' ? (
+        <form onSubmit={submitEmail} className="stack">
+          <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+          <div><label htmlFor="ap">Password</label><input id="ap" type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
+          <label className="row" style={{ fontWeight: 400 }}><input type="checkbox" checked={f.trust} onChange={(e) => setF({ ...f, trust: e.target.checked })} /> Trust this device for 30 days</label>
+          {err && <div className="field-error" role="alert">{err}</div>}
+          <button className="btn primary block" disabled={busy}>Continue</button>
+        </form>
+      ) : (
+        <form onSubmit={f.sent ? verifyOtp : sendOtp} className="stack">
+          <div><label htmlFor="am">Mobile Number</label><input id="am" type="tel" inputMode="numeric" placeholder="10-digit mobile number" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} /></div>
+          {f.sent && <div><label htmlFor="ac">OTP Code</label><input id="ac" inputMode="numeric" placeholder="6-digit OTP" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} /></div>}
+          {err && <div className="field-error" role="alert">{err}</div>}
+          <button className="btn primary block" disabled={busy}>{f.sent ? 'Verify & Log In' : 'Send OTP'}</button>
+        </form>
+      )}
       {DEMO && <p className="small muted">Demo: any email and password. Then use the code 123456.</p>}
       <p className="small"><Link to="/">← RIGR</Link></p>
     </main>

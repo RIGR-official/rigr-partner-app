@@ -3801,9 +3801,11 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 .auth-page .topbar,
-.lp-page .topbar {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+.lp-page .topbar,
+.topbar:has(+ .lp-hero),
+.topbar:has(+ .auth-banner) {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
   border-bottom: 0 !important;
 }
 

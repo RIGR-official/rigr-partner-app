@@ -6,6 +6,18 @@
 create extension if not exists pgcrypto;
 
 -- ============================================================ people
+create table if not exists admin_users (
+  id uuid primary key default gen_random_uuid(),
+  email text unique not null,
+  password_hash text not null,
+  mobile text,
+  role text not null default 'admin' check (role in ('admin', 'super_admin')),
+  created_by uuid references profiles(id),
+  created_at timestamptz not null default now()
+);
+alter table admin_users enable row level security;
+create policy admin_users_super_only on admin_users for all using (is_super_admin()) with check (is_super_admin());
+
 create table if not exists alias_pool (
   id uuid primary key default gen_random_uuid(),
   alias text not null unique,
