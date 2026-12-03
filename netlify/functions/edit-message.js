@@ -1,5 +1,5 @@
 // Moderated message edit endpoint — updates only the targeted community's messages table.
-import { authed, fail, json, readJson, sbAdmin } from './_lib.js';
+import { authed, fail, json, readJson, sbAdmin, throttle } from './_lib.js';
 import { maskText, moderate } from './_moderation.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
 
@@ -12,6 +12,7 @@ export default async (req) => {
     if (!ctx) return fail(401, 'Please log in.');
     const { profile, user } = ctx;
     if (profile.status !== 'approved' || !profile.alias_id) return fail(403, 'Your account is not active yet.');
+    if (!throttle(`edit:${user.id}`, 15, 60e3)) return fail(429, 'Too many edits. Please wait a moment.');
     const sb = sbAdmin();
 
     const b = await readJson(req, 4000);

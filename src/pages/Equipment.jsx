@@ -69,8 +69,9 @@ export function readiness(m, photos, proofs) {
 export default function EquipmentList() {
   useLang();
   const { profile, isAdmin } = useAuth();
-  const { rows: machines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false] } : { eq: { owner_id: profile.id }, order: ['created_at', false] });
-  const { rows: photos } = useRows('equipment_photos');
+  const { rows: machines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false], limit: 100 } : { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 100 });
+  const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
+  const { rows: photos } = useRows('equipment_photos', machineIds.length ? { eq: { equipment_id: machineIds }, limit: 400 } : { limit: 0 }, [machineIds.join(',')]);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id } });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id } });
   const [, setToast, toastEl] = useToast();

@@ -80,3 +80,25 @@ export function isAllowedLink(link) {
     return ALLOWED_LINK_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
   } catch { return false; }
 }
+
+const NUM_WORD_SET = new Set(Object.keys(NUMBER_WORDS).concat(['oh']));
+export function hasPersonalInfo(raw) {
+  const s = String(raw || '');
+  if (!s.trim()) return false;
+  const compactDigits = s.replace(/[\s\-._()]+/g, '');
+  if (/\d{7,}/.test(compactDigits)) return true;
+  if (/\S+@\S+\.\S+/i.test(s)) return true;
+  if (/@\s*(gmail|yahoo|outlook|hotmail|icloud|proton)\b/i.test(s)) return true;
+  if (/\b(gmail|yahoo|outlook|hotmail|icloud|proton)\s*(\.|dot|\s)\s*com\b/i.test(s)) return true;
+  const words = s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  let run = 0;
+  for (const w of words) {
+    if (NUM_WORD_SET.has(w) || /^\d$/.test(w)) {
+      run += 1;
+      if (run >= 5) return true;
+    } else {
+      run = 0;
+    }
+  }
+  return false;
+}

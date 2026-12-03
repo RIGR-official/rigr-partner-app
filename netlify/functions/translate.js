@@ -1,4 +1,5 @@
-import { authed, env, json, readJson } from './_lib.js';
+import { authed, env, json, readJson, throttle } from './_lib.js';
+import { underCap } from './_moderation.js';
 
 const SYSTEM = `You translate short messages between English and everyday spoken Hindi for Indian heavy-equipment owners.
 Rules:
@@ -10,6 +11,7 @@ export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const ctx = await authed(req);
   if (!ctx) return json({ error: 'Unauthorized' }, 401);
+  if (!throttle(`tr:${ctx.user.id}`, 30, 60e3)) return json({ error: 'Slow down.' }, 429);
 
   const body = await readJson(req, 4096).catch(() => null);
   const text = String(body?.text || '').trim();
@@ -18,10 +20,12 @@ export default async (req) => {
 
   const apiKey = env('ANTHROPIC_API_KEY');
   if (!apiKey) return json({ error: 'Anthropic API key not configured' }, 503);
+  if (!(await underCap())) return json({ error: 'Monthly translation limit reached' }, 429);
 
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',

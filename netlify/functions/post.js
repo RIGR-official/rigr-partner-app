@@ -40,6 +40,7 @@ export default async (req) => {
       if (!uuidRe.test(String(b.threadId || ''))) return fail(400, 'Unknown post.');
       const { data } = await sb.from(tbl.threads).select('*').eq('id', b.threadId).maybeSingle();
       if (!data || data.status !== 'ok') return fail(400, 'This post is not available.');
+      if (data.replies_locked) return fail(403, 'Replies are locked.');
       thread = data;
       tbl = getCommunityTables(thread.room_id || b.roomId);
       if (b.parentId) {

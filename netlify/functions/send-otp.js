@@ -8,7 +8,8 @@ export default async (req) => {
     const { mobile: raw } = await readJson(req, 500);
     const mobile = normMobile(raw);
     if (!mobile) return fail(400, 'Enter a 10-digit Indian mobile number.');
-    if (!throttle(`otp-ip:${ipOf(req)}`, 10, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
+    // Allow CGNAT / shared office IPs (250/hr), while keeping per-mobile limits (3/hr, 25s cooldown) strict below
+    if (!throttle(`otp-ip:${ipOf(req)}`, 250, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
     const sb = sbAdmin();
     const { data: row } = await sb.from('otp_codes').select('sent_at').eq('mobile', mobile).maybeSingle();
     const now = Date.now();

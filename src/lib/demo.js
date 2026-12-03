@@ -321,11 +321,13 @@ export const demo = {
       const tagged = [...new Set([...(body.autoTag ? [body.autoTag] : []), ...(body.tagged || []).slice(0, 3)])];
       const tbl = getCommunityTables(body.roomId);
       if (body.title) {
-        const row = { id: uid(), room_id: body.roomId, author_id: me, title: body.title, body: body.text, kind: 'post', pinned: false, status, reply_count: 0, last_activity: nowIso(), created_at: nowIso() };
+        const row = { id: uid(), room_id: body.roomId, author_id: me, title: body.title, body: body.text, kind: 'post', pinned: false, replies_locked: false, status, reply_count: 0, last_activity: nowIso(), created_at: nowIso() };
         d[tbl.threads] = [...(d[tbl.threads] || []), row];
         d.threads.push(row);
         save(d); emit(tbl.threads); emit('threads'); return { ok: true, verdict, id: row.id };
       }
+      const targetThread = (d[tbl.threads] || []).find((t) => t.id === body.threadId) || d.threads.find((t) => t.id === body.threadId);
+      if (targetThread?.replies_locked) throw new Error('Replies are locked.');
       const row = { id: uid(), thread_id: body.threadId, parent_id: body.parentId || null, author_id: me, body: body.text, status, solved: false, helpful_count: 0, tagged, edited_at: null, created_at: nowIso() };
       d[tbl.messages] = [...(d[tbl.messages] || []), row];
       d.messages.push(row);
@@ -363,6 +365,22 @@ export const demo = {
       return { ok: true, body: txt, status, edited_at: editedAt, verdict };
     }
     if (name === 'photo-check') return { ok: true };
+    if (name === 'create-admin') {
+      const caller = d.profiles.find((x) => x.id === me);
+      if (!caller || caller.role !== 'super_admin') throw new Error('Only Super Admin can add admins.');
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const role = body.role === 'super_admin' ? 'super_admin' : 'admin';
+      const mobile = body.mobile ? `91${String(body.mobile).replace(/\D/g, '').slice(-10)}` : null;
+      if (!email || password.length < 8) throw new Error('Valid email and 8+ char password required.');
+      if ((d.profiles || []).some((x) => String(x.email || '').toLowerCase() === email)) throw new Error('Email already exists.');
+      const id = uid();
+      d.profiles.push({ id, email, mobile, business_name: role === 'super_admin' ? 'RIGR Super Admin' : 'RIGR Admin', alias_id: null, status: 'approved', role, lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() });
+      d.admin_users = [...(d.admin_users || []), { id, email, mobile, role, created_by: me, created_at: nowIso() }];
+      d.audit_log.push({ id: uid(), actor_id: me, action: `add_${role}`, target: email, created_at: nowIso() });
+      save(d); emit('profiles'); emit('admin_users');
+      return { ok: true, id, email, role };
+    }
     if (name === 'verify-kyc') {
       const p = d.profiles.find((x) => x.id === me);
       const docs = (d.kyc_documents || []).filter((x) => x.owner_id === me);

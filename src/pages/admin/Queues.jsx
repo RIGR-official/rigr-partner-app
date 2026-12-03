@@ -495,19 +495,27 @@ export function Settings({ me, onlyParking = true }) {
   const addLoc = async (ev) => { ev.preventDefault(); if (!loc.name.trim()) return; await db.from('parking_locations').insert({ ...loc, slots: Number(loc.slots), max_days: Number(loc.max_days), active: true }); setLoc({ ...loc, name: '', address: '', map_url: '' }); };
   const saveEnq = async (ev) => { ev.preventDefault(); if (e.total === '') return; await db.from('enquiry_weekly').delete({ eq: { category: e.category, week_start: e.week_start } }); await db.from('enquiry_weekly').insert({ category: e.category, week_start: e.week_start, total: Number(e.total) }); await audit(me, 'set_enquiries', e.category); setE({ ...e, total: '' }); };
   const [newAdm, setNewAdm] = useState({ email: '', password: '', mobile: '', role: 'admin' });
+  const [admMsg, setAdmMsg] = useState('');
   const addAdmin = async (ev) => {
     ev.preventDefault();
-    if (!newAdm.email.trim() || !newAdm.password.trim()) return;
+    setAdmMsg('');
+    if (!newAdm.email.trim() || newAdm.password.length < 8) {
+      setAdmMsg('Enter a valid email and at least an 8-character password.');
+      return;
+    }
     if (!(await need())) return;
-    await db.from('admin_users').insert({
-      email: newAdm.email.trim().toLowerCase(),
-      password_hash: newAdm.password,
-      mobile: newAdm.mobile.trim() ? `91${newAdm.mobile.replace(/\D/g, '').slice(-10)}` : null,
-      role: newAdm.role,
-      created_by: me.id,
-    });
-    await audit(me, `add_${newAdm.role}`, newAdm.email.trim());
-    setNewAdm({ email: '', password: '', mobile: '', role: 'admin' });
+    try {
+      await db.callFn('create-admin', {
+        email: newAdm.email.trim().toLowerCase(),
+        password: newAdm.password,
+        mobile: newAdm.mobile.trim() || null,
+        role: newAdm.role,
+      });
+      setNewAdm({ email: '', password: '', mobile: '', role: 'admin' });
+      setAdmMsg('Admin account created.');
+    } catch (err) {
+      setAdmMsg(err.message || 'Could not create admin.');
+    }
   };
   const setRole = async (p, role) => { if (!(await need())) return; await db.from('profiles').update({ role }, { eq: { id: p.id } }); await audit(me, `role_${role}`, p.id); };
   return (
@@ -535,7 +543,7 @@ export function Settings({ me, onlyParking = true }) {
           <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
             <div className="grid2">
               <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
-              <input aria-label="Admin password" type="password" placeholder="Password" value={newAdm.password} onChange={(x) => setNewAdm({ ...newAdm, password: x.target.value })} required />
+              <input aria-label="Admin password" type="password" minLength={8} placeholder="Password (8+ chars)" value={newAdm.password} onChange={(x) => setNewAdm({ ...newAdm, password: x.target.value })} required />
             </div>
             <div className="grid2">
               <input aria-label="Admin mobile" type="tel" placeholder="Mobile (optional)" value={newAdm.mobile} onChange={(x) => setNewAdm({ ...newAdm, mobile: x.target.value })} />
@@ -545,6 +553,7 @@ export function Settings({ me, onlyParking = true }) {
               </select>
             </div>
             <button className="btn small primary">Add Admin</button>
+            {admMsg && <div className="small muted">{admMsg}</div>}
           </form>
         </section>
       )}
@@ -553,8 +562,8 @@ export function Settings({ me, onlyParking = true }) {
 }
 
 export function Users({ me }) {
-  const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false] });
-  const { rows: docs, reload: reloadDocs } = useRows('kyc_documents');
+  const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false], limit: 100 });
+  const { rows: docs, reload: reloadDocs } = useRows('kyc_documents', { limit: 200 });
   const [selected, setSelected] = useState(null);
   const [roleMenu, setRoleMenu] = useState(null);
   const [showSettings, setShowSettings] = useState(false);

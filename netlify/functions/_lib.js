@@ -31,7 +31,13 @@ export async function authed(req) {
 }
 export const isStaffRole = (ctx, roles) => !!ctx && roles.includes(ctx.profile.role) && ctx.aal === 'aal2';
 
-export const hmac = (value) => crypto.createHmac('sha256', env('OTP_PEPPER', 'dev-only-pepper')).update(String(value)).digest('hex');
+export const hmac = (value) => {
+  const pepper = env('OTP_PEPPER');
+  if (!pepper && (env('CONTEXT') === 'production' || env('NODE_ENV') === 'production')) {
+    throw Object.assign(new Error('Server misconfiguration: OTP_PEPPER is required.'), { status: 500 });
+  }
+  return crypto.createHmac('sha256', pepper || 'dev-only-pepper').update(String(value)).digest('hex');
+};
 export const safeEqual = (a, b) => { const x = Buffer.from(a); const y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
 // Cheap in-memory throttle per function instance (a second layer sits in the database for OTP and posts).
@@ -70,6 +76,7 @@ export async function notifyUser(userId, text, kind = 'status', refId = null) {
 export async function whatsappTemplate(to, template, params, { button = false, lang = 'en' } = {}) {
   const res = await fetch(`https://graph.facebook.com/v21.0/${env('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
     method: 'POST',
+    signal: AbortSignal.timeout(8000),
     headers: { authorization: `Bearer ${env('WHATSAPP_TOKEN')}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       messaging_product: 'whatsapp', to, type: 'template',

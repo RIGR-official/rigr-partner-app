@@ -9,7 +9,6 @@ create extension if not exists pgcrypto;
 create table if not exists admin_users (
   id uuid primary key default gen_random_uuid(),
   email text unique not null,
-  password_hash text not null,
   mobile text,
   role text not null default 'admin' check (role in ('admin', 'super_admin')),
   created_by uuid references profiles(id),
@@ -254,6 +253,7 @@ create table if not exists threads (
   body text not null,
   kind text not null default 'post' check (kind in ('post','expert','alert','success')),
   pinned boolean not null default false,
+  replies_locked boolean not null default false,
   status text not null default 'ok' check (status in ('ok','held')),
   reply_count int not null default 0,
   last_activity timestamptz not null default now(),
@@ -597,6 +597,25 @@ create policy msg_delete_own on messages for delete using (author_id = auth.uid(
 drop policy if exists thr_delete_own on threads;
 create policy thr_delete_own on threads for delete using (author_id = auth.uid());
 
+create or replace function guard_thread_lock_update() returns trigger language plpgsql set search_path = public as $$
+begin
+  if is_staff(array['admin','moderator']) or auth.role() = 'service_role' then return new; end if;
+  new.room_id := old.room_id;
+  new.author_id := old.author_id;
+  new.title := old.title;
+  new.body := old.body;
+  new.kind := old.kind;
+  new.pinned := old.pinned;
+  new.status := old.status;
+  new.reply_count := old.reply_count;
+  new.last_activity := old.last_activity;
+  return new;
+end $$;
+drop policy if exists thr_update_own on threads;
+create policy thr_update_own on threads for update using (author_id = auth.uid()) with check (author_id = auth.uid());
+drop trigger if exists thr_lock_guard on threads;
+create trigger thr_lock_guard before update on threads for each row execute function guard_thread_lock_update();
+
 -- Audit log: every staff action and every document view is recorded. Only the super admin can read it.
 drop policy if exists audit_insert on audit_log;
 create policy audit_insert on audit_log for insert with check (actor_id = auth.uid() and is_staff(array['admin','kyc','moderator','expert']));
@@ -861,6 +880,7 @@ begin
         body text not null,
         kind text not null default ''post'' check (kind in (''post'',''expert'',''alert'',''success'')),
         pinned boolean not null default false,
+        replies_locked boolean not null default false,
         status text not null default ''ok'' check (status in (''ok'',''held'')),
         reply_count int not null default 0,
         last_activity timestamptz not null default now(),
@@ -891,6 +911,10 @@ begin
     execute format('create policy thr_staff on %I for all using (is_staff(array[''admin'',''moderator''])) with check (is_staff(array[''admin'',''moderator'']))', thr);
     execute format('drop policy if exists thr_delete_own on %I', thr);
     execute format('create policy thr_delete_own on %I for delete using (author_id = auth.uid())', thr);
+    execute format('drop policy if exists thr_update_own on %I', thr);
+    execute format('create policy thr_update_own on %I for update using (author_id = auth.uid()) with check (author_id = auth.uid())', thr);
+    execute format('drop trigger if exists thr_lock_guard on %I', thr);
+    execute format('create trigger thr_lock_guard before update on %I for each row execute function guard_thread_lock_update()', thr);
 
     execute format('drop policy if exists msg_read on %I', msg);
     execute format('create policy msg_read on %I for select using ((is_approved() and (status = ''ok'' or author_id = auth.uid()) and not exists (select 1 from blocks b where b.blocker_id = auth.uid() and b.blocked_id = %I.author_id)) or is_staff(array[''admin'',''moderator'',''expert'']))', msg, msg);
@@ -913,4 +937,16 @@ begin
       begin execute format('alter publication supabase_realtime add table %I', msg); exception when duplicate_object then null; end;
     end if;
   end loop;
+end $$;
+
+-- Atomic monthly AI call counter increment
+create or replace function increment_usage_counter(p_month text, p_cap int) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare new_calls int;
+begin
+  insert into usage_counter(month, calls) values (p_month, 1)
+  on conflict (month) do update set calls = usage_counter.calls + 1
+  where usage_counter.calls < p_cap
+  returning calls into new_calls;
+  return new_calls is not null;
 end $$;

@@ -52,7 +52,13 @@ export function useRows(tableName, opts, deps = []) {
   }, [tableName, JSON.stringify(opts)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     reload();
-    return db.subscribe([tableName], reload);
+    let timer = null;
+    const debouncedReload = () => {
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; reload(); }, 250 + Math.floor(Math.random() * 400));
+    };
+    const off = db.subscribe([tableName], debouncedReload);
+    return () => { if (timer) clearTimeout(timer); off(); };
   }, [reload, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
   return { rows, error, reload };
 }

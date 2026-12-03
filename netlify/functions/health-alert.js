@@ -5,7 +5,9 @@ import { evaluateHealth } from '../../shared/health.js';
 
 export const config = { schedule: '30 3 * * *' };
 
-export default async () => {
+export default async (req) => {
+  const secret = env('CRON_SECRET');
+  if (secret && req?.headers?.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 });
   if (!(await claimRun('health-alert', 20))) return new Response('already ran recently');
   const sb = sbAdmin();
   const month = new Date().toISOString().slice(0, 7);
@@ -14,7 +16,7 @@ export default async () => {
   const [free, taken, pending, owners, held1, held2, flagged, parkingOld] = await Promise.all([
     count(sb.from('alias_pool').select('*', head).eq('status', 'free')), count(sb.from('alias_pool').select('*', head).eq('status', 'taken')),
     sb.from('profiles').select('created_at').eq('status', 'pending').order('created_at').limit(500),
-    count(sb.from('profiles').select('*', head).eq('role', 'owner')),
+    count(sb.from('profiles').select('*', head).in('role', ['owner', 'vendor'])),
     count(sb.from('threads').select('*', head).eq('status', 'held')), count(sb.from('messages').select('*', head).eq('status', 'held')),
     count(sb.from('equipment_photos').select('*', head).eq('flagged', true)),
     count(sb.from('parking_requests').select('*', head).eq('status', 'requested').lt('created_at', new Date(Date.now() - 2 * 86400e3).toISOString())),
@@ -22,7 +24,7 @@ export default async () => {
   const { data: tech } = await sb.from('technician_requests').select('id').eq('status', 'requested').lt('created_at', new Date(Date.now() - 4 * 3600e3).toISOString());
   const { data: usage } = await sb.from('usage_counter').select('calls').eq('month', month).maybeSingle();
   const { data: sizes } = await sb.rpc('storage_and_db_bytes').catch(() => ({ data: null }));
-  const { data: set } = await sb.from('app_settings').select('*');
+  const { data: set } = await sb.from('limits').select('*');
   const oldest = pending.data?.[0] ? (Date.now() - new Date(pending.data[0].created_at)) / 3600e3 : 0;
   const alerts = evaluateHealth({
     names_free: free, names_taken: taken, storage_bytes: sizes?.storage_bytes || 0, db_bytes: sizes?.db_bytes || 0, owners_total: owners,

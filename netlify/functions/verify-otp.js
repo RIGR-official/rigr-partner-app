@@ -8,7 +8,7 @@ export default async (req) => {
     const mobile = normMobile(body.mobile);
     const code = String(body.code || '');
     if (!mobile || !/^\d{6}$/.test(code)) return fail(400, 'Wrong or expired code.');
-    if (!throttle(`verify-ip:${ipOf(req)}`, 30, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
+    if (!throttle(`verify-ip:${ipOf(req)}`, 600, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
     const sb = sbAdmin();
     const { data: row } = await sb.from('otp_codes').select('*').eq('mobile', mobile).maybeSingle();
     if (!row || new Date(row.expires_at) < new Date()) return fail(400, 'Wrong or expired code.');
@@ -21,13 +21,29 @@ export default async (req) => {
 
     const email = `${mobile}@phone.rigr.invalid`;
     let { data: profile } = await sb.from('profiles').select('id, role').eq('mobile', mobile).maybeSingle();
-    if (profile && profile.role !== 'owner') return fail(403, 'This number cannot sign in this way.'); // staff never use OTP
+    if (profile && !['owner', 'vendor'].includes(profile.role)) return fail(403, 'This number cannot sign in this way.'); // staff never use vendor OTP
     if (!profile) {
+      let userId = null;
       const created = await sb.auth.admin.createUser({ email, email_confirm: true, user_metadata: { mobile } });
-      if (created.error) return fail(500, 'Could not create the account.');
-      const ins = await sb.from('profiles').insert({ id: created.data.user.id, mobile, role: 'owner', status: 'draft' }).select('id, role').single();
-      if (ins.error) return fail(500, 'Could not create the account.');
-      profile = ins.data;
+      if (created.data?.user?.id) {
+        userId = created.data.user.id;
+      } else {
+        // Handle concurrent double-tap race: recover existing auth user or profile
+        const { data: retryProf } = await sb.from('profiles').select('id, role').eq('mobile', mobile).maybeSingle();
+        if (retryProf) {
+          profile = retryProf;
+        } else {
+          const { data: listed } = await sb.auth.admin.listUsers({ page: 1, perPage: 1000 });
+          const existing = listed?.users?.find((x) => x.email === email);
+          if (!existing) return fail(500, 'Could not create the account.');
+          userId = existing.id;
+        }
+      }
+      if (!profile && userId) {
+        const ins = await sb.from('profiles').upsert({ id: userId, mobile, role: 'owner', status: 'draft' }, { onConflict: 'id' }).select('id, role').single();
+        if (ins.error) return fail(500, 'Could not create the account.');
+        profile = ins.data;
+      }
     }
     const { data: u } = await sb.auth.admin.getUserById(profile.id);
     const link = await sb.auth.admin.generateLink({ type: 'magiclink', email: u?.user?.email || email });

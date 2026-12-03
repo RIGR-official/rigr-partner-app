@@ -22,6 +22,7 @@ self.addEventListener('push', (e) => {
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = e.notification.data?.url || '/app/me';
+  const rawUrl = e.notification.data?.url;
+  const url = typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/app/me';
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => { const c = cs.find((x) => x.url.includes(self.location.origin)); if (c) { c.navigate(url); return c.focus(); } return self.clients.openWindow(url); }));
 });

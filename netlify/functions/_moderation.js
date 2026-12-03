@@ -1,7 +1,7 @@
 // The AI agent that makes every moderation decision. There is no rule list deciding anything here.
 // It sees only message text and the sender's recent messages: never names, never phone numbers of the sender.
 import crypto from 'node:crypto';
-import { normalize, digitView } from '../../shared/normalize.js';
+import { normalize, digitView, hasPersonalInfo } from '../../shared/normalize.js';
 import { env, sbAdmin } from './_lib.js';
 
 export const CATEGORIES = ['abuse', 'sexual', 'contact', 'link', 'rates', 'business', 'spam', 'other'];
@@ -21,9 +21,11 @@ Rules: block when clearly one of the above. hold only when genuinely unsure (nev
 const cache = new Map(); // verdicts reused when the same text is sent after the draft check
 const key = (raw, recent) => crypto.createHash('sha256').update(raw + '\u0000' + recent.join('\u0001')).digest('hex');
 
-async function underCap() {
+export async function underCap() {
   const cap = Number(env('ANTHROPIC_MONTHLY_CALL_CAP', '200000'));
   const month = new Date().toISOString().slice(0, 7);
+  const { data: allowed, error } = await sbAdmin().rpc('increment_usage_counter', { p_month: month, p_cap: cap });
+  if (!error && typeof allowed === 'boolean') return allowed;
   const { data } = await sbAdmin().from('usage_counter').select('calls').eq('month', month).maybeSingle();
   if ((data?.calls || 0) >= cap) return false;
   await sbAdmin().from('usage_counter').upsert({ month, calls: (data?.calls || 0) + 1 });
@@ -33,6 +35,7 @@ async function underCap() {
 // Fail closed: if the agent cannot answer quickly, the message is held and never let through.
 export async function moderate(raw, recent = []) {
   const text = String(raw || '').slice(0, 700);
+  if (hasPersonalInfo(text)) return { v: 'block', c: 'contact' };
   const rec = recent.slice(-20).map((x) => String(x).slice(0, 200));
   const k = key(text, rec);
   const hit = cache.get(k);

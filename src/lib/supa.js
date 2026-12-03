@@ -6,9 +6,9 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, FN } from './config.js';
 // unless they tick "Trust this device", which keeps it for 30 days on that device.
 const TRUST_KEY = 'rigr_trusted_until';
 const STAFF_KEY = 'rigr_staff';
-export const trustedNow = () => { try { return Number(localStorage.getItem(TRUST_KEY) || 0) > Date.now(); } catch { return false; } };
+export const trustedNow = () => false;
 const staffMode = () => { try { return localStorage.getItem(STAFF_KEY) === '1'; } catch { return false; } };
-const useLocal = () => !staffMode() || trustedNow();
+const useLocal = () => !staffMode();
 const trustedStorage = {
   getItem: (k) => (useLocal() ? localStorage.getItem(k) : sessionStorage.getItem(k)),
   setItem: (k, v) => (useLocal() ? localStorage.setItem(k, v) : sessionStorage.setItem(k, v)),
@@ -54,6 +54,20 @@ async function callFn(name, body) {
   return json;
 }
 
+const urlCache = new Map();
+const rtListeners = new Map(); // table -> Set<cb>
+let rtChannels = new Map(); // table -> RealtimeChannel (one shared channel per table app-wide)
+
+function ensureChannel(tableName) {
+  if (rtChannels.has(tableName)) return;
+  const ch = sb.channel(`rt-shared-${tableName}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: tableName }, () => {
+      rtListeners.get(tableName)?.forEach((fn) => fn(tableName));
+    })
+    .subscribe();
+  rtChannels.set(tableName, ch);
+}
+
 export const supa = {
   mode: 'supabase',
   auth: {
@@ -71,13 +85,9 @@ export const supa = {
       try { localStorage.setItem(STAFF_KEY, '1'); } catch { /* ignore */ }
       return unwrap(await sb.auth.signInWithPassword({ email, password })).session;
     },
-    // Moves the signed-in session to long-term storage for 30 days on this device.
-    async trustDevice(days = 30) {
-      try {
-        localStorage.setItem(TRUST_KEY, String(Date.now() + days * 86400000));
-        for (let i = 0; i < sessionStorage.length; i++) { const k = sessionStorage.key(i); if (k && k.startsWith('sb-')) localStorage.setItem(k, sessionStorage.getItem(k)); }
-      } catch { /* ignore */ }
-      return true;
+    // Staff sessions remain scoped to sessionStorage so high-privilege tokens never persist in localStorage.
+    async trustDevice() {
+      return false;
     },
     async mfaState() {
       const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -98,12 +108,36 @@ export const supa = {
   from: table,
   async rpc(name, args) { return unwrap(await sb.rpc(name, args)); },
   async upload(bucket, path, blob) { unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert: true, contentType: blob.type })); return path; },
-  async url(bucket, path) { const r = await sb.storage.from(bucket).createSignedUrl(path, 300); return r.data?.signedUrl || ''; },
+  async url(bucket, path) {
+    const key = `${bucket}/${path}`;
+    const hit = urlCache.get(key);
+    if (hit && hit.exp > Date.now()) return hit.url;
+    const r = await sb.storage.from(bucket).createSignedUrl(path, 300);
+    const signed = r.data?.signedUrl || '';
+    if (signed) {
+      if (urlCache.size > 500) urlCache.clear();
+      urlCache.set(key, { url: signed, exp: Date.now() + 240000 });
+    }
+    return signed;
+  },
   subscribe(tables, cb) {
-    const ch = sb.channel(`rt-${tables.join('-')}-${Math.random().toString(16).slice(2)}`);
-    tables.forEach((t) => ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => cb(t)));
-    ch.subscribe();
-    return () => { sb.removeChannel(ch); };
+    tables.forEach((t) => {
+      if (!rtListeners.has(t)) rtListeners.set(t, new Set());
+      rtListeners.get(t).add(cb);
+      ensureChannel(t);
+    });
+    return () => {
+      tables.forEach((t) => {
+        const set = rtListeners.get(t);
+        if (!set) return;
+        set.delete(cb);
+        if (set.size === 0) {
+          rtListeners.delete(t);
+          const ch = rtChannels.get(t);
+          if (ch) { sb.removeChannel(ch); rtChannels.delete(t); }
+        }
+      });
+    };
   },
   callFn,
 };

@@ -6,33 +6,9 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
+import { hasPersonalInfo } from '../../shared/normalize.js';
 import { BackBtn, Chip, PolicyFooter, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import { sendMobileNotification } from '../lib/push.js';
-
-const NUM_WORDS = new Set(['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'oh', 'ek', 'do', 'teen', 'char', 'paanch', 'chhe', 'saat', 'aath', 'nau']);
-function hasPersonalInfo(raw) {
-  const s = String(raw || '');
-  if (!s.trim()) return false;
-  // 1. Phone numbers with spaces/dashes/dots (e.g. "4 5 6 7 3 3 2 2 4 5")
-  const compactDigits = s.replace(/[\s\-._()]+/g, '');
-  if (/\d{7,}/.test(compactDigits)) return true;
-  // 2. Emails including spaced Gmail/Yahoo/etc. (e.g. "aysuhh @ gmail com")
-  if (/\S+@\S+\.\S+/i.test(s)) return true;
-  if (/@\s*(gmail|yahoo|outlook|hotmail|icloud|proton)\b/i.test(s)) return true;
-  if (/\b(gmail|yahoo|outlook|hotmail|icloud|proton)\s*(\.|dot|\s)\s*com\b/i.test(s)) return true;
-  // 3. Spelled-out number words (e.g. "seven one five four three")
-  const words = s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-  let run = 0;
-  for (const w of words) {
-    if (NUM_WORDS.has(w) || /^\d$/.test(w)) {
-      run += 1;
-      if (run >= 5) return true;
-    } else {
-      run = 0;
-    }
-  }
-  return false;
-}
 
 const MAX = 500;
 const BLOCK_TEXT = {
@@ -385,7 +361,7 @@ export function ThreadView() {
   const activeRoomId = thread.room_id || roomId;
   const isOP = (id) => id === thread.author_id;
   const iAmOP = thread.author_id === profile.id;
-  const muted = (mutes || []).length > 0;
+  const muted = !!thread.replies_locked;
 
   const send = async ({ text, tagged }) => {
     const target = replyTo;
@@ -477,9 +453,11 @@ export function ThreadView() {
   const block = async (m) => { await db.from('blocks').insert({ blocker_id: profile.id, blocked_id: m.author_id }); setToast('Blocked. You will no longer see their messages.'); };
   const report = async (m) => { await db.from('reports').insert({ message_id: m.id, reporter_id: profile.id, reason: 'reported' }); setToast('Reported to RIGR. Thank you.'); };
   const toggleMute = async () => {
-    if (muted) await db.from('thread_mutes').delete({ eq: { thread_id: threadId } });
-    else await db.from('thread_mutes').insert({ user_id: profile.id, thread_id: threadId });
-    reloadMutes();
+    try {
+      await db.from(tbl.threads).update({ replies_locked: !muted }, { eq: { id: thread.id } });
+    } catch (e) {
+      setToast(e.message || 'Could not update lock state.');
+    }
   };
 
   const toggleTranslate = async (id, raw) => {
