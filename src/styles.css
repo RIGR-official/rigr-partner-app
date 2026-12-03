@@ -3861,11 +3861,15 @@ label.row:has(input[type=checkbox]:not([role])) {
   animation: none !important;
 }
 
-.tabbar[style*="--tab-count: 3"] .tabbar-slider::before,
-.tabbar[style*="--tab-count: 3"] .tabbar-slider::after {
+.tabbar[data-admin="1"] .tabbar-slider::before,
+.tabbar[data-admin="1"] .tabbar-slider::after {
   display: none !important;
 }
 
 .admin-content {
   padding-bottom: 6.5rem !important;
+}
+
+html, body {
+  touch-action: pan-x pan-y;
 }

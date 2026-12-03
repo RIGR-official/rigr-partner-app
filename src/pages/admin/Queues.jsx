@@ -564,6 +564,7 @@ export function Users({ me }) {
   const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false] });
   const { rows: docs, reload: reloadDocs } = useRows('kyc_documents');
   const [selected, setSelected] = useState(null);
+  const [roleMenu, setRoleMenu] = useState(null);
   const [confirm, confirmEl] = useConfirm();
 
   const changeRole = async (p, nextRole) => {
@@ -575,48 +576,79 @@ export function Users({ me }) {
   };
 
   if (!profiles) return <Spinner />;
+  const activeRoleUser = roleMenu ? profiles?.find((p, idx) => `${p.id || 'u'}-${idx}` === roleMenu) : null;
   return (
     <div className="stack">
       {confirmEl}
+      {activeRoleUser && (
+        <Sheet title={`Change role · ${activeRoleUser.business_name || activeRoleUser.mobile || activeRoleUser.email || 'User'}`} onClose={() => setRoleMenu(null)}>
+          <div className="stack" style={{ gap: '.5rem' }}>
+            {[['vendor', 'Vendor'], ['admin', 'Admin'], ['super_admin', 'Super Admin']].map(([val, lbl]) => {
+              const cur = activeRoleUser.role === 'owner' ? 'vendor' : (activeRoleUser.role || 'vendor');
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  className={`btn block ${cur === val ? 'primary' : ''}`}
+                  onClick={() => { setRoleMenu(null); if (val !== cur) changeRole(activeRoleUser, val); }}
+                >
+                  {lbl}
+                </button>
+              );
+            })}
+          </div>
+        </Sheet>
+      )}
       <h1>Staff</h1>
       {profiles.map((p, idx) => {
-        const rowKey = p.id || idx;
+        const rowKey = `${p.id || 'u'}-${idx}`;
         const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
         const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
         const open = selected === rowKey;
+        const roleColors = curRole === 'super_admin'
+          ? { bg: '#fff7ed', fg: '#ea580c', bd: '#fed7aa' }
+          : curRole === 'admin'
+            ? { bg: '#eff6ff', fg: '#2563eb', bd: '#bfdbfe' }
+            : { bg: '#f1f5f9', fg: '#475569', bd: '#e2e8f0' };
+        const label = p.business_name || p.mobile || p.email || 'User';
         return (
-          <div key={rowKey} className="card stack" style={{ gap: '.5rem' }}>
-            <div className="row between" style={{ gap: '.5rem', alignItems: 'center' }}>
+          <div key={rowKey} className="card stack" style={{ gap: '.65rem', borderRadius: 16, padding: '.9rem', boxShadow: '0 4px 14px rgba(13,27,46,0.05)', overflow: 'visible', position: 'relative', zIndex: roleMenu === rowKey ? 20 : 1 }}>
+            <div className="row between" style={{ gap: '.6rem', alignItems: 'center' }}>
               <button
                 type="button"
                 className="linkbtn grow"
-                style={{ textAlign: 'left', padding: 0, textDecoration: 'none', color: 'inherit' }}
+                style={{ textAlign: 'left', padding: 0, textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: '.65rem' }}
                 onClick={() => { const next = open ? null : rowKey; setSelected(next); if (next !== null) { reloadProfiles(); reloadDocs(); } }}
               >
-                <strong>{p.business_name || p.mobile || p.email || 'User'}</strong>
-                <div className="small muted">{p.mobile || p.email} · {p.status || 'pending'}</div>
+                <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '.85rem', flexShrink: 0 }}>
+                  {String(label).slice(0, 2).toUpperCase()}
+                </span>
+                <span style={{ minWidth: 0 }}>
+                  <strong style={{ display: 'block', color: 'var(--navy)' }}>{label}</strong>
+                  <span className="small muted">{p.mobile || p.email} · {p.status || 'pending'}</span>
+                </span>
               </button>
-              <select
-                aria-label="User role"
-                value={curRole}
-                onChange={(e) => changeRole(p, e.target.value)}
-                style={{ width: 'auto', minHeight: 36 }}
-              >
-                <option value="vendor">Vendor</option>
-                <option value="admin">Admin</option>
-                <option value="super_admin">Super Admin</option>
-              </select>
+              <div style={{ position: 'relative', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)}
+                  style={{ minHeight: 34, borderRadius: 999, padding: '0 .75rem', fontSize: '.78rem', fontWeight: 700, background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '.3rem', whiteSpace: 'nowrap' }}
+                >
+                  <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
+                  <span style={{ fontSize: '.65rem' }}>▾</span>
+                </button>
+              </div>
             </div>
             {open && (
-              <div className="stack small" style={{ gap: '.25rem', paddingTop: '.45rem', borderTop: '1px solid #e2e8f0' }}>
-                <div><b>Business:</b> {p.business_name || '—'}</div>
-                <div><b>Mobile:</b> {p.mobile || '—'}</div>
-                <div><b>Email:</b> {p.email || '—'}</div>
-                <div><b>City:</b> {p.city || '—'}</div>
-                <div><b>PAN:</b> {p.pan || '—'}</div>
-                <div><b>GST:</b> {p.gst || '—'}</div>
-                <div><b>Status:</b> {p.status || '—'}</div>
-                <div><b>Documents:</b> {userDocs.length > 0 ? userDocs.map((d) => d.kind).join(', ') : 'None'}</div>
+              <div className="grid2 small" style={{ gap: '.45rem .75rem', padding: '.75rem', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div><span className="muted">Business:</span> <b>{p.business_name || '—'}</b></div>
+                <div><span className="muted">Mobile:</span> <b>{p.mobile || '—'}</b></div>
+                <div><span className="muted">Email:</span> <b>{p.email || '—'}</b></div>
+                <div><span className="muted">City:</span> <b>{p.city || '—'}</b></div>
+                <div><span className="muted">PAN:</span> <b>{p.pan || '—'}</b></div>
+                <div><span className="muted">GST:</span> <b>{p.gst || '—'}</b></div>
+                <div><span className="muted">Status:</span> <b>{p.status || '—'}</b></div>
+                <div><span className="muted">Documents:</span> <b>{userDocs.length > 0 ? userDocs.map((d) => d.kind).join(', ') : 'None'}</b></div>
               </div>
             )}
           </div>

@@ -120,7 +120,7 @@ export function TabBar({ unread = 0, isAdmin = false, isSuperAdmin = false }) {
       ];
   const activeIdx = tabs.findIndex(([to]) => (to.includes('?') ? `${loc.pathname}${loc.search}` === to : loc.pathname.startsWith(to) && !loc.search.includes('tab=users')));
   return (
-    <nav className="tabbar" aria-label="Main" style={{ '--tab-idx': Math.max(0, activeIdx), '--tab-count': tabs.length }}>
+    <nav className="tabbar" aria-label="Main" data-admin={isAdmin ? '1' : undefined} style={{ '--tab-idx': Math.max(0, activeIdx), '--tab-count': tabs.length }}>
       {activeIdx >= 0 && <span className="tabbar-slider" aria-hidden="true" />}
       {tabs.map(([to, label, d, customIcon]) => (
         <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : '')}>
