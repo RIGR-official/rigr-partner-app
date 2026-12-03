@@ -107,7 +107,12 @@ export const supa = {
   },
   from: table,
   async rpc(name, args) { return unwrap(await sb.rpc(name, args)); },
-  async upload(bucket, path, blob) { unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert: true, contentType: blob.type })); return path; },
+  async upload(bucket, path, blob) {
+    if (!blob || blob.size < 10240) throw new Error('File must be at least 10 KB.');
+    if (blob.size > 1048576) throw new Error('File must be under 1 MB.');
+    unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert: true, contentType: blob.type }));
+    return path;
+  },
   async url(bucket, path) {
     const key = `${bucket}/${path}`;
     const hit = urlCache.get(key);

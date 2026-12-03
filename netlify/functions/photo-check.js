@@ -33,7 +33,7 @@ export default async (req) => {
         await sb.from('equipment_photos').delete().eq('id', photo.id);
         return json({ rejected: true });
       }
-      if (buf.length > 4.5e6 || !env('ANTHROPIC_API_KEY')) throw new Error('skip');
+      if (buf.length < 10240 || buf.length > 1048576 || !env('ANTHROPIC_API_KEY')) throw new Error('skip');
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST', signal: AbortSignal.timeout(15000),
         headers: { 'x-api-key': env('ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },

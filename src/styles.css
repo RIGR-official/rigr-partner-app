@@ -3849,9 +3849,9 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 @media (max-width: 759px) {
-  .tabbar[style*="--tab-count: 3"] .tabbar-slider {
-    width: calc(100% / 3) !important;
-    left: calc(var(--tab-idx, 0) * (100% / 3)) !important;
+  .tabbar[data-admin="1"] .tabbar-slider {
+    width: calc((100% - 8px) / var(--tab-count, 4)) !important;
+    left: calc(4px + var(--tab-idx, 0) * ((100% - 8px) / var(--tab-count, 4))) !important;
     transform: none !important;
   }
 

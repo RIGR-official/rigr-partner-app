@@ -55,8 +55,8 @@ export default async (req) => {
       }
       const buf = Buffer.from(await file.arrayBuffer());
       const mime = detectMime(buf);
-      if (!mime || buf.length < 1024 || buf.length > 4.5e6) {
-        const reason = `Invalid or corrupt ${d.kind} file. Upload a clear JPG, PNG, WebP, or PDF.`;
+      if (!mime || buf.length < 10240 || buf.length > 1048576) {
+        const reason = `Invalid ${d.kind} file (must be 10 KB–1 MB JPG, PNG, WebP, or PDF).`;
         await sb.from('profiles').update({ status: 'rejected', reject_reason: reason }).eq('id', profile.id);
         return json({ approved: false, reason });
       }

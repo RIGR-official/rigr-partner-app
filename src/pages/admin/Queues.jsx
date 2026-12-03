@@ -73,6 +73,7 @@ export function Owners({ me }) {
           </article>
         );
       })}
+      </div>
     </div>
   );
 }
@@ -258,6 +259,7 @@ export function Technician({ me }) {
           </article>
         );
       })}
+      </div>
     </div>
   );
 }
@@ -519,20 +521,10 @@ export function Settings({ me, onlyParking = true }) {
   };
   const setRole = async (p, role) => { if (!(await need())) return; await db.from('profiles').update({ role }, { eq: { id: p.id } }); await audit(me, `role_${role}`, p.id); };
   return (
-    <div className="stack">{dlg}<h1>Settings</h1>
+    <div className="stack">{dlg}{onlyParking && <h1>Settings</h1>}
       {!onlyParking && (
-        <>
-          <section className="card stack"><h2>Limits and alerts</h2><p className="small muted">The alert panel at the top warns you as these fill up. Change them when you upgrade a plan.</p>
-            {[['storage_limit_mb', 'File storage limit (MB)'], ['db_limit_mb', 'Database limit (MB)'], ['ai_monthly_cap', 'Message checks per month'], ['names_warn', 'Warn when free names are below'], ['names_critical', 'Urgent when free names are below']].map(([k, label]) => (
-              <div key={k} className="row between"><label htmlFor={`lim-${k}`} style={{ margin: 0 }}>{label}</label><input id={`lim-${k}`} type="number" style={{ width: 130 }} defaultValue={(lim || []).find((r) => r.key === k)?.value ?? DEFAULT_LIMITS[k]} onBlur={(e) => saveLimit(k, e.target.value)} key={`${k}-${(lim || []).find((r) => r.key === k)?.value}`} /></div>
-            ))}</section>
-          <section className="card stack"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
-            <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
-          <section className="card stack"><h2>Enquiry counts (this is what the public teaser shows, only if above 12)</h2>
-            <form onSubmit={saveEnq} className="row wrap-r"><select aria-label="Category" value={e.category} onChange={(x) => setE({ ...e, category: x.target.value })} style={{ width: 'auto' }}>{EQUIPMENT_TYPES.map((c) => <option key={c}>{c}</option>)}</select><input aria-label="Week start" type="date" value={e.week_start} onChange={(x) => setE({ ...e, week_start: x.target.value })} style={{ width: 'auto' }} /><input aria-label="Real number of enquiries" type="number" placeholder="Real count" value={e.total} onChange={(x) => setE({ ...e, total: x.target.value })} style={{ width: 120 }} /><button className="btn small primary">Save</button></form>
-            <p className="small muted">Enter real counts only.</p>
-            <table className="table"><tbody>{(enq || []).map((r) => <tr key={`${r.category}${r.week_start}`}><td>{r.category}</td><td>{fmtDate(r.week_start)}</td><td>{r.total}</td></tr>)}</tbody></table></section>
-        </>
+        <section className="card stack"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
+          <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
       )}
       <section className="card stack"><h2>Parking locations</h2>
         {(locs || []).map((l) => <div key={l.id} className="row between"><span>{l.name} <span className="small muted">{l.address}</span></span><button className="btn small" onClick={() => db.from('parking_locations').update({ active: !l.active }, { eq: { id: l.id } })}>{l.active ? 'Close' : 'Open'}</button></div>)}
@@ -602,12 +594,13 @@ export function Users({ me }) {
         </Sheet>
       )}
       <div className="row between" style={{ alignItems: 'center' }}>
-        <h1 style={{ margin: 0 }}>Staff</h1>
+        <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, whiteSpace: 'nowrap' }}>{showSettings ? 'Staff Settings' : 'Staff'}</h1>
         <button type="button" className={`btn small ${showSettings ? 'primary' : ''}`} onClick={() => setShowSettings((s) => !s)}>
           {showSettings ? '← Back to Staff' : '⚙️ Settings'}
         </button>
       </div>
-      {showSettings ? <Settings me={me} onlyParking={false} /> : profiles.map((p, idx) => {
+      <div key={showSettings ? 'settings' : 'staff'} className="tw-node stack">
+        {showSettings ? <Settings me={me} onlyParking={false} /> : profiles.map((p, idx) => {
         const rowKey = `${p.id || 'u'}-${idx}`;
         const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
         const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
@@ -661,6 +654,7 @@ export function Users({ me }) {
           </div>
         );
       })}
+      </div>
     </div>
   );
 }
