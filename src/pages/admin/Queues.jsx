@@ -329,7 +329,7 @@ export function Chat({ me }) {
   const approve = async (table, x) => { await db.from(table).update({ status: 'ok' }, { eq: { id: x.id } }); await audit(me, 'approve_held', x.id); };
   const remove = async (table, x, strike) => {
     await db.from(table).delete({ eq: { id: x.id } });
-    if (strike) { const p = owners.get(x.author_id); const n = (p?.strikes || 0) + 1; await db.from('profiles').update({ strikes: n, ...(n === 2 ? { muted_until: new Date(Date.now() + 24 * 3600e3).toISOString() } : {}) }, { eq: { id: x.author_id } }); notify(x.author_id, n === 1 ? 'A reminder about the community rules.' : 'You are muted for 24 hours for breaking the community rules.'); }
+    if (strike) { const p = owners.get(x.author_id); const n = (p?.strikes || 0) + 1; await db.from('profiles').update({ strikes: n }, { eq: { id: x.author_id } }); notify(x.author_id, 'After reviewing your feedback, we got a strike for your account.'); }
     await audit(me, strike ? 'delete_and_strike' : 'delete_held', x.id);
   };
   const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };

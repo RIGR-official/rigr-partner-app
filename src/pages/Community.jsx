@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
-import { RIGR_WHATSAPP } from '../lib/config.js';
+import { EQUIPMENT_TYPES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
@@ -40,6 +40,9 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const [listening, setListening] = useState(false);
   const [cool, setCool] = useState(false);
   const [err, setErr] = useState('');
+  const [fbMsg, setFbMsg] = useState('');
+  const [fbLeaving, setFbLeaving] = useState(false);
+  useEffect(() => { setErr(''); }, [text]);
   const stop = useRef(null);
   const taRef = useRef(null);
   const seq = useRef(0);
@@ -69,7 +72,8 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
 
   const personalInfo = useMemo(() => hasPersonalInfo(full), [full]);
-  const blocked = check && check.text === full && check.v === 'block';
+  const hasBadWord = useMemo(() => /\b(fuck|shit|bitch|asshole|bastard|dick|cock|pussy|cunt|whore|slut|madarchod|behenchod|bhosdike|chutiya|gaandu|harami|kamina|randi|lund|chut)\b/i.test(full), [full]);
+  const blocked = !!text.trim() && (hasBadWord || (check && check.text === full && check.v === 'block') || /not allowed|abusive|blocked/i.test(err));
   const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !personalInfo && !tooManyTags && !cool;
 
   const mic = () => {
@@ -123,15 +127,31 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           </button>
         )}
         {blocked ? (
-          <a
-            href={`https://wa.me/${RIGR_WHATSAPP}?text=${encodeURIComponent(`Feedback on blocked message: "${full}"`)}`}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
             className="btn primary"
-            style={{ height: 42, borderRadius: 999, padding: '0 .85rem', fontSize: '.8rem', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center' }}
+            onClick={async () => {
+              try {
+                await db.from('reports').insert({ message_id: null, message_body: full, author_id: selfId, reporter_id: selfId, reason: 'blocked_word_feedback' });
+                setText('');
+                setErr('');
+                setFbLeaving(false);
+                setFbMsg('Sent to RIGR for review.');
+                setTimeout(() => setFbLeaving(true), 2700);
+                setTimeout(() => { setFbMsg(''); setFbLeaving(false); }, 3000);
+              } catch (e) {
+                setErr(e?.message || 'Could not send feedback.');
+              }
+            }}
+            aria-label="Report blocked message"
+            style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0, background: '#dc2626', borderColor: '#dc2626' }}
           >
-            Send Feedback
-          </a>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          </button>
         ) : (
           <button
             className="btn primary"
@@ -154,7 +174,15 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
         </div>
       )}
       {personalInfo && !blocked && <div className="field-error" role="alert">Personal details (phone numbers or emails) cannot be shared.</div>}
-      {blocked && <div className="field-error" role="alert">{BLOCK_TEXT[check.c] || 'This message cannot be posted.'}</div>}
+      {fbMsg && createPortal(
+        <>
+          <style>{'@keyframes rigrToastIn{from{opacity:0;transform:translate(-50%,10px) scale(.95)}to{opacity:1;transform:translate(-50%,0) scale(1)}}@keyframes rigrToastOut{from{opacity:1;transform:translate(-50%,0) scale(1)}to{opacity:0;transform:translate(-50%,10px) scale(.95)}}'}</style>
+          <div role="status" style={{ position: 'fixed', bottom: '5.75rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1000, padding: '.5rem 1.05rem', borderRadius: 999, background: '#16a34a', color: '#fff', fontSize: '.82rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '.4rem', boxShadow: '0 8px 24px rgba(22, 163, 74, 0.35)', whiteSpace: 'nowrap', animation: `${fbLeaving ? 'rigrToastOut 0.3s' : 'rigrToastIn 0.25s'} cubic-bezier(0.22, 1, 0.36, 1) forwards` }}>
+            <span aria-hidden="true">✓</span> {fbMsg}
+          </div>
+        </>,
+        document.body
+      )}
       {err && !blocked && <div className="field-error" role="alert">{err}</div>}
     </form>
   );
@@ -167,8 +195,7 @@ export default function Community() {
   const { rows: notes } = useRows('notifications', { eq: { read: false } });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingBottom: '5.5rem' }}>
-      <div className="row between"><h1 style={{ margin: 0 }}>{t('Community')}</h1><Link className="linkbtn" to="/app/community/fixes">Fixes library</Link></div>
-      {(notes || []).length > 0 && <div className="alert-ok small">You have {notes.length} new {notes.length === 1 ? 'notification' : 'notifications'}. <Link to="/app/me">See all</Link></div>}
+      <div className="row between"><h1 style={{ margin: 0 }}>{t('Community')}</h1></div>
       {!rooms ? <Spinner /> : rooms.map((r) => (
         <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
       ))}
@@ -201,6 +228,13 @@ export function Room() {
     if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
     return res;
   };
+  const isGeneral = roomId === 'general' || roomId === 'delhi' || roomId === 'delhi-ncr' || ['general', 'delhi ncr', 'delhi'].includes(room?.name?.toLowerCase()) || room?.name?.toLowerCase()?.includes('delhi');
+  const openChannel = async (title) => {
+    const existing = (threads || []).find((th) => th.title?.toLowerCase() === title.toLowerCase());
+    if (existing) { nav(`/app/community/${roomId}/t/${existing.id}`); return; }
+    const res = await db.callFn('post', { roomId, title, text: `${title} discussion` });
+    if (res?.id) nav(`/app/community/${roomId}/t/${res.id}`);
+  };
   return (
     <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
       {toastEl}
@@ -210,29 +244,83 @@ export function Room() {
           <BackBtn to="/app/community" />
           <h1 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.2 }}>{room?.name || ''}</h1>
         </div>
-        <select
-          aria-label="Sort posts"
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: '.82rem', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
-        >
-          <option value="last_activity">Most Active</option>
-          <option value="created_at">Newest</option>
-          <option value="reply_count">Most Replies</option>
-        </select>
+        {!isGeneral && (
+          <select
+            aria-label="Sort posts"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: '.82rem', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
+          >
+            <option value="last_activity">Most Active</option>
+            <option value="created_at">Newest</option>
+            <option value="reply_count">Most Replies</option>
+          </select>
+        )}
       </div>
-      {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
-        : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => setComposing(false)} />}
-      {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
-        const a = authors.byId.get(th.author_id);
-        return (
-          <Link key={th.id} to={`/app/community/${roomId}/t/${th.id}`} className="card thread">
-            <div className="row wrap-r">{th.pinned && <Chip kind="orange">Pinned</Chip>}{th.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
-            <strong>{th.title}</strong>
-            <span className="small muted">{a?.alias || 'RIGR'} · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
-          </Link>
-        );
-      })}
+      {isGeneral ? (
+        <div className="stack" style={{ gap: '12px' }}>
+          <button
+            type="button"
+            className="card"
+            style={{ width: '100%', textAlign: 'left', cursor: 'pointer', margin: 0, padding: '.9rem 1rem', background: 'linear-gradient(135deg, #fff7ed 0%, #ffffff 100%)', border: '1px solid #fed7aa', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.75rem' }}
+            onClick={() => openChannel('General Chat')}
+          >
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--navy)' }}>General Chat</div>
+              <div className="small muted" style={{ marginTop: 2 }}>Open discussion for all members</div>
+            </div>
+            <Chip kind="orange">Open</Chip>
+          </button>
+          <div className="small muted" style={{ fontWeight: 700, fontSize: '.75rem', textTransform: 'uppercase', letterSpacing: '.05em', paddingTop: 4 }}>Machine Channels</div>
+          <div style={{ columnCount: 2, columnGap: '10px' }}>
+            {EQUIPMENT_TYPES.map((type, i) => {
+              const th = (threads || []).find((x) => x.title?.toLowerCase() === type.toLowerCase());
+              const count = th?.reply_count || 0;
+              const padY = i % 3 === 0 ? '1.15rem' : i % 2 === 0 ? '.95rem' : '.75rem';
+              const palette = [
+                ['#fff7ed', '#fed7aa', '#c2410c'],
+                ['#eff6ff', '#bfdbfe', '#1d4ed8'],
+                ['#ecfdf5', '#a7f3d0', '#047857'],
+                ['#fdf4ff', '#f5d0fe', '#a21caf'],
+                ['#fefce8', '#fef08a', '#a16207'],
+                ['#f0f9ff', '#bae6fd', '#0369a1'],
+                ['#fff1f2', '#fecdd3', '#be123c'],
+                ['#f5f3ff', '#ddd6fe', '#6d28d9'],
+              ];
+              const [bg, border, accent] = palette[i % palette.length];
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  className="card"
+                  style={{ width: '100%', breakInside: 'avoid', margin: '0 0 10px 0', textAlign: 'left', cursor: 'pointer', padding: `${padY} .9rem`, display: 'flex', flexDirection: 'column', gap: '.4rem', background: bg, border: `1px solid ${border}` }}
+                  onClick={() => openChannel(type)}
+                >
+                  <span style={{ fontWeight: 700, fontSize: '.95rem', color: '#0f172a', lineHeight: 1.25 }}>{type}</span>
+                  <span style={{ fontSize: '.78rem', fontWeight: 600, color: accent }}>
+                    {count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'} →` : 'Join chat →'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <>
+          {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
+            : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => setComposing(false)} />}
+          {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
+            const a = authors.byId.get(th.author_id);
+            return (
+              <Link key={th.id} to={`/app/community/${roomId}/t/${th.id}`} className="card thread">
+                <div className="row wrap-r">{th.pinned && <Chip kind="orange">Pinned</Chip>}{th.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
+                <strong>{th.title}</strong>
+                <span className="small muted">{a?.alias || 'RIGR'} · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
+              </Link>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
@@ -395,14 +483,13 @@ export function ThreadView() {
     setPending((p) => [...p, { key, text, parentId, state: 'sent' }]); // single tick: instantly visible to the sender
     setReplyTo(null);
     const res = await db.callFn('post', { roomId: activeRoomId, threadId, parentId, text, tagged, autoTag: target?.author_id });
-    setPending((p) => p.filter((x) => x.key !== key));
+    setTimeout(() => setPending((p) => p.filter((x) => x.key !== key)), 120);
     if (res.ok === false) return res;
     if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
     else {
       if (tagged?.length > 0) {
         sendMobileNotification('RIGR Community', `${profile.alias || 'Someone'} mentioned you in a chat`);
       }
-      if (target?.alias) setToast(`Reply sent to @${target.alias}`);
     }
     return res;
   };
@@ -476,7 +563,7 @@ export function ThreadView() {
     }
   };
   const block = async (m) => { await db.from('blocks').insert({ blocker_id: profile.id, blocked_id: m.author_id }); setToast('Blocked. You will no longer see their messages.'); };
-  const report = async (m) => { await db.from('reports').insert({ message_id: m.id, message_body: m.body, author_id: m.author_id, reporter_id: profile.id, reason: 'reported' }); setToast('Reported to RIGR. Thank you.'); };
+  const report = async (m) => { await db.from('reports').insert({ message_id: m.id, message_body: m.body, author_id: m.author_id, reporter_id: profile.id, reason: 'reported' }); setToast('Thank you for reporting. RIGR will review it and if they found any abusive words then they got the strike.', 5000); };
   const toggleMute = async () => {
     try {
       await db.from(tbl.threads).update({ replies_locked: !muted }, { eq: { id: thread.id } });
@@ -503,7 +590,7 @@ export function ThreadView() {
 
   const initials = (name) => String(name || 'M').replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'M';
 
-  const Node = ({ m, depth }) => {
+  const renderNode = (m, depth = 0) => {
     const a = authors.byId.get(m.author_id);
     const mine = m.author_id === profile.id;
     const kids = tree.get(m.id) || [];
@@ -515,7 +602,7 @@ export function ThreadView() {
     const pend = pending.filter((p) => p.parentId === m.id);
     const hasChildren = shown.length > 0 || pend.length > 0;
     return (
-      <div className={`tw-node ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
+      <div key={m.id} className={`tw-node ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
         <div className="tw-row">
           <div className="tw-gutter">
             <div className={`tw-avatar ${a?.is_expert ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
@@ -568,7 +655,7 @@ export function ThreadView() {
             </div>
             {hasChildren && (
               <div className="tw-children" style={depth >= 1 ? { paddingLeft: 0, marginLeft: 0, borderLeft: 'none' } : undefined}>
-                {shown.map((k) => <Node key={k.id} m={k} depth={1} />)}
+                {shown.map((k) => renderNode(k, 1))}
                 {pend.map((p) => <PendingMsg key={p.key} p={p} />)}
                 {collapsed && <button className="linkbtn small" onClick={() => setOpen({ ...open, [key]: true })}>Show {kids.length - 2} more {kids.length - 2 === 1 ? 'reply' : 'replies'}</button>}
               </div>
@@ -639,7 +726,7 @@ export function ThreadView() {
       </div>
       {(roots.length > 0 || rootPending.length > 0) && (
         <div className="tw-feed">
-          {(isPaginated ? roots.slice(0, visibleCount) : roots).map((m) => <Node key={m.id} m={m} depth={0} />)}
+          {(isPaginated ? roots.slice(0, visibleCount) : roots).map((m) => renderNode(m, 0))}
           {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
           {hasMore && (
             <div ref={loadMoreRef} style={{ padding: '.75rem 0', display: 'flex', justifyContent: 'center' }}>

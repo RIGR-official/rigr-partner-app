@@ -136,7 +136,7 @@ export default function EquipmentList() {
 
         {hero && (
           <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Thumb path={hero.path} alt={preview.make_model} />
             </div>
             {previewPhotos.length > 1 && (
@@ -190,24 +190,6 @@ export default function EquipmentList() {
             ))}
           </div>
         </div>
-        {fullPhoto && (
-          <div
-            onClick={() => setFullPhoto(null)}
-            style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-          >
-            <button
-              type="button"
-              aria-label="Close image"
-              onClick={() => setFullPhoto(null)}
-              style={{ position: 'fixed', top: 16, right: 16, width: 40, height: 40, borderRadius: '999px', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '1.2rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              ✕
-            </button>
-            <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: '94vw', maxHeight: '88vh' }}>
-              <Thumb path={fullPhoto} alt={preview.make_model} />
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -261,7 +243,7 @@ export default function EquipmentList() {
 
         {hero && (
           <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Thumb path={hero.path} alt={preview.make_model} />
             </div>
             {previewPhotos.length > 1 && (
@@ -315,24 +297,6 @@ export default function EquipmentList() {
             ))}
           </div>
         </div>
-        {fullPhoto && (
-          <div
-            onClick={() => setFullPhoto(null)}
-            style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-          >
-            <button
-              type="button"
-              aria-label="Close image"
-              onClick={() => setFullPhoto(null)}
-              style={{ position: 'fixed', top: 16, right: 16, width: 40, height: 40, borderRadius: '999px', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '1.2rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              ✕
-            </button>
-            <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: '94vw', maxHeight: '88vh' }}>
-              <Thumb path={fullPhoto} alt={preview.make_model} />
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -460,7 +424,7 @@ function TechSheet({ machine, onClose }) {
 
         {hero && (
           <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Thumb path={hero.path} alt={preview.make_model} />
             </div>
             {previewPhotos.length > 1 && (
@@ -514,24 +478,6 @@ function TechSheet({ machine, onClose }) {
             ))}
           </div>
         </div>
-        {fullPhoto && (
-          <div
-            onClick={() => setFullPhoto(null)}
-            style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-          >
-            <button
-              type="button"
-              aria-label="Close image"
-              onClick={() => setFullPhoto(null)}
-              style={{ position: 'fixed', top: 16, right: 16, width: 40, height: 40, borderRadius: '999px', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '1.2rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              ✕
-            </button>
-            <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: '94vw', maxHeight: '88vh' }}>
-              <Thumb path={fullPhoto} alt={preview.make_model} />
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -587,7 +533,7 @@ function OpSheet({ machine, onClose }) {
 
         {hero && (
           <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Thumb path={hero.path} alt={preview.make_model} />
             </div>
             {previewPhotos.length > 1 && (
@@ -641,24 +587,6 @@ function OpSheet({ machine, onClose }) {
             ))}
           </div>
         </div>
-        {fullPhoto && (
-          <div
-            onClick={() => setFullPhoto(null)}
-            style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
-          >
-            <button
-              type="button"
-              aria-label="Close image"
-              onClick={() => setFullPhoto(null)}
-              style={{ position: 'fixed', top: 16, right: 16, width: 40, height: 40, borderRadius: '999px', border: '1px solid rgba(255,255,255,0.35)', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '1.2rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            >
-              ✕
-            </button>
-            <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: '94vw', maxHeight: '88vh' }}>
-              <Thumb path={fullPhoto} alt={preview.make_model} />
-            </div>
-          </div>
-        )}
       </div>
     );
   }
