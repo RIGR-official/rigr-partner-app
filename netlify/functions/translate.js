@@ -7,6 +7,8 @@ Rules:
 - When translating to English (targetLang="en"), use clear, natural, everyday English.
 - Return ONLY the translated text, with no quotes, labels, or explanation.`;
 
+const trCache = new Map();
+
 export default async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const ctx = await authed(req);
@@ -17,6 +19,8 @@ export default async (req) => {
   const text = String(body?.text || '').trim();
   const targetLang = body?.targetLang === 'en' ? 'en' : 'hi';
   if (!text || text.length > 2000) return json({ error: 'Invalid text' }, 400);
+  const cacheKey = `${targetLang}:${text}`;
+  if (trCache.has(cacheKey)) return json({ text: trCache.get(cacheKey), cached: true });
 
   const apiKey = env('OPENAI_API_KEY');
   if (!apiKey) return json({ error: 'OpenAI API key not configured' }, 503);
@@ -43,7 +47,9 @@ export default async (req) => {
     if (!res.ok) return json({ error: 'Translation failed' }, 502);
     const data = await res.json();
     const out = (data?.choices?.[0]?.message?.content || '').trim();
-    return json({ text: out || text });
+    const result = out || text;
+    trCache.set(cacheKey, result);
+    return json({ text: result });
   } catch {
     return json({ error: 'Translation failed' }, 502);
   }

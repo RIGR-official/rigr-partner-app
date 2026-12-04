@@ -575,12 +575,25 @@ export function ThreadView() {
   const toggleTranslate = async (id, raw) => {
     const cur = tr[id];
     if (cur?.text) { setTr((s) => ({ ...s, [id]: { ...cur, shown: !cur.shown } })); return; }
-    setTr((s) => ({ ...s, [id]: { busy: true } }));
     const isHindi = /[\u0900-\u097F]/.test(raw);
     const tl = isHindi ? 'en' : 'hi';
+    const cacheKey = `${tl}:${raw}`;
+    try {
+      const saved = JSON.parse(localStorage.getItem('rigr_tr_cache') || '{}');
+      if (saved[cacheKey]) {
+        setTr((s) => ({ ...s, [id]: { text: saved[cacheKey], shown: true, busy: false } }));
+        return;
+      }
+    } catch { /* ignore */ }
+    setTr((s) => ({ ...s, [id]: { busy: true } }));
     try {
       const res = await db.callFn('translate', { text: raw, targetLang: tl });
       const out = res?.text || raw;
+      try {
+        const saved = JSON.parse(localStorage.getItem('rigr_tr_cache') || '{}');
+        saved[cacheKey] = out;
+        localStorage.setItem('rigr_tr_cache', JSON.stringify(saved));
+      } catch { /* ignore */ }
       setTr((s) => ({ ...s, [id]: { text: out, shown: true, busy: false } }));
     } catch {
       setTr((s) => ({ ...s, [id]: { busy: false } }));

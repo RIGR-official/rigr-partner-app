@@ -782,7 +782,7 @@ export function Users({ me }) {
       <div className="row between" style={{ alignItems: 'center' }}>
         <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, whiteSpace: 'nowrap' }}>{showSettings ? 'Staff Settings' : 'Staff'}</h1>
         <button type="button" className={`btn small ${showSettings ? 'primary' : ''}`} onClick={() => setShowSettings((s) => !s)}>
-          {showSettings ? '← Back to Staff' : '⚙️ Settings'}
+          {showSettings ? 'Back to Staff' : '⚙️ Settings'}
         </button>
       </div>
       <div key={showSettings ? 'settings' : 'staff'} className="tw-node stack">

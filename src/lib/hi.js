@@ -95,7 +95,7 @@ export const HI = {
   'and': 'और',
   'Submit': 'जमा करें',
   'Back': 'पीछे',
-  '← Back': '← पीछे',
+  '← Back': 'पीछे',
   'Continue': 'आगे',
   'File is over 5 MB. Upload a smaller photo or PDF.': 'फ़ाइल 5 MB से बड़ी है। छोटी फ़ोटो या PDF डालें।',
   'That file is too large. Please use a photo or PDF under 12 MB.': 'फ़ाइल बहुत बड़ी है। 12 MB से छोटी फ़ोटो या PDF डालें।',

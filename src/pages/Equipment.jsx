@@ -5,7 +5,7 @@ import { EQUIPMENT_TYPES, CITIES } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
-import { BackBtn, Chip, Sheet, Spinner, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', paused: 'Paused', rejected: 'Needs changes' };
 const BRAND_VEHICLES = {
@@ -80,6 +80,8 @@ export default function EquipmentList() {
   const [preview, setPreview] = useState(null);
   const [fullPhoto, setFullPhoto] = useState(null);
   const [disabledPopup, setDisabledPopup] = useState(null);
+  const [dateSheet, setDateSheet] = useState(null);
+  useEffect(() => { if (preview) window.scrollTo(0, 0); }, [preview]);
 
   const [opt, setOpt] = useState({});
   const toggle = async (m) => {
@@ -130,7 +132,7 @@ export default function EquipmentList() {
     return (
       <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
         <div className="row between" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
+          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>Back</button>
           <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
 
@@ -198,6 +200,27 @@ export default function EquipmentList() {
     <div className="stack">
       {toastEl}
       {confirmEl}
+      {dateSheet && (
+        <Sheet title="Next Available Date" onClose={() => setDateSheet(null)}>
+          <div className="stack" style={{ gap: '.75rem' }}>
+            <input
+              type="date"
+              min={new Date().toISOString().slice(0, 10)}
+              value={dateSheet.value}
+              onChange={(e) => setDateSheet((s) => ({ ...s, value: e.target.value }))}
+              style={{ width: '100%' }}
+            />
+            <div className="row" style={{ gap: '.5rem' }}>
+              <button type="button" className="btn block" onClick={async () => {
+                try { await db.from('equipment').update({ next_available_date: null }, { eq: { id: dateSheet.machine.id } }); setDateSheet(null); } catch { setToast('Could not save date.'); }
+              }}>Clear</button>
+              <button type="button" className="btn primary block" onClick={async () => {
+                try { await db.from('equipment').update({ next_available_date: dateSheet.value || null }, { eq: { id: dateSheet.machine.id } }); setDateSheet(null); } catch { setToast('Could not save date.'); }
+              }}>Save</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
       {disabledPopup && (
         <Sheet title="Machine disabled by RIGR" onClose={() => setDisabledPopup(null)}>
           <div className="stack" style={{ gap: '.75rem' }}>
@@ -237,7 +260,7 @@ export default function EquipmentList() {
     return (
       <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
         <div className="row between" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
+          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>Back</button>
           <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
 
@@ -345,19 +368,16 @@ export default function EquipmentList() {
               </div>
             </div>
             {!isAvail && (
-              <div className="row between" style={{ gap: '.5rem', background: '#fff8f6', border: '1px solid #fecdd3', borderRadius: 10, padding: '.45rem .65rem' }}>
-                <label htmlFor={`nad-${m.id}`} className="small" style={{ margin: 0, color: 'var(--error)', fontWeight: 700 }}>Next available date</label>
-                <input
-                  id={`nad-${m.id}`}
-                  type="date"
-                  min={new Date().toISOString().slice(0, 10)}
-                  value={m.next_available_date || ''}
-                  onChange={async (e) => {
-                    const val = e.target.value || null;
-                    try { await db.from('equipment').update({ next_available_date: val }, { eq: { id: m.id } }); } catch { setToast('Could not save date.'); }
-                  }}
-                  style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .5rem', fontSize: '.82rem' }}
-                />
+              <div className="row between" style={{ gap: '.5rem', background: '#fff8f6', border: '1px solid #fecdd3', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
+                <span className="small" style={{ color: 'var(--error)', fontWeight: 700 }}>Next available date</span>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => setDateSheet({ machine: m, value: m.next_available_date || '' })}
+                  style={{ minHeight: 32, padding: '0 .65rem', fontSize: '.82rem', background: '#fff' }}
+                >
+                  {m.next_available_date ? fmtDate(m.next_available_date) : 'Select date'}
+                </button>
               </div>
             )}
             {m.status === 'rejected' && <div className="small field-error">{m.reject_reason}</div>}
@@ -404,21 +424,10 @@ function TechSheet({ machine, onClose }) {
     } catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
     setBusy(false);
   };
-  if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
-    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
-    const specs = [
-      ['Type', preview.type || '—'],
-      ['Model Year', preview.year || '—'],
-      ['City', preview.city || '—'],
-      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
-      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
-      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
-    ];
     return (
       <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
         <div className="row between" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
+          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>Back</button>
           <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
 
@@ -513,84 +522,6 @@ function OpSheet({ machine, onClose }) {
     catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
     setBusy(false);
   };
-  if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
-    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
-    const specs = [
-      ['Type', preview.type || '—'],
-      ['Model Year', preview.year || '—'],
-      ['City', preview.city || '—'],
-      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
-      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
-      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
-    ];
-    return (
-      <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
-        <div className="row between" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
-          <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
-        </div>
-
-        {hero && (
-          <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Thumb path={hero.path} alt={preview.make_model} />
-            </div>
-            {previewPhotos.length > 1 && (
-              <div className="row" style={{ gap: '.5rem', overflowX: 'auto', paddingBottom: 2 }}>
-                {previewPhotos.map((p) => {
-                  const active = p.path === hero.path;
-                  return (
-                    <button
-                      key={p.id || p.path}
-                      type="button"
-                      onClick={() => setFullPhoto(p.path)}
-                      style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
-                    >
-                      <Thumb path={p.path} alt={preview.make_model} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="card stack" style={{ gap: '.65rem' }}>
-          <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
-            <div>
-              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{preview.make_model || preview.type || 'Machine'}</h1>
-              <p className="small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
-            </div>
-            {preview.monthly_rate && (
-              <span style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
-                {fmtMoney(preview.monthly_rate)}/mo
-              </span>
-            )}
-          </div>
-          <div className="row wrap-r" style={{ gap: '.4rem' }}>
-            <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
-            {preview.disabled_by_admin
-              ? <Chip kind="red">Disabled by RIGR</Chip>
-              : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
-          </div>
-        </div>
-
-        <div className="card stack" style={{ gap: '.65rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.55rem' }}>
-            {specs.map(([label, val]) => (
-              <div key={label} style={{ background: '#f8fafc', border: '1px solid #eef2f6', borderRadius: 12, padding: '.6rem .75rem' }}>
-                <div className="small muted" style={{ fontSize: '.75rem' }}>{label}</div>
-                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)', marginTop: 2 }}>{val}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <Sheet title="Request an operator" onClose={onClose}>
       {done ? (
