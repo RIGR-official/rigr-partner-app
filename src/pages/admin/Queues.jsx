@@ -6,7 +6,7 @@ import { compressImage } from '../../lib/img.js';
 import { validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
-import { Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm } from '../../components/ui.jsx';
+import { Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
@@ -60,6 +60,7 @@ export function Owners({ me }) {
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
   const [addBusy, setAddBusy] = useState(false);
+  const [, setToast, toastEl] = useToast();
   const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
   const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   const addVendor = async (e) => {
@@ -104,6 +105,7 @@ export function Owners({ me }) {
       setKycFiles({});
       setAdding(false);
       reload?.();
+      setToast('Vendor successfully added.');
     } catch (err) {
       setAddErr(err.message || 'Could not add vendor.');
     }
@@ -111,7 +113,7 @@ export function Owners({ me }) {
   };
   if (!rows) return <Spinner />;
   return (
-    <div className="stack">{dlg}
+    <div className="stack">{dlg}{toastEl}
       <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
         <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>Owner approvals</h1>
         {me.role === 'super_admin' && (
@@ -183,6 +185,7 @@ export function Machines({ me }) {
   const [whyErr, setWhyErr] = useState({});
   const [busyId, setBusyId] = useState('');
   const [adding, setAdding] = useState(false);
+  const [, setToast, toastEl] = useToast();
   const pending = (all || []).filter((m) => m.status === 'pending');
   const setStatus = async (m, status, reason = null) => {
     if (status === 'rejected' && !(reason || '').trim()) {
@@ -285,7 +288,7 @@ export function Machines({ me }) {
     );
   };
   return (
-    <div className="stack">{dlg}
+    <div className="stack">{dlg}{toastEl}
       <div className="row between wrap-r" style={{ gap: '.5rem' }}>
         <h1 style={{ margin: 0 }}>Machine requests</h1>
         <button className="btn primary small" onClick={() => setAdding(true)}>+ Add machine for an owner</button>
@@ -293,7 +296,7 @@ export function Machines({ me }) {
       {pending.length === 0 ? <Empty /> : pending.map((m) => <Card key={m.id} m={m} review />)}
       <h2>Other machines</h2>
       {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <Card key={m.id} m={m} />)}
-      {adding && <AddMachine me={me} owners={[...owners.values()].filter((p) => p.role === 'owner' && p.status === 'approved')} onClose={() => setAdding(false)} />}
+      {adding && <AddMachine me={me} owners={[...owners.values()].filter((p) => p.role === 'owner' && p.status === 'approved')} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machinery was registered and approved.'); }} />}
     </div>
   );
 }
@@ -308,18 +311,18 @@ function FileAdder({ m, me }) {
     </div>
   );
 }
-function AddMachine({ me, owners, onClose }) {
+function AddMachine({ me, owners, onClose, onAdded }) {
   const [f, setF] = useState({ owner_id: owners[0]?.id || '', type: EQUIPMENT_TYPES[0], make_model: '', city: 'Delhi', monthly_rate: '', year: '' });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const save = async (e) => {
     e.preventDefault(); if (!f.owner_id || !f.make_model.trim()) { setErr('Choose an owner and enter the make and model.'); return; }
-    try { const [row] = await db.from('equipment').insert({ ...f, make_model: f.make_model.trim(), monthly_rate: f.monthly_rate ? Number(f.monthly_rate) : null, year: f.year ? Number(f.year) : null, status: 'draft', available: true, added_by_admin: true }); await audit(me, 'admin_add_machine', row.id); onClose(); } catch (x) { setErr(x.message); }
+    try { const [row] = await db.from('equipment').insert({ ...f, make_model: f.make_model.trim(), monthly_rate: f.monthly_rate ? Number(f.monthly_rate) : null, year: f.year ? Number(f.year) : null, status: 'live', available: true, added_by_admin: true }); await audit(me, 'admin_add_machine', row.id); onAdded(); } catch (x) { setErr(x.message); }
   };
   return (
     <Sheet title="Add machine for an owner" onClose={onClose}>
       <form onSubmit={save} className="stack">
-        <p className="small muted">It shows in the owner's app straight away, tagged “Added by RIGR”. It needs 3 photos, a rate and proof like any other machine before it can go live.</p>
+        <p className="small muted">It will be registered as approved and show in the owner's app straight away, tagged “Added by RIGR”. You can add photos and proof from the machine card.</p>
         <div><label htmlFor="ao">Owner</label><select id="ao" value={f.owner_id} onChange={set('owner_id')}>{owners.map((o) => <option key={o.id} value={o.id}>{o.business_name} (+{o.mobile})</option>)}</select></div>
         <div><label htmlFor="at">Type</label><select id="at" value={f.type} onChange={set('type')}>{EQUIPMENT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div><label htmlFor="am">Make and model</label><input id="am" value={f.make_model} onChange={set('make_model')} /></div>

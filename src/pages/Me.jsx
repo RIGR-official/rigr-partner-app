@@ -96,7 +96,6 @@ export default function Me() {
             <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#000' }}>{activeAlias ? `@${activeAlias}` : 'Not chosen yet'}</h2>
             <p className="small" style={{ margin: 0, color: '#000' }}>{profile.business_name}</p>
           </div>
-          {activeAlias ? <Chip kind="ok">Locked</Chip> : null}
         </div>
 
         {!activeAlias && (
@@ -156,7 +155,11 @@ export default function Me() {
       >
         <div className="row between" style={{ alignItems: 'center' }}>
           <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>🔔 Notifications</h2>
-          {(notes || []).some((n) => !n.read) && <button className="linkbtn small" onClick={markAll}>Mark all read</button>}
+          {(notes || []).some((n) => !n.read) && (
+            <button type="button" onClick={markAll} style={{ padding: '.3rem .75rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', fontSize: '.78rem', fontWeight: 700, color: '#0f172a', cursor: 'pointer' }}>
+              Mark all read
+            </button>
+          )}
         </div>
         {!notes ? null : (() => {
           const visibleNotes = notes.filter((n) => !(n.read && n.read_at && Date.now() - new Date(n.read_at).getTime() > 24 * 3600 * 1000));
