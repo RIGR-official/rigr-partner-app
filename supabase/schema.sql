@@ -130,10 +130,13 @@ create table if not exists equipment_photos (
 create table if not exists equipment_proofs (
   id uuid primary key default gen_random_uuid(),
   equipment_id uuid not null references equipment(id) on delete cascade,
-  kind text not null check (kind in ('rc','insurance','invoice')),
+  kind text not null check (kind in ('rc','insurance','invoice','rc_pending','insurance_pending','invoice_pending')),
   path text not null,
   created_at timestamptz not null default now()
 );
+alter table equipment_proofs drop constraint if exists equipment_proofs_kind_check;
+alter table equipment_proofs add constraint equipment_proofs_kind_check
+  check (kind in ('rc','insurance','invoice','rc_pending','insurance_pending','invoice_pending'));
 
 -- Go-live rule: at least 3 photos, a rate, and proof of ownership
 -- (registration certificate, or current insurance plus the purchase invoice).
@@ -791,6 +794,12 @@ create or replace function machine_files_changed() returns trigger language plpg
 declare eid uuid := coalesce(new.equipment_id, old.equipment_id);
 begin
   if auth.role() = 'service_role' or is_staff(array['admin']) then return null; end if;
+  if tg_table_name = 'equipment_proofs' then
+    if (tg_op = 'DELETE' and old.kind like '%_pending')
+      or (tg_op <> 'DELETE' and new.kind like '%_pending') then
+      return null;
+    end if;
+  end if;
   update equipment set status = case when equipment_ready(eid) then 'pending' else 'paused' end where id = eid and status = 'live';
   return null;
 end $$;

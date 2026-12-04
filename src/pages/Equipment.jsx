@@ -487,6 +487,7 @@ export function EquipmentForm() {
   const [photos, setPhotos] = useState([]);
   const [proofs, setProofs] = useState([]);
   const [proofNames, setProofNames] = useState({});
+  const [proofFiles, setProofFiles] = useState({});
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -512,6 +513,7 @@ export function EquipmentForm() {
   const set = (k) => (e) => setM({ ...m, [k]: e.target.value });
   const brandVehicles = BRAND_VEHICLES[make] || BRAND_VEHICLES.Other;
   const brandName = () => (make === 'Other' ? customMake.trim() : make);
+  const hasReplacements = Object.keys(proofFiles).length > 0;
   const clean = () => {
     const b = brandName();
     return {
@@ -540,8 +542,10 @@ export function EquipmentForm() {
     if (!skipConfirm) {
       const ok = await confirm(
         isNew ? 'Save new machine?' : 'Save machine details?',
-        isNew ? `Add ${label} to your fleet?` : `Update details for ${label}?`,
-        isNew ? 'Save machine' : 'Save changes',
+          isNew ? `Add ${label} to your fleet?` : hasReplacements
+            ? `Update ${label} and send the replacement document for RIGR review? Your machine stays live with the current document until approval.`
+            : `Update details for ${label}?`,
+          isNew ? 'Save machine' : hasReplacements ? 'Save & send for review' : 'Save changes',
       );
       if (!ok) return null;
     }
@@ -549,7 +553,28 @@ export function EquipmentForm() {
     try {
       let row;
       if (isNew) { [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() }); nav(`/app/equipment/${row.id}`, { replace: true }); }
-      else { [row] = await db.from('equipment').update(clean(), { eq: { id } }); setM(row || m); setMsg(m.status === 'live' ? 'Saved. RIGR will check the changes before it shows as live again.' : 'Saved.'); await reload(); }
+      else {
+        [row] = await db.from('equipment').update(clean(), { eq: { id } });
+        setM(row || m);
+        const replacements = Object.entries(proofFiles);
+        for (const [kind, file] of replacements) {
+          const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
+          const path = await db.upload('machine-photos', `${profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
+          const pendingKind = `${kind}_pending`;
+          await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
+          await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+        }
+        if (replacements.length) {
+          setProofFiles({});
+          const replacingApprovedProof = replacements.some(([kind]) => proofs.some((proof) => proof.kind === kind));
+          setMsg(replacingApprovedProof
+            ? 'Saved. Document sent to RIGR for review. Your machine stays live with its current approved documents until the review is complete.'
+            : 'Saved. Document sent to RIGR for review. Your machine remains live.');
+        } else {
+          setMsg(m.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
+        }
+        await reload();
+      }
       setBusy(''); return row;
     } catch (x) { setErr(x.message); setBusy(''); return null; }
   };
@@ -576,7 +601,7 @@ export function EquipmentForm() {
     try {
       const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
       const path = await db.upload('machine-photos', `${profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
-      if (m?.status === 'live' && !isAdmin) {
+      if (m?.status === 'live') {
         const pendingKind = `${kind}_pending`;
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
         await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
@@ -599,6 +624,22 @@ export function EquipmentForm() {
       await reload();
     } catch (x) { setErr(x.message); }
     setBusy('');
+  };
+  const chooseProof = (kind, file) => {
+    if (!file) return;
+    if (m.status === 'live') {
+      setProofFiles((current) => ({ ...current, [kind]: file }));
+      const hasCurrentProof = proofs.some((proof) => proof.kind === kind);
+      setMsg(hasCurrentProof
+        ? 'Replacement selected. Save to send it to RIGR for review. Your machine stays live with the current document.'
+        : 'Document selected. Save to send it to RIGR for review.');
+      setErr('');
+      return;
+    }
+    addProof(kind, file);
+  };
+  const clearProofFile = (kind) => {
+    setProofFiles((current) => { const next = { ...current }; delete next[kind]; return next; });
   };
   const submit = async () => {
     const ok = await confirm('Send machine for review?', `Publish ${m.make_model.trim()} to RIGR for approval?`, 'Send for review');
@@ -735,6 +776,8 @@ export function EquipmentForm() {
             <p className="small muted">RC, or insurance plus purchase invoice.</p>
             {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => {
               const p = proofs.find((x) => x.kind === k);
+              const pending = proofs.some((x) => x.kind === `${k}_pending`);
+              const replacement = proofFiles[k];
               const fname = proofNames[k] || (p?.path ? p.path.split('/').pop() : '');
 
   return (
@@ -742,63 +785,62 @@ export function EquipmentForm() {
                   <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)' }}>{label}</div>
                   <div className="row between" style={{ gap: '.5rem' }}>
                     <div className="small" style={{ minWidth: 0, color: p ? 'var(--ok)' : 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {p ? `● ${fname || 'Uploaded'}` : 'Not added'}
+                      {replacement ? `Replacement selected: ${replacement.name}` : p ? `● ${fname || 'Uploaded'}` : 'Not added'}
                     </div>
                     <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
-                      {p && m.status === 'live' ? (
-                        <span className="chip ok">Locked</span>
-                      ) : (
-                        <>
-                          <label
-                            className="btn small"
-                            style={{
-                              marginBottom: 0,
-                              minHeight: 34,
-                              padding: '0 .7rem',
-                              fontSize: '.8rem',
-                              borderRadius: 10,
-                              border: '1px solid #d7deea',
-                              background: '#f1f5f9',
-                              color: 'var(--navy)',
-                            }}
-                          >
-                            {busy === k ? '...' : p ? (
-                              <>
-                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></svg>
-                                Replace
-                              </>
-                            ) : (
-                              <>
-                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-                                Upload
-                              </>
-                            )}
-                            <input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} />
-                          </label>
-                          {p && (
-                            <button
-                              type="button"
-                              aria-label={`Remove ${label}`}
-                              disabled={busy === k}
-                              onClick={() => removeProof(k)}
-                              style={{
-                                width: 34,
-                                height: 34,
-                                borderRadius: 10,
-                                border: '1px solid #fecdd3',
-                                background: '#fff1f2',
-                                color: '#be123c',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </>
+                      {p && m.status === 'live' && <span className="chip ok">Locked</span>}
+                      {pending && <span className="chip warn">Replacement under review</span>}
+                      <label
+                        className="btn small"
+                        style={{
+                          marginBottom: 0,
+                          minHeight: 34,
+                          padding: '0 .7rem',
+                          fontSize: '.8rem',
+                          borderRadius: 10,
+                          border: '1px solid #d7deea',
+                          background: '#f1f5f9',
+                          color: 'var(--navy)',
+                        }}
+                      >
+                        {busy === k ? '...' : p ? 'Replace' : 'Upload'}
+                        <input
+                          className="sr"
+                          type="file"
+                          accept="image/*,application/pdf"
+                          onChange={(e) => { chooseProof(k, e.target.files[0]); e.target.value = ''; }}
+                        />
+                      </label>
+                      {replacement ? (
+                        <button
+                          type="button"
+                          aria-label={`Cancel replacement for ${label}`}
+                          disabled={!!busy}
+                          onClick={() => clearProofFile(k)}
+                          style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          ✕
+                        </button>
+                      ) : pending ? (
+                        <button
+                          type="button"
+                          aria-label={`Remove pending ${label}`}
+                          disabled={busy === `${k}_pending`}
+                          onClick={() => removeProof(`${k}_pending`)}
+                          style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          ✕
+                        </button>
+                      ) : p && m.status !== 'live' && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${label}`}
+                          disabled={busy === k}
+                          onClick={() => removeProof(k)}
+                          style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          ✕
+                        </button>
                       )}
                     </div>
                   </div>
@@ -822,7 +864,7 @@ export function EquipmentForm() {
         </>
       )}
       <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
-        {busy === 'save' ? '...' : isNew ? 'Save and add photos' : t('Save')}
+        {busy === 'save' ? '...' : isNew ? 'Save and add photos' : hasReplacements ? 'Save & send for review' : t('Save')}
       </button>
       {!isNew && (
         <button type="button" className="btn danger block" disabled={!!busy} onClick={removeMachine}>

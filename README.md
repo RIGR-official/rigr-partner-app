@@ -62,6 +62,7 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
 
 1. **Supabase** (create project, region Mumbai):
    - Run `supabase/schema.sql` in the SQL Editor.
+   - For existing projects, also run `supabase/migrations/20261204_equipment_proof_replacements.sql` in the SQL Editor.
    - Run `supabase/seed_nicknames.sql` once to seed the 40,000 community aliases.
    - **Authentication > Providers:** Disable "Allow new users to sign up" (accounts are created server-side) and enable TOTP MFA for staff.
    - **First Admin:** Create a user in Authentication > Users, then promote them in SQL Editor:
