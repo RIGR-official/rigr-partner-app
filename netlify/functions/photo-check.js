@@ -33,15 +33,15 @@ export default async (req) => {
         await sb.from('equipment_photos').delete().eq('id', photo.id);
         return json({ rejected: true });
       }
-      if (buf.length < 10240 || buf.length > 1048576 || !env('ANTHROPIC_API_KEY')) throw new Error('skip');
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
+      if (buf.length < 10240 || buf.length > 1048576 || !env('OPENAI_API_KEY')) throw new Error('skip');
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST', signal: AbortSignal.timeout(15000),
-        headers: { 'x-api-key': env('ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: env('ANTHROPIC_MODEL', 'claude-haiku-5-5'), max_tokens: 40, temperature: 0, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mime, data: buf.toString('base64') } }, { type: 'text', text: PROMPT }] }] }),
+        headers: { Authorization: `Bearer ${env('OPENAI_API_KEY')}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: env('OPENAI_MODEL', 'gpt-4o-mini'), max_tokens: 40, temperature: 0, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:${mime};base64,${buf.toString('base64')}` } }, { type: 'text', text: PROMPT }] }] }),
       });
       if (!res.ok) throw new Error('api');
       const out = await res.json();
-      verdict = JSON.parse(/\{[^}]*\}/.exec(out.content?.[0]?.text || '')[0]);
+      verdict = JSON.parse(/\{[^}]*\}/.exec(out.choices?.[0]?.message?.content || '')[0]);
     } catch { /* fall through: flag for review */ }
     if (verdict && (verdict.nude || verdict.abusive)) {
       await sb.storage.from('machine-photos').remove([photo.path]);

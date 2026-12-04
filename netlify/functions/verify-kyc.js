@@ -78,12 +78,12 @@ export default async (req) => {
       if (mime === 'application/pdf') {
         docBlocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } });
       } else {
-        docBlocks.push({ type: 'image', source: { type: 'base64', media_type: mime, data: buf.toString('base64') } });
+        docBlocks.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${buf.toString('base64')}` } });
       }
     }
 
     // Fail closed: never auto-approve if AI verification is unconfigured or errors
-    const apiKey = env('ANTHROPIC_API_KEY');
+    const apiKey = env('OPENAI_API_KEY');
     if (!apiKey) {
       await sb.from('profiles').update({ status: 'pending', reject_reason: null }).eq('id', profile.id);
       return json({ approved: false, pending: true, reason: 'Queued for manual review.' });
@@ -93,27 +93,29 @@ export default async (req) => {
     let reason = '';
     let evaluated = false;
     try {
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         signal: AbortSignal.timeout(15000),
-        headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: env('ANTHROPIC_MODEL', 'claude-haiku-5-5'),
+          model: env('OPENAI_MODEL', 'gpt-4o-mini'),
           max_tokens: 200,
           temperature: 0,
-          system: SYSTEM,
-          messages: [{
-            role: 'user',
-            content: [
-              { type: 'text', text: JSON.stringify({ business_name: profile.business_name, pan: profile.pan, gstin: profile.gstin || null, city: profile.city }) },
-              ...docBlocks,
-            ],
-          }],
+          messages: [
+            { role: 'system', content: SYSTEM },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: JSON.stringify({ business_name: profile.business_name, pan: profile.pan, gstin: profile.gstin || null, city: profile.city }) },
+                ...docBlocks,
+              ],
+            },
+          ],
         }),
       });
       if (res.ok) {
         const data = await res.json();
-        const raw = (data?.content || []).map((c) => c.text || '').join('').trim();
+        const raw = (data?.choices?.[0]?.message?.content || '').trim();
         const match = /\{[\s\S]*?\}/.exec(raw);
         if (match) {
           const parsed = JSON.parse(match[0]);

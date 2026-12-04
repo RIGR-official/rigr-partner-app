@@ -18,30 +18,31 @@ export default async (req) => {
   const targetLang = body?.targetLang === 'en' ? 'en' : 'hi';
   if (!text || text.length > 2000) return json({ error: 'Invalid text' }, 400);
 
-  const apiKey = env('ANTHROPIC_API_KEY');
-  if (!apiKey) return json({ error: 'Anthropic API key not configured' }, 503);
+  const apiKey = env('OPENAI_API_KEY');
+  if (!apiKey) return json({ error: 'OpenAI API key not configured' }, 503);
   if (!(await underCap())) return json({ error: 'Monthly translation limit reached' }, 429);
 
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       signal: AbortSignal.timeout(10000),
       headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
+        Authorization: `Bearer ${apiKey}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: env('ANTHROPIC_MODEL', 'claude-haiku-5-5'),
+        model: env('OPENAI_MODEL', 'gpt-4o-mini'),
         max_tokens: 400,
         temperature: 0.2,
-        system: SYSTEM,
-        messages: [{ role: 'user', content: `targetLang="${targetLang}"\n\n${text}` }],
+        messages: [
+          { role: 'system', content: SYSTEM },
+          { role: 'user', content: `targetLang="${targetLang}"\n\n${text}` },
+        ],
       }),
     });
     if (!res.ok) return json({ error: 'Translation failed' }, 502);
     const data = await res.json();
-    const out = (data?.content || []).map((c) => c.text || '').join('').trim();
+    const out = (data?.choices?.[0]?.message?.content || '').trim();
     return json({ text: out || text });
   } catch {
     return json({ error: 'Translation failed' }, 502);

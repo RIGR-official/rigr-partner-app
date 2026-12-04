@@ -10,8 +10,25 @@ export function AuthProvider({ children }) {
 
   const load = useCallback(async () => {
     const session = await db.auth.getSession();
-    if (!session) { setState({ loading: false, session: null, profile: null, alias: null, mfa: null }); return; }
+    if (!session) {
+      try { localStorage.removeItem('rigr_login_at'); } catch { /* ignore */ }
+      setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
+      return;
+    }
     const [profile] = await db.from('profiles').select({ eq: { id: session.user.id } }).catch(() => []);
+    const isStaffRole = !!profile && STAFF.includes(profile.role);
+    const maxAgeMs = isStaffRole ? 24 * 3600 * 1000 : 3 * 24 * 3600 * 1000;
+    try {
+      const loginAt = Number(localStorage.getItem('rigr_login_at') || 0);
+      if (!loginAt) {
+        localStorage.setItem('rigr_login_at', String(Date.now()));
+      } else if (Date.now() - loginAt > maxAgeMs) {
+        localStorage.removeItem('rigr_login_at');
+        await db.auth.signOut().catch(() => {});
+        setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
+        return;
+      }
+    } catch { /* ignore */ }
     let alias = null;
     if (profile?.alias_id) {
       const [a] = await db.from('alias_pool').select({ eq: { id: profile.alias_id } }).catch(() => []);
