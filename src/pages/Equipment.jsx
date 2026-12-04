@@ -79,9 +79,14 @@ export default function EquipmentList() {
   const [sheet, setSheet] = useState(null); // {kind:'tech'|'op', machine}
   const [preview, setPreview] = useState(null);
   const [fullPhoto, setFullPhoto] = useState(null);
+  const [disabledPopup, setDisabledPopup] = useState(null);
 
   const [opt, setOpt] = useState({});
   const toggle = async (m) => {
+    if (m.disabled_by_admin && !isAdmin) {
+      setDisabledPopup(m);
+      return;
+    }
     const next = !(opt[m.id] ?? m.available);
     const ok = await confirm(
       next ? 'Mark machine as Available?' : 'Mark machine as Not available?',
@@ -93,43 +98,96 @@ export default function EquipmentList() {
     try { await db.from('equipment').update({ available: next }, { eq: { id: m.id } }); } catch { setToast('Could not save. Please try again.'); }
     setOpt((o) => { const c = { ...o }; delete c[m.id]; return c; });
   };
+  const toggleAdminDisable = async (m) => {
+    const next = !m.disabled_by_admin;
+    const ok = await confirm(
+      next ? 'Disable this machine?' : 'Enable this machine?',
+      next ? `${m.make_model} will be marked disabled by RIGR and hidden from hire.` : `${m.make_model} will be enabled so the vendor can list it again.`,
+      next ? 'Disable' : 'Enable',
+    );
+    if (!ok) return;
+    try {
+      await db.from('equipment').update(next ? { disabled_by_admin: true, available: false } : { disabled_by_admin: false }, { eq: { id: m.id } });
+      setToast(next ? 'Machine disabled.' : 'Machine enabled.');
+    } catch {
+      setToast('Could not update. Please try again.');
+    }
+  };
   if (!machines) return <div className="stack"><Spinner /><Spinner /></div>;
 
   const open = (list, id) => list?.find((r) => r.equipment_id === id && ['requested', 'assigned', 'visited', 'matching'].includes(r.status));
   if (preview) {
     const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
+    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
+    const specs = [
+      ['Type', preview.type || '—'],
+      ['Model Year', preview.year || '—'],
+      ['City', preview.city || '—'],
+      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
+      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
+      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
+    ];
     return (
-      <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
-        <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => setPreview(null)}>← Back</button>
-          <h1 style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
+      <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
+          <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
-        {previewPhotos.length > 0 && (
-          <div className="card stack" style={{ gap: '.55rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>Photos</h2>
-            <div className="row wrap-r" style={{ gap: '.55rem' }}>
-              {previewPhotos.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setFullPhoto(p.path)}
-                  style={{ width: 140, height: 105, borderRadius: 12, overflow: 'hidden', border: '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: 'none' }}
-                >
-                  <Thumb path={p.path} alt={preview.make_model} />
-                </button>
-              ))}
+
+        {hero && (
+          <div className="stack" style={{ gap: '.5rem' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <Thumb path={hero.path} alt={preview.make_model} />
             </div>
+            {previewPhotos.length > 1 && (
+              <div className="row" style={{ gap: '.5rem', overflowX: 'auto', paddingBottom: 2 }}>
+                {previewPhotos.map((p) => {
+                  const active = p.path === hero.path;
+                  return (
+                    <button
+                      key={p.id || p.path}
+                      type="button"
+                      onClick={() => setFullPhoto(p.path)}
+                      style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
+                    >
+                      <Thumb path={p.path} alt={preview.make_model} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
-        <div className="card stack" style={{ gap: '.55rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Machine Details</h2>
-          <div className="grid2 small" style={{ gap: '.5rem .85rem' }}>
-            <div><span className="muted">Type:</span> <b>{preview.type || '—'}</b></div>
-            <div><span className="muted">Year:</span> <b>{preview.year || '—'}</b></div>
-            <div><span className="muted">City:</span> <b>{preview.city || '—'}</b></div>
-            <div><span className="muted">Rate:</span> <b>{preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'}</b></div>
-            <div><span className="muted">Status:</span> <b>{STATUS_LABEL[preview.status] || preview.status}</b></div>
-            <div><span className="muted">Available:</span> <b>{preview.available ? 'Yes' : 'No'}</b></div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
+            <div>
+              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{preview.make_model || preview.type || 'Machine'}</h1>
+              <p className="small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
+            </div>
+            {preview.monthly_rate && (
+              <span style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+                {fmtMoney(preview.monthly_rate)}/mo
+              </span>
+            )}
+          </div>
+          <div className="row wrap-r" style={{ gap: '.4rem' }}>
+            <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
+            {preview.disabled_by_admin
+              ? <Chip kind="red">Disabled by RIGR</Chip>
+              : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
+          </div>
+        </div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.55rem' }}>
+            {specs.map(([label, val]) => (
+              <div key={label} style={{ background: '#f8fafc', border: '1px solid #eef2f6', borderRadius: 12, padding: '.6rem .75rem' }}>
+                <div className="small muted" style={{ fontSize: '.75rem' }}>{label}</div>
+                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)', marginTop: 2 }}>{val}</div>
+              </div>
+            ))}
           </div>
         </div>
         {fullPhoto && (
@@ -158,9 +216,22 @@ export default function EquipmentList() {
     <div className="stack">
       {toastEl}
       {confirmEl}
+      {disabledPopup && (
+        <Sheet title="Machine disabled by RIGR" onClose={() => setDisabledPopup(null)}>
+          <div className="stack" style={{ gap: '.75rem' }}>
+            <p className="small muted" style={{ margin: 0 }}>
+              <strong>{disabledPopup.make_model || 'This machine'}</strong> is currently disabled by RIGR and cannot be marked as available. Please contact RIGR support for assistance.
+            </p>
+            <div className="row" style={{ gap: '.5rem' }}>
+              <a className="btn primary block" href={`https://wa.me/${RIGR_WHATSAPP}`} target="_blank" rel="noreferrer">Contact RIGR</a>
+              <button type="button" className="btn block" onClick={() => setDisabledPopup(null)}>Close</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
       <div className="row between wrap-r">
         <h1 style={{ margin: 0 }}>{t('Equipment')}</h1>
-        {!isAdmin && <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>}
+        <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>
       </div>
       {machines.length === 0 && (
         <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
@@ -172,38 +243,76 @@ export default function EquipmentList() {
         const techOpen = open(tech, m.id); const opOpen = open(ops, m.id);
         if (preview) {
     const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
+    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
+    const specs = [
+      ['Type', preview.type || '—'],
+      ['Model Year', preview.year || '—'],
+      ['City', preview.city || '—'],
+      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
+      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
+      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
+    ];
     return (
-      <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
-        <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => setPreview(null)}>← Back</button>
-          <h1 style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
+      <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
+          <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
-        {previewPhotos.length > 0 && (
-          <div className="card stack" style={{ gap: '.55rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>Photos</h2>
-            <div className="row wrap-r" style={{ gap: '.55rem' }}>
-              {previewPhotos.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setFullPhoto(p.path)}
-                  style={{ width: 140, height: 105, borderRadius: 12, overflow: 'hidden', border: '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: 'none' }}
-                >
-                  <Thumb path={p.path} alt={preview.make_model} />
-                </button>
-              ))}
+
+        {hero && (
+          <div className="stack" style={{ gap: '.5rem' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <Thumb path={hero.path} alt={preview.make_model} />
             </div>
+            {previewPhotos.length > 1 && (
+              <div className="row" style={{ gap: '.5rem', overflowX: 'auto', paddingBottom: 2 }}>
+                {previewPhotos.map((p) => {
+                  const active = p.path === hero.path;
+                  return (
+                    <button
+                      key={p.id || p.path}
+                      type="button"
+                      onClick={() => setFullPhoto(p.path)}
+                      style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
+                    >
+                      <Thumb path={p.path} alt={preview.make_model} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
-        <div className="card stack" style={{ gap: '.55rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Machine Details</h2>
-          <div className="grid2 small" style={{ gap: '.5rem .85rem' }}>
-            <div><span className="muted">Type:</span> <b>{preview.type || '—'}</b></div>
-            <div><span className="muted">Year:</span> <b>{preview.year || '—'}</b></div>
-            <div><span className="muted">City:</span> <b>{preview.city || '—'}</b></div>
-            <div><span className="muted">Rate:</span> <b>{preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'}</b></div>
-            <div><span className="muted">Status:</span> <b>{STATUS_LABEL[preview.status] || preview.status}</b></div>
-            <div><span className="muted">Available:</span> <b>{preview.available ? 'Yes' : 'No'}</b></div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
+            <div>
+              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{preview.make_model || preview.type || 'Machine'}</h1>
+              <p className="small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
+            </div>
+            {preview.monthly_rate && (
+              <span style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+                {fmtMoney(preview.monthly_rate)}/mo
+              </span>
+            )}
+          </div>
+          <div className="row wrap-r" style={{ gap: '.4rem' }}>
+            <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
+            {preview.disabled_by_admin
+              ? <Chip kind="red">Disabled by RIGR</Chip>
+              : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
+          </div>
+        </div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.55rem' }}>
+            {specs.map(([label, val]) => (
+              <div key={label} style={{ background: '#f8fafc', border: '1px solid #eef2f6', borderRadius: 12, padding: '.6rem .75rem' }}>
+                <div className="small muted" style={{ fontSize: '.75rem' }}>{label}</div>
+                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)', marginTop: 2 }}>{val}</div>
+              </div>
+            ))}
           </div>
         </div>
         {fullPhoto && (
@@ -260,9 +369,16 @@ export default function EquipmentList() {
             <div className="eq-bar">
               <label className="row" style={{ marginBottom: 0 }}>
                 <span className="switch"><input type="checkbox" role="switch" checked={isAvail} onChange={() => toggle(m)} aria-label={`${m.make_model} available`} /><i /></span>
-                <span className="small" style={{ fontWeight: 700, color: 'var(--navy)' }}>{t('Available')}</span>
+                <span className="small" style={{ fontWeight: 700, color: 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : t('Available')}</span>
               </label>
-              <Link to={`/app/equipment/${m.id}`} className="small" style={{ fontWeight: 700, textDecoration: 'none', color: 'var(--muted)' }}>Edit →</Link>
+              <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
+                {isAdmin && (
+                  <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>
+                    {m.disabled_by_admin ? 'Enable' : 'Disable'}
+                  </button>
+                )}
+                <Link to={`/app/equipment/${m.id}`} className="small" style={{ fontWeight: 700, textDecoration: 'none', color: 'var(--muted)' }}>Edit →</Link>
+              </div>
             </div>
             {!isAvail && (
               <div className="row between" style={{ gap: '.5rem', background: '#fff8f6', border: '1px solid #fecdd3', borderRadius: 10, padding: '.45rem .65rem' }}>
@@ -312,7 +428,7 @@ function RequestLine({ label, r }) {
 // ------------------------------------------------------------------ technician request
 const PROBLEMS = ['Engine', 'Hydraulics', 'Electrical', 'Undercarriage / tyres', 'Boom / arm / attachment', 'Routine service', 'Other'];
 function TechSheet({ machine, onClose }) {
-  const { profile } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const [f, setF] = useState({ problem_type: PROBLEMS[0], details: '', urgency: 'planned', preferred_time: '' });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [done, setDone] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -326,38 +442,76 @@ function TechSheet({ machine, onClose }) {
   };
   if (preview) {
     const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
+    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
+    const specs = [
+      ['Type', preview.type || '—'],
+      ['Model Year', preview.year || '—'],
+      ['City', preview.city || '—'],
+      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
+      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
+      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
+    ];
     return (
-      <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
-        <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => setPreview(null)}>← Back</button>
-          <h1 style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
+      <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
+          <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
-        {previewPhotos.length > 0 && (
-          <div className="card stack" style={{ gap: '.55rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>Photos</h2>
-            <div className="row wrap-r" style={{ gap: '.55rem' }}>
-              {previewPhotos.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setFullPhoto(p.path)}
-                  style={{ width: 140, height: 105, borderRadius: 12, overflow: 'hidden', border: '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: 'none' }}
-                >
-                  <Thumb path={p.path} alt={preview.make_model} />
-                </button>
-              ))}
+
+        {hero && (
+          <div className="stack" style={{ gap: '.5rem' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <Thumb path={hero.path} alt={preview.make_model} />
             </div>
+            {previewPhotos.length > 1 && (
+              <div className="row" style={{ gap: '.5rem', overflowX: 'auto', paddingBottom: 2 }}>
+                {previewPhotos.map((p) => {
+                  const active = p.path === hero.path;
+                  return (
+                    <button
+                      key={p.id || p.path}
+                      type="button"
+                      onClick={() => setFullPhoto(p.path)}
+                      style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
+                    >
+                      <Thumb path={p.path} alt={preview.make_model} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
-        <div className="card stack" style={{ gap: '.55rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Machine Details</h2>
-          <div className="grid2 small" style={{ gap: '.5rem .85rem' }}>
-            <div><span className="muted">Type:</span> <b>{preview.type || '—'}</b></div>
-            <div><span className="muted">Year:</span> <b>{preview.year || '—'}</b></div>
-            <div><span className="muted">City:</span> <b>{preview.city || '—'}</b></div>
-            <div><span className="muted">Rate:</span> <b>{preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'}</b></div>
-            <div><span className="muted">Status:</span> <b>{STATUS_LABEL[preview.status] || preview.status}</b></div>
-            <div><span className="muted">Available:</span> <b>{preview.available ? 'Yes' : 'No'}</b></div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
+            <div>
+              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{preview.make_model || preview.type || 'Machine'}</h1>
+              <p className="small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
+            </div>
+            {preview.monthly_rate && (
+              <span style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+                {fmtMoney(preview.monthly_rate)}/mo
+              </span>
+            )}
+          </div>
+          <div className="row wrap-r" style={{ gap: '.4rem' }}>
+            <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
+            {preview.disabled_by_admin
+              ? <Chip kind="red">Disabled by RIGR</Chip>
+              : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
+          </div>
+        </div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.55rem' }}>
+            {specs.map(([label, val]) => (
+              <div key={label} style={{ background: '#f8fafc', border: '1px solid #eef2f6', borderRadius: 12, padding: '.6rem .75rem' }}>
+                <div className="small muted" style={{ fontSize: '.75rem' }}>{label}</div>
+                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)', marginTop: 2 }}>{val}</div>
+              </div>
+            ))}
           </div>
         </div>
         {fullPhoto && (
@@ -403,7 +557,7 @@ function TechSheet({ machine, onClose }) {
 
 // ------------------------------------------------------------------ operator request
 function OpSheet({ machine, onClose }) {
-  const { profile } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const [f, setF] = useState({ skill: machine.type, shift: 'Day', start_date: '', duration: 'Long term', language: 'Hindi', notes: '', show_success: false });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [done, setDone] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
@@ -415,38 +569,76 @@ function OpSheet({ machine, onClose }) {
   };
   if (preview) {
     const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
+    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
+    const specs = [
+      ['Type', preview.type || '—'],
+      ['Model Year', preview.year || '—'],
+      ['City', preview.city || '—'],
+      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
+      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
+      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
+    ];
     return (
-      <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
-        <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => setPreview(null)}>← Back</button>
-          <h1 style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
+      <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>← Back</button>
+          <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
-        {previewPhotos.length > 0 && (
-          <div className="card stack" style={{ gap: '.55rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>Photos</h2>
-            <div className="row wrap-r" style={{ gap: '.55rem' }}>
-              {previewPhotos.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setFullPhoto(p.path)}
-                  style={{ width: 140, height: 105, borderRadius: 12, overflow: 'hidden', border: '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: 'none' }}
-                >
-                  <Thumb path={p.path} alt={preview.make_model} />
-                </button>
-              ))}
+
+        {hero && (
+          <div className="stack" style={{ gap: '.5rem' }}>
+            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <Thumb path={hero.path} alt={preview.make_model} />
             </div>
+            {previewPhotos.length > 1 && (
+              <div className="row" style={{ gap: '.5rem', overflowX: 'auto', paddingBottom: 2 }}>
+                {previewPhotos.map((p) => {
+                  const active = p.path === hero.path;
+                  return (
+                    <button
+                      key={p.id || p.path}
+                      type="button"
+                      onClick={() => setFullPhoto(p.path)}
+                      style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
+                    >
+                      <Thumb path={p.path} alt={preview.make_model} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
-        <div className="card stack" style={{ gap: '.55rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Machine Details</h2>
-          <div className="grid2 small" style={{ gap: '.5rem .85rem' }}>
-            <div><span className="muted">Type:</span> <b>{preview.type || '—'}</b></div>
-            <div><span className="muted">Year:</span> <b>{preview.year || '—'}</b></div>
-            <div><span className="muted">City:</span> <b>{preview.city || '—'}</b></div>
-            <div><span className="muted">Rate:</span> <b>{preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'}</b></div>
-            <div><span className="muted">Status:</span> <b>{STATUS_LABEL[preview.status] || preview.status}</b></div>
-            <div><span className="muted">Available:</span> <b>{preview.available ? 'Yes' : 'No'}</b></div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
+            <div>
+              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{preview.make_model || preview.type || 'Machine'}</h1>
+              <p className="small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
+            </div>
+            {preview.monthly_rate && (
+              <span style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+                {fmtMoney(preview.monthly_rate)}/mo
+              </span>
+            )}
+          </div>
+          <div className="row wrap-r" style={{ gap: '.4rem' }}>
+            <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
+            {preview.disabled_by_admin
+              ? <Chip kind="red">Disabled by RIGR</Chip>
+              : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
+          </div>
+        </div>
+
+        <div className="card stack" style={{ gap: '.65rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.55rem' }}>
+            {specs.map(([label, val]) => (
+              <div key={label} style={{ background: '#f8fafc', border: '1px solid #eef2f6', borderRadius: 12, padding: '.6rem .75rem' }}>
+                <div className="small muted" style={{ fontSize: '.75rem' }}>{label}</div>
+                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)', marginTop: 2 }}>{val}</div>
+              </div>
+            ))}
           </div>
         </div>
         {fullPhoto && (
@@ -496,7 +688,7 @@ export function EquipmentForm() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const nav = useNavigate();
-  const { profile } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const [m, setM] = useState(null);
   const [make, setMake] = useState(EQUIPMENT_BRANDS[0]);
   const [customMake, setCustomMake] = useState('');
@@ -564,7 +756,7 @@ export function EquipmentForm() {
     setBusy('save'); setErr(''); setMsg('');
     try {
       let row;
-      if (isNew) { [row] = await db.from('equipment').insert({ owner_id: profile.id, status: 'draft', available: true, ...clean() }); nav(`/app/equipment/${row.id}`, { replace: true }); }
+      if (isNew) { [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() }); nav(`/app/equipment/${row.id}`, { replace: true }); }
       else { [row] = await db.from('equipment').update(clean(), { eq: { id } }); setM(row || m); setMsg(m.status === 'live' ? 'Saved. RIGR will check the changes before it shows as live again.' : 'Saved.'); await reload(); }
       setBusy(''); return row;
     } catch (x) { setErr(x.message); setBusy(''); return null; }
@@ -644,6 +836,19 @@ export function EquipmentForm() {
   return (
     <div className="stack">
       {confirmEl}
+      {disabledPopup && (
+        <Sheet title="Machine disabled by RIGR" onClose={() => setDisabledPopup(null)}>
+          <div className="stack" style={{ gap: '.75rem' }}>
+            <p className="small muted" style={{ margin: 0 }}>
+              <strong>{disabledPopup.make_model || 'This machine'}</strong> is currently disabled by RIGR and cannot be marked as available. Please contact RIGR support for assistance.
+            </p>
+            <div className="row" style={{ gap: '.5rem' }}>
+              <a className="btn primary block" href={`https://wa.me/${RIGR_WHATSAPP}`} target="_blank" rel="noreferrer">Contact RIGR</a>
+              <button type="button" className="btn block" onClick={() => setDisabledPopup(null)}>Close</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
       <div className="row" style={{ gap: '.5rem', alignItems: 'center', marginBottom: '-.25rem' }}>
         <BackBtn to="/app/equipment" />
         <h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1>

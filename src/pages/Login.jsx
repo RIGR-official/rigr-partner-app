@@ -90,8 +90,14 @@ export default function Login() {
               <button type="button" className="btn block" disabled={wait > 0 || busy} onClick={send}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>
             </form>
           )}
-          <div className="auth-foot">
-
+          <div className="auth-foot" style={{ display: 'flex', justifyContent: 'center', paddingTop: '.5rem', borderTop: '1px solid #f1f5f9' }}>
+            <Link to="/admin" style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', padding: '.45rem .95rem', borderRadius: 999, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '.82rem', fontWeight: 600, textDecoration: 'none' }}>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z" />
+                <path d="M9 12l2 2 4-4" />
+              </svg>
+              Staff Login
+            </Link>
           </div>
         </div>
       </main>

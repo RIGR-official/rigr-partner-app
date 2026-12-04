@@ -244,8 +244,8 @@ function StaffLogin({ notStaff }) {
             </div>
           </div>
           {DEMO && <p className="small muted">Demo: any email and password. Then use the code 123456.</p>}
-          <div className="auth-foot">
-            <Link to="/">← RIGR</Link>
+          <div className="auth-foot" style={{ display: 'flex', justifyContent: 'center', paddingTop: '.5rem', borderTop: '1px solid #f1f5f9' }}>
+            <Link to="/login" style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', padding: '.45rem .95rem', borderRadius: 999, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '.82rem', fontWeight: 600, textDecoration: 'none' }}>Login</Link>
           </div>
         </div>
       </main>
