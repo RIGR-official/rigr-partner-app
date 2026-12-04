@@ -43,7 +43,7 @@ export default function Me() {
       setSavingName(false);
     }
   };
-  const markAll = async () => { await db.from('notifications').update({ read: true }, { eq: { user_id: profile.id, read: false } }); reload(); };
+  const markAll = async () => { await db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { user_id: profile.id, read: false } }); reload(); };
   const doPush = async () => { setPushBusy(true); const r = await enablePush(profile.id).catch(() => ({ ok: false, reason: 'error' }));
     setToast(r.ok ? 'Phone notifications are on.' : r.reason === 'unsupported' ? 'This browser cannot show notifications. On iPhone, add RIGR to your Home Screen first.' : r.reason === 'denied' ? 'Notifications are blocked in your browser settings.' : 'Could not turn on notifications.'); setPushBusy(false); };
   const digest = async (e) => { await db.from('profiles').update({ digest_opt_in: e.target.checked }, { eq: { id: profile.id } }); };
@@ -158,31 +158,37 @@ export default function Me() {
           <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>🔔 Notifications</h2>
           {(notes || []).some((n) => !n.read) && <button className="linkbtn small" onClick={markAll}>Mark all read</button>}
         </div>
-        {!notes ? null : notes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
-          <div className="stack" style={{ gap: '.45rem' }}>
-            {notes.map((n) => (
-              <Link
-                key={n.id}
-                to={n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : '/app/equipment'}
-                className="row between"
-                style={{
-                  color: 'inherit',
-                  textDecoration: 'none',
-                  padding: '.45rem .55rem',
-                  borderRadius: 10,
-                  background: n.read ? 'transparent' : '#fff7ed',
-                }}
-              >
-                <span className={n.read ? 'muted small' : 'small'} style={{ fontWeight: n.read ? 400 : 600 }}>
-                  {!n.read && <span style={{ color: '#f97316', marginRight: 6 }}>●</span>}
-                  {n.text}
-                </span>
-                <span className="small muted" style={{ flexShrink: 0, marginLeft: 8 }}>{fmtDate(n.created_at)}</span>
-              </Link>
-            ))}
-          </div>
+        {!notes ? null : (() => {
+          const visibleNotes = notes.filter((n) => !(n.read && n.read_at && Date.now() - new Date(n.read_at).getTime() > 24 * 3600 * 1000));
+          return visibleNotes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
+            <div className="stack" style={{ gap: '.45rem' }}>
+              {visibleNotes.map((n) => (
+                <Link
+                  key={n.id}
+                  to={n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : '/app/equipment'}
+                  onClick={() => { if (!n.read) db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { id: n.id } }).catch(() => {}); }}
+                  className="row between"
+                  style={{
+                    color: 'inherit',
+                    textDecoration: 'none',
+                    padding: '.45rem .55rem',
+                    borderRadius: 10,
+                    background: n.read ? 'transparent' : '#fff7ed',
+                  }}
+                >
+                  <span className={n.read ? 'muted small' : 'small'} style={{ fontWeight: n.read ? 400 : 600 }}>
+                    {!n.read && <span style={{ color: '#f97316', marginRight: 6 }}>●</span>}
+                    {n.text}
+                  </span>
+                  <span className="small muted" style={{ flexShrink: 0, marginLeft: 8 }}>{fmtDate(n.created_at)}</span>
+                </Link>
+              ))}
+            </div>
+          );
+        })()}
+        {!(typeof Notification !== 'undefined' && Notification.permission === 'granted') && (
+          <button className="btn" onClick={doPush} disabled={pushBusy}>Turn on phone notifications</button>
         )}
-        <button className="btn" onClick={doPush} disabled={pushBusy}>Turn on phone notifications</button>
       </section>
 
       <section

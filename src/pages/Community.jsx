@@ -72,8 +72,8 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
 
   const personalInfo = useMemo(() => hasPersonalInfo(full), [full]);
-  const hasBadWord = useMemo(() => /\b(fuck|shit|bitch|asshole|bastard|dick|cock|pussy|cunt|whore|slut|madarchod|behenchod|bhosdike|chutiya|gaandu|harami|kamina|randi|lund|chut)\b/i.test(full), [full]);
-  const blocked = !!text.trim() && (hasBadWord || (check && check.text === full && check.v === 'block') || /not allowed|abusive|blocked/i.test(err));
+  const hasBadWord = useMemo(() => /\b(fuck|shit|bitch|asshole|bastard|dick|cock|pussy|cunt|whore|slut|madarchod|behenchod|bhosdike|chutiya|gaandu|harami|kamina|randi|lund|chut|nude|nudity|porn|sex|xxx|boobs|naked|price|rate|cost|rupees|rs\.?|quote|amount|payment|budget)\b|₹|https?:\/\/|www\./i.test(full), [full]);
+  const blocked = !!text.trim() && (personalInfo || hasBadWord || (check && check.text === full && check.v === 'block') || /not allowed|abusive|blocked/i.test(err));
   const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !personalInfo && !tooManyTags && !cool;
 
   const mic = () => {

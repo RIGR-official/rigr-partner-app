@@ -50,16 +50,110 @@ const who = (owners, id) => { const p = owners.get(id); return p ? `${p.business
 
 // ------------------------------------------------------------------ owners
 export function Owners({ me }) {
-  const { rows } = useRows('profiles', { eq: { status: 'pending' } });
+  const { rows, reload } = useRows('profiles', { eq: { status: 'pending' } });
   const { rows: docs } = useRows('kyc_documents');
   const { rows: alias } = useRows('alias_pool');
   const [need, dlg] = useReverify();
   const [rej, setRej] = useState({});
+  const [adding, setAdding] = useState(false);
+  const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+  const [kycFiles, setKycFiles] = useState({});
+  const [addErr, setAddErr] = useState('');
+  const [addBusy, setAddBusy] = useState(false);
   const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
   const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
+  const addVendor = async (e) => {
+    e.preventDefault();
+    setAddErr('');
+    const digits = f.mobile.replace(/\D/g, '').slice(-10);
+    if (!f.business_name.trim()) { setAddErr('Enter business name.'); return; }
+    if (digits.length !== 10) { setAddErr('Enter a valid 10-digit mobile number.'); return; }
+    const pan = f.pan.trim().toUpperCase();
+    if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
+    const gstin = f.gstin.trim().toUpperCase();
+    if (gstin) {
+      const gErr = validGstin(gstin, pan);
+      if (gErr) { setAddErr(gErr); return; }
+    }
+    setAddBusy(true);
+    try {
+      const [row] = await db.from('profiles').insert({
+        business_name: f.business_name.trim(),
+        mobile: `91${digits}`,
+        email: f.email.trim() || null,
+        pan,
+        gstin: gstin || null,
+        city: f.city,
+        alias_id: f.alias_id || null,
+        digest_opt_in: !!f.digest_opt_in,
+        status: 'approved',
+        role: 'vendor',
+        lang: 'en',
+      });
+      if (row?.id) {
+        if (f.alias_id) await db.from('alias_pool').update({ claimed_by: row.id }, { eq: { id: f.alias_id } }).catch(() => {});
+        for (const [kind, file] of Object.entries(kycFiles)) {
+          if (!file) continue;
+          const path = `${row.id}/${kind}-${Date.now()}-${file.name}`;
+          await db.upload('owner-docs', path, file).catch(() => {});
+          await db.from('kyc_documents').insert({ owner_id: row.id, kind, path }).catch(() => {});
+        }
+      }
+      await audit(me, 'add_vendor_direct', row?.id || digits);
+      setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+      setKycFiles({});
+      setAdding(false);
+      reload?.();
+    } catch (err) {
+      setAddErr(err.message || 'Could not add vendor.');
+    }
+    setAddBusy(false);
+  };
   if (!rows) return <Spinner />;
   return (
-    <div className="stack">{dlg}<h1>Owner approvals</h1>
+    <div className="stack">{dlg}
+      <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
+        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>Owner approvals</h1>
+        {me.role === 'super_admin' && (
+          <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ New Registration</button>
+        )}
+      </div>
+      {adding && createPortal(
+        <Sheet title="Add New Registration" onClose={() => setAdding(false)}>
+          <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }}>
+            <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
+            <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="10-digit mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
+            <input aria-label="Email" type="email" placeholder="Email (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+            <div className="grid2">
+              <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
+              <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
+            </div>
+            <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>
+              {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select aria-label="Community Name" value={f.alias_id} onChange={(e) => setF({ ...f, alias_id: e.target.value })}>
+              <option value="">Community Name (optional)</option>
+              {(alias || []).filter((a) => !a.claimed_by).map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
+            </select>
+            <div className="stack" style={{ gap: '.35rem' }}>
+              <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
+              {Object.entries(KYC_LABEL).map(([k, lbl]) => (
+                <label key={k} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
+                  <span>{kycFiles[k] ? `✓ ${kycFiles[k].name}` : lbl}</span>
+                  <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setKycFiles((s) => ({ ...s, [k]: e.target.files?.[0] || null }))} />
+                  <span className="small muted">Upload</span>
+                </label>
+              ))}
+            </div>
+            <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}>
+              <input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update
+            </label>
+            {addErr && <div className="field-error" role="alert">{addErr}</div>}
+            <button className="btn primary block" disabled={addBusy}>{addBusy ? 'Adding...' : 'Add Vendor'}</button>
+          </form>
+        </Sheet>,
+        document.body
+      )}
       {rows.length === 0 ? <Empty /> : rows.map((p) => {
         const pan = validPan(p.pan); const g = validGstin(p.gstin || '', p.pan || '');
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
@@ -299,11 +393,12 @@ export function Operator({ me }) {
 // ------------------------------------------------------------------ parking
 export function Parking({ me }) {
   const { rows } = useRows('parking_requests', { eq: { status: 'requested' } });
+  const { rows: assigned } = useRows('parking_requests', { eq: { status: 'approved' }, order: ['created_at', false] });
   const { rows: locs } = useRows('parking_locations');
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
   const [note, setNote] = useState({});
-  const set = async (r, status) => { await db.from('parking_requests').update({ status, admin_note: note[r.id] || null }, { eq: { id: r.id } }); await audit(me, `parking_${status}`, r.id); notify(r.owner_id, status === 'approved' ? 'Your parking request is approved.' : 'Your parking request was declined.'); };
+  const set = async (r, status) => { await db.from('parking_requests').update({ status, admin_note: note[r.id] || null, ...(status === 'approved' ? { assigned_at: new Date().toISOString() } : {}) }, { eq: { id: r.id } }); await audit(me, `parking_${status}`, r.id); notify(r.owner_id, status === 'approved' ? 'Your parking request is approved.' : 'Your parking request was declined.'); };
   if (!rows) return <Spinner />;
   return (
     <div className="stack"><h1>Parking requests</h1>
@@ -312,6 +407,19 @@ export function Parking({ me }) {
           <strong>{locs?.find((l) => l.id === r.location_id)?.name}</strong>
           <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'} · {fmtDate(r.from_date)} to {fmtDate(r.to_date)}</div>
           <div className="row wrap-r"><input aria-label="Note to owner" placeholder="Note to owner (optional)" value={note[r.id] || ''} onChange={(e) => setNote({ ...note, [r.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} /><button className="btn primary" onClick={() => set(r, 'approved')}>Approve</button><button className="btn" onClick={() => set(r, 'declined')}>Decline</button></div>
+        </article>
+      ))}
+      <h2>Assigned parking</h2>
+      {!assigned || assigned.length === 0 ? <Empty>No assigned parking yet.</Empty> : assigned.map((r) => (
+        <article key={r.id} className="card stack" style={{ gap: '.35rem' }}>
+          <div className="row between" style={{ alignItems: 'center' }}>
+            <strong>{locs?.find((l) => l.id === r.location_id)?.name || 'Yard'}</strong>
+            <Chip kind="ok">Assigned</Chip>
+          </div>
+          <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'}</div>
+          <div className="small muted">
+            <strong>Assigned on:</strong> {fmtDate(r.assigned_at || r.updated_at || r.created_at)} · <strong>Period:</strong> {fmtDate(r.from_date)} to {fmtDate(r.to_date)}
+          </div>
         </article>
       ))}
     </div>
@@ -351,22 +459,34 @@ export function Chat({ me }) {
         const m = allMsgs?.find((x) => x.id === r.message_id);
         const authorId = m?.author_id || r.author_id;
         const body = m?.body || r.message_body || '(message deleted)';
+        const isBlockedFeedback = r.reason === 'blocked_word_feedback';
+        const authorName = who(owners, authorId);
         return (
-          <article key={r.id} className="card stack">
-            <div className="small muted">
-              Message by <strong>{who(owners, authorId)}</strong> · Reported by <strong>{who(owners, r.reporter_id)}</strong>
+          <article key={r.id} style={{ background: '#fff', border: '1px solid #dbdbdb', borderRadius: 12, overflow: 'hidden' }}>
+            <div className="row between" style={{ padding: '.7rem .9rem', alignItems: 'center' }}>
+              <div className="row" style={{ gap: '.6rem', alignItems: 'center', minWidth: 0 }}>
+                <span style={{ width: 34, height: 34, borderRadius: '999px', background: 'linear-gradient(135deg, #f97316, #ec4899)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '.78rem', flexShrink: 0 }}>
+                  {String(authorName).slice(0, 2).toUpperCase()}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: '.86rem', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
+                  <div style={{ fontSize: '.72rem', color: '#8e8e8e' }}>{fmtDate(r.created_at)}</div>
+                </div>
+              </div>
+              <span style={{ fontSize: '.72rem', fontWeight: 600, color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
             </div>
-            <p>{body}</p>
-            <div className="row wrap-r">
-              <button className="btn small" onClick={() => dismiss(r)}>Dismiss</button>
-              {m && <button className="btn small" onClick={async () => { await remove('messages', m, false); await dismiss(r); }}>Delete</button>}
-              {m && <button className="btn small" onClick={async () => { await remove('messages', m, true); await dismiss(r); }}>Delete and strike</button>}
+            <div style={{ padding: '0 .9rem .75rem', fontSize: '.92rem', color: '#262626', wordBreak: 'break-word', lineHeight: 1.45 }}>
+              {body}
+              <div style={{ fontSize: '.75rem', color: '#8e8e8e', marginTop: '.35rem' }}>Reported by {who(owners, r.reporter_id)}</div>
+            </div>
+            <div style={{ display: 'flex', borderTop: '1px solid #efefef' }}>
+              <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Dismiss</button>
+              {m && <button type="button" onClick={async () => { await remove('messages', m, false); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Delete</button>}
+              <button type="button" onClick={async () => { if (m) { await remove('messages', m, true); } else if (authorId) { const p = owners.get(authorId); await db.from('profiles').update({ strikes: (p?.strikes || 0) + 1 }, { eq: { id: authorId } }); notify(authorId, 'After reviewing your feedback, we got a strike for your account.'); await audit(me, 'strike_feedback', authorId); } await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 700, color: '#ed4956', cursor: 'pointer' }}>Strike</button>
             </div>
           </article>
         );
       })}
-      <h2>Blocked automatically (category only)</h2>
-      <table className="table"><thead><tr><th>When</th><th>Who</th><th>Verdict</th><th>Category</th></tr></thead><tbody>{(events || []).map((e) => <tr key={e.id}><td>{fmtDate(e.created_at)}</td><td>{who(owners, e.author_id)}</td><td>{e.verdict}</td><td>{e.category || '-'}</td></tr>)}</tbody></table>
     </div>
   );
 }
@@ -612,6 +732,18 @@ export function Users({ me }) {
   };
 
   if (!profiles) return <Spinner />;
+  const removeUser = async (p) => {
+    const label = p.business_name || p.mobile || p.email || 'User';
+    const ok = await confirm('Remove user?', `Permanently remove ${label}? They will be logged out immediately and cannot log in again.`, 'Remove');
+    if (!ok) return;
+    try {
+      await db.from('profiles').delete({ eq: { id: p.id } });
+      await audit(me, 'remove_user', p.id);
+      reloadProfiles();
+    } catch (e) {
+      alert(e.message || 'Could not remove user.');
+    }
+  };
   const activeRoleUser = roleMenu ? profiles?.find((p, idx) => `${p.id || 'u'}-${idx}` === roleMenu) : null;
   return (
     <div className="stack">
@@ -670,7 +802,10 @@ export function Users({ me }) {
                   <span className="small muted">{p.mobile || p.email} · {p.status || 'pending'}</span>
                 </span>
               </button>
-              <div style={{ position: 'relative', flexShrink: 0 }}>
+              <div className="row" style={{ gap: '.4rem', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
+                {me.role === 'super_admin' && p.id !== me.id && (
+                  <button type="button" className="btn small danger" onClick={() => removeUser(p)}>Remove</button>
+                )}
                 <button
                   type="button"
                   onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)}
