@@ -708,13 +708,21 @@ export function EquipmentForm() {
   };
   const removePhoto = async (p) => { await db.from('equipment_photos').delete({ eq: { id: p.id } }); reload(); };
   const addProof = async (kind, file) => {
-    if (!file) return; setBusy(kind); setErr('');
+    if (!file) return; setBusy(kind); setErr(''); setMsg('');
     try {
       const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
       const path = await db.upload('machine-photos', `${profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
-      await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
-      await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
-      setProofNames((n) => ({ ...n, [kind]: file.name }));
+      if (m?.status === 'live' && !isAdmin) {
+        const pendingKind = `${kind}_pending`;
+        await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
+        await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+        setProofNames((n) => ({ ...n, [pendingKind]: file.name }));
+        setMsg('New document uploaded for RIGR review. Your machine stays live with the previous document until approved.');
+      } else {
+        await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
+        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
+        setProofNames((n) => ({ ...n, [kind]: file.name }));
+      }
       await reload();
     } catch (x) { setErr(x.message); }
     setBusy('');
@@ -764,19 +772,6 @@ export function EquipmentForm() {
   return (
     <div className="stack">
       {confirmEl}
-      {disabledPopup && (
-        <Sheet title="Machine disabled by RIGR" onClose={() => setDisabledPopup(null)}>
-          <div className="stack" style={{ gap: '.75rem' }}>
-            <p className="small muted" style={{ margin: 0 }}>
-              <strong>{disabledPopup.make_model || 'This machine'}</strong> is currently disabled by RIGR and cannot be marked as available. Please contact RIGR support for assistance.
-            </p>
-            <div className="row" style={{ gap: '.5rem' }}>
-              <a className="btn primary block" href={`https://wa.me/${RIGR_WHATSAPP}`} target="_blank" rel="noreferrer">Contact RIGR</a>
-              <button type="button" className="btn block" onClick={() => setDisabledPopup(null)}>Close</button>
-            </div>
-          </div>
-        </Sheet>
-      )}
       <div className="row" style={{ gap: '.5rem', alignItems: 'center', marginBottom: '-.25rem' }}>
         <BackBtn to="/app/equipment" />
         <h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1>

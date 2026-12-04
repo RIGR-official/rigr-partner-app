@@ -242,7 +242,19 @@ export function Machines({ me }) {
         </div>
 
         {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button key={p.id} className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.toUpperCase()}</button>)}</div>}
+        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button key={p.id} className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
+        {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
+          const baseKind = p.kind.replace('_pending', '');
+          return (
+            <div key={`upd-${p.id}`} className="row between" style={{ gap: '.45rem', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
+              <span className="small"><strong>{baseKind.toUpperCase()}</strong> update pending</span>
+              <div className="row" style={{ gap: '.35rem' }}>
+                <button type="button" className="btn primary small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { equipment_id: m.id, kind: baseKind } }); await db.from('equipment_proofs').update({ kind: baseKind }, { eq: { id: p.id } }); await audit(me, 'approve_doc_update', m.id); reload?.(); }}>Approve</button>
+                <button type="button" className="btn small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { id: p.id } }); await audit(me, 'reject_doc_update', m.id); reload?.(); }}>Reject</button>
+              </div>
+            </div>
+          );
+        })}
 
         <div className="adm-mc-footer">
           <FileAdder m={m} me={me} />
