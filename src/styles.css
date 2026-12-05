@@ -3188,6 +3188,22 @@ label.row:has(input[type=checkbox]:not([role])) {
   padding: 0 .85rem 0 .6rem;
 }
 
+.back-btn.profile-back-btn {
+  width: auto;
+  padding: 0 .9rem;
+  border-radius: 12px;
+  background: #fff7ed;
+  color: #9a3412;
+  border-color: #fed7aa;
+  box-shadow: none;
+}
+
+.back-btn.profile-back-btn:hover {
+  background: #ffedd5;
+  border-color: #fdba74;
+  box-shadow: 0 2px 6px rgba(154, 52, 18, 0.1);
+}
+
 .back-btn:hover {
   background: #f8fafc;
   border-color: var(--navy);

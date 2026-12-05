@@ -4,7 +4,7 @@ import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { enablePush } from '../lib/push.js';
 import { getLang, setLang, t, useLang } from '../lib/i18n.js';
-import { BackBtn, Chip, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
+import { Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
 
 export default function Me() {
   useLang();
@@ -13,36 +13,6 @@ export default function Me() {
   const { rows: notes, reload } = useRows('notifications', { eq: { user_id: profile.id }, order: ['created_at', false], limit: 20 });
   const [, setToast, toastEl] = useToast();
   const [pushBusy, setPushBusy] = useState(false);
-  const [pickingName, setPickingName] = useState(false);
-  const [savingName, setSavingName] = useState(false);
-  const [suggestions, setSuggestions] = useState([]);
-  const [chosenAlias, setChosenAlias] = useState('');
-
-  const activeAlias = alias || chosenAlias;
-
-  useEffect(() => {
-    if (!pickingName || activeAlias || suggestions.length > 0) return;
-    db.rpc('offer_aliases')
-      .then((rows) => setSuggestions((rows || []).slice(0, 5)))
-      .catch((e) => setToast(e.message || 'Could not load names.'));
-  }, [pickingName, activeAlias, suggestions.length, setToast]);
-
-  const selectName = async (pick) => {
-    if (activeAlias || savingName) return;
-    const name = typeof pick === 'string' ? pick : pick.alias;
-    setSavingName(true);
-    try {
-      await db.rpc('choose_alias', { pick: pick.id || name });
-      setChosenAlias(name);
-      setPickingName(false);
-      await refresh();
-      setToast(`Community name @${name} locked in.`);
-    } catch (e) {
-      setToast(e.message || 'Could not save community name.');
-    } finally {
-      setSavingName(false);
-    }
-  };
   const markAll = async () => { await db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { user_id: profile.id, read: false } }); reload(); };
   const doPush = async () => { setPushBusy(true); const r = await enablePush(profile.id).catch(() => ({ ok: false, reason: 'error' }));
     setToast(r.ok ? 'Phone notifications are on.' : r.reason === 'unsupported' ? 'This browser cannot show notifications. On iPhone, add RIGR to your Home Screen first.' : r.reason === 'denied' ? 'Notifications are blocked in your browser settings.' : 'Could not turn on notifications.'); setPushBusy(false); };
@@ -59,90 +29,23 @@ export default function Me() {
       {confirmEl}
       {toastEl}
       <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
-        <BackBtn to="/app/equipment" label="Back" />
-        <h1 style={{ margin: 0 }}>{t('Profile')}</h1>
+        <Link to="/app/equipment" className="back-btn profile-back-btn" aria-label="Back"><span>Back</span></Link>
+        <h1 style={{ margin: 0, fontSize: '1.35rem' }}>{t('Profile')}</h1>
       </div>
 
       <div
         className="card stack"
         style={{
-          gap: '.75rem',
-          padding: '1rem',
+          gap: '.25rem',
+          padding: '.85rem 1rem',
           background: '#fff7ed',
           color: '#000',
           border: '1px solid #fed7aa',
         }}
       >
-        <div className="row" style={{ gap: '.8rem', alignItems: 'center' }}>
-          <div
-            style={{
-              width: 46,
-              height: 46,
-              borderRadius: '999px',
-              background: '#fff7ed',
-              border: '1px solid #fed7aa',
-              color: '#ea580c',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '1.05rem',
-              flexShrink: 0,
-            }}
-          >
-            {(activeAlias || profile.business_name || 'R').slice(0, 2).toUpperCase()}
-          </div>
-          <div className="grow" style={{ minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#000' }}>{activeAlias ? `@${activeAlias}` : 'Not chosen yet'}</h2>
-            <p className="small" style={{ margin: 0, color: '#000' }}>{profile.business_name}</p>
-          </div>
-        </div>
-
-        {!activeAlias && (
-          <div
-            style={{
-              padding: '.75rem',
-              borderRadius: 12,
-              background: '#fff7ed',
-              border: '1px solid #fed7aa',
-              cursor: 'pointer',
-            }}
-            onClick={() => { if (!pickingName) setPickingName(true); }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => { if (!pickingName && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPickingName(true); } }}
-          >
-            <div className="row between" style={{ alignItems: 'center' }}>
-              <span className="small muted">Community name</span>
-              <span className="small" style={{ color: 'var(--orange)', fontWeight: 700 }}>Tap to choose</span>
-            </div>
-            <strong style={{ display: 'block', marginTop: 2, fontSize: '1rem', color: 'var(--navy)' }}>
-              Not chosen yet
-            </strong>
-            {pickingName && (
-              <div className="stack" style={{ gap: '.5rem', marginTop: '.55rem' }} onClick={(e) => e.stopPropagation()}>
-                <p className="small muted" style={{ margin: 0 }}>Pick one auto-generated name (locked once selected):</p>
-                <div className="row wrap-r" style={{ gap: '.4rem' }}>
-                  {suggestions.map((item) => {
-                    const label = typeof item === 'string' ? item : item.alias;
-                    return (
-                      <button key={item.id || label} type="button" className="btn small" disabled={savingName} onClick={() => selectName(item)}>
-                        @{label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="row" style={{ gap: '.65rem' }}>
-                  <button type="button" className="linkbtn small" disabled={savingName} onClick={() => setPickingName(false)}>Cancel</button>
-                </div>
-              </div>
-            )}
-            <p className="small muted" style={{ margin: 0, marginTop: 4 }}>
-              Your business name is known only to RIGR.
-            </p>
-          </div>
-        )}
+        <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#000' }}>{alias ? `@${alias}` : 'Username unavailable'}</h2>
       </div>
+      {!alias && <UsernamePicker profile={profile} refresh={refresh} setToast={setToast} />}
 
       <section
         className="card stack"
@@ -154,7 +57,7 @@ export default function Me() {
         }}
       >
         <div className="row between" style={{ alignItems: 'center' }}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>🔔 Notifications</h2>
+          <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>Notifications</h2>
           {(notes || []).some((n) => !n.read) && (
             <button type="button" onClick={markAll} style={{ padding: '.3rem .75rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', fontSize: '.78rem', fontWeight: 700, color: '#0f172a', cursor: 'pointer' }}>
               Mark all read
@@ -180,7 +83,6 @@ export default function Me() {
                   }}
                 >
                   <span className={n.read ? 'muted small' : 'small'} style={{ fontWeight: n.read ? 400 : 600 }}>
-                    {!n.read && <span style={{ color: '#f97316', marginRight: 6 }}>●</span>}
                     {n.text}
                   </span>
                   <span className="small muted" style={{ flexShrink: 0, marginLeft: 8 }}>{fmtDate(n.created_at)}</span>
@@ -203,7 +105,7 @@ export default function Me() {
           border: '1px solid #a7f3d0',
         }}
       >
-        <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>⚙️ Settings</h2>
+        <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>Settings</h2>
         <div className="row between" style={{ alignItems: 'center' }}>
           <span>Language</span>
           <div className="row" style={{ gap: '.35rem' }}>
@@ -218,5 +120,92 @@ export default function Me() {
 
       <button className="btn block" onClick={out}>{t('Log out')}</button>
     </div>
+  );
+}
+
+function UsernamePicker({ profile, refresh, setToast }) {
+  const [offers, setOffers] = useState(null);
+  const [selected, setSelected] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const left = Math.max(0, 2 - (profile.alias_refreshes || 0));
+
+  useEffect(() => {
+    let active = true;
+    db.rpc('offer_aliases')
+      .then((rows) => {
+        if (!active) return;
+        const names = rows || [];
+        setOffers(names);
+        setSelected(names[0]?.id || '');
+      })
+      .catch((e) => { if (active) setErr(e.message || 'Could not load usernames.'); });
+    return () => { active = false; };
+  }, []);
+
+  const showMore = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      const names = (await db.rpc('more_aliases')) || [];
+      setOffers(names);
+      setSelected((current) => names.some((name) => name.id === current) ? current : names[0]?.id || '');
+      await refresh();
+    } catch (e) {
+      setErr(e.message || 'Could not load more usernames.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const choose = async () => {
+    if (!selected || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await db.rpc('choose_alias', { pick: selected });
+      await refresh();
+      setToast(t('Username selected.'));
+    } catch (e) {
+      setErr(e.message || 'Could not save your username.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card stack">
+      <h2 style={{ margin: 0, fontSize: '1.05rem' }}>{t('Choose a username')}</h2>
+      <p className="small muted" style={{ margin: 0 }}>{t('Select one of these available names. It cannot be changed later.')}</p>
+      {offers === null ? <Spinner /> : offers.length === 0 ? (
+        <p className="small muted" role="status">{t('No usernames are available right now. Please try again later.')}</p>
+      ) : (
+        <div className="alias-list" role="radiogroup" aria-label={t('Available usernames')}>
+          {offers.map((name) => (
+            <button
+              key={name.id}
+              type="button"
+              role="radio"
+              aria-checked={selected === name.id}
+              className={`alias-opt ${selected === name.id ? 'sel' : ''}`}
+              disabled={busy}
+              onClick={() => setSelected(name.id)}
+            >
+              @{name.alias}
+            </button>
+          ))}
+        </div>
+      )}
+      {err && <div className="field-error" role="alert">{err}</div>}
+      {left > 0 && (
+        <button type="button" className="btn block" disabled={busy || offers === null} onClick={showMore}>
+          {busy ? '...' : `${t('Show more names')} (${left} refreshes left)`}
+        </button>
+      )}
+      {left === 0 && <p className="small muted" style={{ margin: 0 }}>{t('No more username refreshes are available.')}</p>}
+      <button type="button" className="btn primary block" disabled={busy || !selected} onClick={choose}>
+        {busy ? '...' : t('Confirm name')}
+      </button>
+    </section>
   );
 }

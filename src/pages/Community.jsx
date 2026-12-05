@@ -18,7 +18,12 @@ const channelPhotos = {
   Jcb: { src: '/images/community/jcb.jpg', alt: 'JCB backhoe loader', description: 'Backhoe questions, fixes & operator tips' },
   Hdd: { src: '/images/community/hdd.jpg', alt: 'Horizontal directional drilling machine', description: 'Drilling, tooling & troubleshooting' },
 };
-const roomDisplayName = (room) => room?.id === 'general' || room?.name?.toLowerCase() === 'general' ? 'Technical' : room?.name || '';
+const roomDisplayName = (room) => {
+  if (room?.id === 'general' || room?.name?.toLowerCase() === 'general') return 'Technical';
+  if (room?.id === 'breakdown-support' || room?.name?.toLowerCase() === 'breakdown support') return 'Gyan Center';
+  if (room?.id === 'delhi-ncr' || room?.name?.toLowerCase() === 'delhi ncr') return 'Delhi/NCR';
+  return room?.name || '';
+};
 const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
@@ -234,7 +239,7 @@ export function Room() {
     if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
     return res;
   };
-  const isGeneral = roomId === 'general' || roomId === 'delhi' || roomId === 'delhi-ncr' || ['general', 'delhi ncr', 'delhi'].includes(room?.name?.toLowerCase()) || room?.name?.toLowerCase()?.includes('delhi');
+  const isGeneral = roomId === 'general' || room?.name?.toLowerCase() === 'general';
   const isGeneralRoom = roomId === 'general' || room?.name?.toLowerCase() === 'general';
   const machineChannels = isGeneralRoom ? ['Exclavator', 'Puclain', 'Jcb', 'Hdd'] : EQUIPMENT_TYPES;
   const findChannel = (title) => {

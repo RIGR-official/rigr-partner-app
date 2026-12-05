@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
@@ -12,6 +13,7 @@ const PROBLEMS = ['Engine', 'Hydraulics', 'Electrical', 'Undercarriage / tyres',
 export default function Parking() {
   useLang();
   const { profile } = useAuth();
+  const nav = useNavigate();
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'parking' | 'operator' | 'expert'
   const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
 
@@ -57,7 +59,7 @@ export default function Parking() {
                   <path d="M2.5 9.5h19M8.5 4.5L7 9.5l5 11 5-11-1.5-5" stroke="#fef9c3" strokeWidth="1.1" strokeLinejoin="round" opacity="0.85" />
                 </svg>
               </span>
-              <h1>{t('Membership benefit')}</h1>
+              <h1>{t('Membership Benefits')}</h1>
             </div>
             <p className="mp-sub">Exclusive Benefits for RIGR Partners</p>
           </div>
@@ -91,7 +93,7 @@ export default function Parking() {
                   <p className="small muted" style={{ margin: 0 }}>{l.address}</p>
                   <div className="mp-yard-actions">
                     <button type="button" className="btn small primary grow" onClick={() => setSheet({ type: 'parking', data: l })}>
-                      {t('Book free parking')}
+                      + {t('Book free parking')}
                     </button>
                     {l.map_url && <a className="btn small" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}
                   </div>
@@ -228,7 +230,13 @@ export default function Parking() {
 
       {/* Sheets / Modals */}
       {sheet?.type === 'parking' && (
-        <ParkSheet loc={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
+        <ParkSheet
+          loc={sheet.data}
+          machines={machines || []}
+          profileId={profile?.id}
+          onClose={() => setSheet(null)}
+          onAddMachine={() => { setSheet(null); nav('/app/equipment/new'); }}
+        />
       )}
       {sheet?.type === 'operator' && (
         <BenefitOpSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
@@ -241,13 +249,20 @@ export default function Parking() {
 }
 
 // ------------------------------------------------------------------ 1. Parking Sheet
-function ParkSheet({ loc, machines, profileId, onClose }) {
+function ParkSheet({ loc, machines, profileId, onClose, onAddMachine }) {
   const today = new Date().toISOString().slice(0, 10);
-  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', from_date: today, to_date: today, nearby_location: '', state: '', pincode: '' });
+  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', from_date: today, to_date: today, state: '', pincode: '' });
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const selectEquipment = (e) => {
+    if (e.target.value === '__add_equipment__') {
+      onAddMachine();
+      return;
+    }
+    set('equipment_id')(e);
+  };
 
   const send = async (e) => {
     e.preventDefault(); setErr('');
@@ -263,7 +278,6 @@ function ParkSheet({ loc, machines, profileId, onClose }) {
         equipment_id: f.equipment_id || null,
         from_date: f.from_date,
         to_date: f.to_date,
-        nearby_location: f.nearby_location.trim() || null,
         state: f.state.trim() || null,
         pincode: f.pincode.trim() || null,
       });
@@ -283,24 +297,21 @@ function ParkSheet({ loc, machines, profileId, onClose }) {
         <form onSubmit={send} className="stack">
           <div>
             <label htmlFor="pm">Equipment</label>
-            <select id="pm" value={f.equipment_id} onChange={set('equipment_id')}>
+            <select id="pm" value={f.equipment_id} onChange={selectEquipment}>
+              {!machines.length && <option value="" disabled>Select a machine</option>}
               {machines.map((m) => <option key={m.id} value={m.id}>{m.make_model} ({m.type})</option>)}
-              <option value="">Other / Walk-in equipment</option>
+              <option value="__add_equipment__">+ {t('Add machine')}</option>
             </select>
           </div>
           <div className="grid2">
             <div><label htmlFor="pf">From Date</label><input id="pf" type="date" min={today} value={f.from_date} onChange={set('from_date')} /></div>
             <div><label htmlFor="pt">To Date</label><input id="pt" type="date" min={f.from_date} value={f.to_date} onChange={set('to_date')} /></div>
           </div>
-          <div>
-            <label htmlFor="pnl">Nearby Location</label>
-            <input id="pnl" type="text" maxLength={100} value={f.nearby_location} onChange={set('nearby_location')} placeholder="e.g. Near IFFCO Chowk, Sector 18" />
-          </div>
           <div className="grid2">
             <div><label htmlFor="pst">State</label><input id="pst" type="text" maxLength={60} value={f.state} onChange={set('state')} placeholder="e.g. Haryana" /></div>
             <div><label htmlFor="ppc">Pincode</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} value={f.pincode} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
           </div>
-          <p className="small muted">Complimentary parking for RIGR Members. Max {loc.max_days} days per request. Free entry and 24x7 security.</p>
+          <p className="small muted">Complimentary parking for RIGR Members.</p>
           {err && <div className="field-error" role="alert">{err}</div>}
           <button className="btn primary block" disabled={busy}>Confirm Free Parking Request</button>
         </form>
@@ -391,7 +402,6 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
     problem_type: PROBLEMS[0],
     urgency: 'breakdown',
     details: '',
-    preferred_time: '',
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -409,7 +419,6 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
         problem_type: f.problem_type,
         urgency: f.urgency,
         details: f.details,
-        preferred_time: f.preferred_time,
       });
       setDone(true);
     } catch (x) { setErr(x.message); }
@@ -450,10 +459,6 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
               <option value="soon">⚠️ Within a few days</option>
               <option value="planned">📅 Planned service / inspection</option>
             </select>
-          </div>
-          <div>
-            <label htmlFor="ts-time">Preferred Time / Contact</label>
-            <input id="ts-time" type="text" maxLength={80} value={f.preferred_time} onChange={set('preferred_time')} placeholder="e.g. Tomorrow morning 10 AM, Site supervisor: 9811XXXXXX" />
           </div>
           <div>
             <label htmlFor="ts-det">Problem Details</label>
