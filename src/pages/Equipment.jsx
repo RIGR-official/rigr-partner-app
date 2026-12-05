@@ -337,7 +337,7 @@ export default function EquipmentList() {
               <div className="eq-thumb" style={{ position: 'relative' }}>
                 {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
                 <span style={{ position: 'absolute', left: 4, bottom: 4, pointerEvents: 'none' }}>
-                  <Chip kind={live && !isAvail ? 'bad' : statusKind(m.status)}>{STATUS_LABEL[m.status]}</Chip>
+                  <Chip kind={isAvail ? 'green' : 'bad'}>{isAvail ? 'Live' : 'Offline'}</Chip>
                 </span>
               </div>
               <div className="grow" style={{ minWidth: 0 }}>
@@ -536,8 +536,24 @@ export function EquipmentForm() {
     if (m.monthly_rate !== '' && !(Number(m.monthly_rate) > 0)) return 'Enter the monthly rate as a number.';
     return '';
   };
+  const normalizeIdentifier = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const duplicateIdentifierError = async () => {
+    const reg = normalizeIdentifier(m.reg_number);
+    const serial = normalizeIdentifier(m.serial_number);
+    if (!reg && !serial) return '';
+    const existing = await db.from('equipment').select({ eq: { owner_id: profile.id } });
+    const duplicate = (existing || []).find((row) => row.id !== id && (
+      (reg && normalizeIdentifier(row.reg_number) === reg) ||
+      (serial && normalizeIdentifier(row.serial_number) === serial)
+    ));
+    if (!duplicate) return '';
+    if (reg && normalizeIdentifier(duplicate.reg_number) === reg) return 'This registration number is already used on another machine.';
+    return 'This serial number is already used on another machine.';
+  };
   const save = async (e, skipConfirm = false) => {
     e?.preventDefault(); const v = valid(); if (v) { setErr(v); return null; }
+    const duplicateError = await duplicateIdentifierError();
+    if (duplicateError) { setErr(duplicateError); return null; }
     const label = `${brandName()}${m.year ? ` (${m.year})` : ''}`;
     if (!skipConfirm) {
       const ok = await confirm(
@@ -754,7 +770,7 @@ export function EquipmentForm() {
         {msg && <div className="alert-ok" role="status">{msg}</div>}
       </form>
 
-      {!isNew && (
+      {!isNew && !['live', 'pending'].includes(m.status) && (
         <>
           <section className="card stack">
             <h2>Photos <span className="small muted">({photos.length}/8, at least 3)</span></h2>

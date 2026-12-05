@@ -93,6 +93,15 @@ textarea {
   padding-bottom: 2rem;
 }
 
+/* Compact main page headings without shrinking card headings. */
+.wrap > h1,
+.wrap > .row > h1,
+.wrap .page-flow > .stack > h1,
+.wrap .page-flow > .stack > .row > h1,
+.wrap .page-flow > .row > h1 {
+  font-size: 1.7rem;
+}
+
 .stack>*+* {
   margin-top: .85rem;
 }
