@@ -82,6 +82,24 @@ export default async (req) => {
       }
     }
 
+    // Verify GSTIN via external GST API if provided
+    const gstKey = env('GST_API_KEY');
+    if (profile.gstin && gstKey) {
+      try {
+        const gRes = await fetch(`https://sheet.gstincheck.co.in/check/${encodeURIComponent(gstKey)}/${encodeURIComponent(profile.gstin)}`, {
+          signal: AbortSignal.timeout(10000),
+        });
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (gData && gData.flag === false) {
+            const gstReason = 'GSTIN verification failed: invalid or inactive GST number.';
+            await sb.from('profiles').update({ status: 'rejected', reject_reason: gstReason }).eq('id', profile.id);
+            return json({ approved: false, reason: gstReason });
+          }
+        }
+      } catch { /* if GST API times out, continue to AI/manual review */ }
+    }
+
     // Fail closed: never auto-approve if AI verification is unconfigured or errors
     const apiKey = env('OPENAI_API_KEY');
     if (!apiKey) {

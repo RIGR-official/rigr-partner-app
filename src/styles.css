@@ -3240,6 +3240,16 @@ label.row:has(input[type=checkbox]:not([role])) {
   box-shadow: 0 8px 24px rgba(13, 27, 46, 0.07);
 }
 
+.reg-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: .25rem -1.25rem -1.25rem;
+  padding: .75rem 1.25rem calc(.75rem + var(--safe-b));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), #fff 24%);
+  border-radius: 0 0 18px 18px;
+}
+
 .reg-card h1 {
   font-size: 1.35rem;
   margin-bottom: .35rem;

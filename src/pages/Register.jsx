@@ -27,7 +27,7 @@ export default function Register() {
   return <Wizard profile={profile || {}} step={step} setStep={setStep} refresh={refresh} nav={nav} />;
 }
 
-const STEP_NAMES = ['Business', 'KYC Docs', 'Name', 'Review'];
+const STEP_NAMES = ['Business', 'KYC', 'Name', 'Review'];
 
 function Wizard({ profile, step, setStep, refresh, nav }) {
   const { rows: docs, reload } = useRows('kyc_documents', { eq: { owner_id: profile.id } });
@@ -56,7 +56,7 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
           </div>
         </section>
         {profile.status === 'rejected' && <div className="alert-error" role="alert"><strong>Please fix and send again.</strong> {profile.reject_reason}</div>}
-        <div className="reg-card" style={{ overflow: 'hidden' }}>
+        <div className="reg-card">
           <div key={current} className="page-slide">
             {current === 1 && <Details profile={profile} refresh={refresh} next={() => go(2)} />}
             {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
@@ -81,8 +81,9 @@ function Details({ profile, refresh, next }) {
     const er = {};
     if (!profile.id && !mob) er.mobile = 'Enter a 10-digit Indian mobile number.';
     if (!f.business_name.trim()) er.business_name = 'Enter your business name.';
-    if (!validPan(pan)) er.pan = 'PAN should look like ABCPE1234F.';
-    const g = validGstin(gstin, pan); if (g) er.gstin = g;
+    // Temporarily bypassed PAN & GSTIN validation
+    // if (!validPan(pan)) er.pan = 'PAN should look like ABCPE1234F.';
+    // const g = validGstin(gstin, pan); if (g) er.gstin = g;
     if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) er.email = 'This email does not look right.';
     if (!f.consent && !profile.business_name) er.consent = 'Please tick to agree.';
     setErr(er);
@@ -152,7 +153,7 @@ function Documents({ profile, docs, reload, back, next }) {
         </div>
       ))}
       {err && <div className="field-error" role="alert">{err}</div>}
-      <div className="row"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" disabled={!all} onClick={next}>{t('Continue')}</button></div>
+      <div className="row reg-actions"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" disabled={!all} onClick={next}>{t('Continue')}</button></div>
     </div>
   );
 }

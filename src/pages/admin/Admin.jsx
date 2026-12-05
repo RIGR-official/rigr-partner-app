@@ -46,7 +46,20 @@ export default function Admin() {
             {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
           </span>
         </div>
-        <div className="row"><button className="linkbtn" onClick={handleOut}>Log out</button></div>
+        <div className="row">
+          <button
+            type="button"
+            onClick={handleOut}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem', padding: '.35rem .8rem', borderRadius: 999, border: '1px solid rgba(255,255,255,0.28)', background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: '.8rem', fontWeight: 600, cursor: 'pointer' }}
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            Log out
+          </button>
+        </div>
       </header>
       {current[0] !== 'users' && (
         <div className="admin-sidebar">

@@ -59,6 +59,7 @@ export function Owners({ me }) {
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
+  const [addOk, setAddOk] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [, setToast, toastEl] = useToast();
   const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
@@ -104,6 +105,8 @@ export function Owners({ me }) {
       setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
+      setAddOk('Vendor is successfully added.');
+      setTimeout(() => setAddOk(''), 4000);
       reload?.();
       setToast('Vendor successfully added.');
     } catch (err) {
@@ -120,6 +123,7 @@ export function Owners({ me }) {
           <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ New Registration</button>
         )}
       </div>
+      {addOk && <div className="alert-ok small">{addOk}</div>}
       {adding && createPortal(
         <Sheet title="Add New Registration" onClose={() => setAdding(false)}>
           <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }}>
