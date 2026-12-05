@@ -3,6 +3,7 @@
 import { FIRST, SECOND } from '../../shared/nicknames.js';
 import { COMMUNITY_TABLES, getCommunityTables } from '../../shared/communityTables.js';
 import { demoModerate } from './demoModerate.js';
+import { guardAvailability } from '../../shared/equipmentAvailability.js';
 
 const KEY = 'rigr_demo_v2';
 const SESSION = 'rigr_demo_session';
@@ -103,7 +104,7 @@ const matches = (row, f = {}) => Object.entries(f).every(([k, v]) => (Array.isAr
 
 // Same defaults the real database applies on insert.
 const DEFAULTS = {
-  equipment: { status: 'draft', available: true, added_by_admin: false },
+  equipment: { status: 'draft', available: true, added_by_admin: false, disabled_by_admin: false, disabled_by_owner: false },
   technician_requests: { status: 'requested', urgency: 'planned' },
   operator_requests: { status: 'requested', show_success: false, success_posted: false },
   parking_requests: { status: 'requested' },
@@ -128,6 +129,10 @@ function table(name) {
     async insert(row) {
       const d = load();
       const rows = (Array.isArray(row) ? row : [row]).map((r) => ({ id: uid(), created_at: nowIso(), ...(DEFAULTS[name] || {}), ...r }));
+      if (name === 'equipment') {
+        const admin = ['admin', 'super_admin'].includes(d.profiles.find((p) => p.id === sessionUser())?.role);
+        rows.forEach((row, i) => { rows[i] = guardAvailability(null, row, admin); });
+      }
       d[name] = [...(d[name] || []), ...rows];
       save(d); emit(name);
       return structuredClone(rows);
@@ -135,7 +140,13 @@ function table(name) {
     async update(patch, { eq } = {}) {
       const d = load();
       const hit = [];
-      d[name] = (d[name] || []).map((r) => { if (matches(r, eq)) { const n = { ...r, ...patch }; hit.push(n); return n; } return r; });
+      const admin = ['admin', 'super_admin'].includes(d.profiles.find((p) => p.id === sessionUser())?.role);
+      d[name] = (d[name] || []).map((r) => {
+        if (!matches(r, eq)) return r;
+        const n = name === 'equipment' ? guardAvailability(r, { ...r, ...patch }, admin) : { ...r, ...patch };
+        hit.push(n);
+        return n;
+      });
       save(d); emit(name);
       return structuredClone(hit);
     },

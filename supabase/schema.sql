@@ -108,6 +108,8 @@ create table if not exists equipment (
   state text,
   monthly_rate numeric,               -- one monthly rate; diesel, driver stay and transport are excluded
   available boolean not null default true,
+  disabled_by_admin boolean not null default false,
+  disabled_by_owner boolean not null default false,
   status text not null default 'draft' check (status in ('draft','pending','live','paused','rejected')),
   reject_reason text,
   added_by_admin boolean not null default false,
@@ -530,6 +532,31 @@ begin
 end $$;
 drop trigger if exists equipment_guard on equipment;
 create trigger equipment_guard before update on equipment for each row execute function guard_equipment_update();
+
+alter table equipment add column if not exists disabled_by_admin boolean not null default false;
+alter table equipment add column if not exists disabled_by_owner boolean not null default false;
+create or replace function guard_equipment_availability() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare staff boolean := is_staff(array['admin']) or coalesce(auth.role() = 'service_role', false);
+begin
+  if not staff then
+    if tg_op = 'INSERT' then
+      if new.disabled_by_admin then raise exception 'Only RIGR can change an administrative disable'; end if;
+    else
+      if new.disabled_by_admin is distinct from old.disabled_by_admin then
+        raise exception 'Only RIGR can change an administrative disable';
+      end if;
+      if old.disabled_by_admin and (new.available or new.disabled_by_owner is distinct from old.disabled_by_owner) then
+        raise exception 'This machine is disabled by RIGR. Please contact RIGR support.';
+      end if;
+    end if;
+  end if;
+  if new.disabled_by_admin or new.disabled_by_owner then new.available := false; end if;
+  return new;
+end $$;
+drop trigger if exists equipment_availability_guard on equipment;
+create trigger equipment_availability_guard before insert or update on equipment
+for each row execute function guard_equipment_availability();
 
 create or replace function guard_equipment_delete() returns trigger language plpgsql security definer set search_path = public as $$
 begin

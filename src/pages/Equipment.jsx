@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { availabilityAction } from '../../shared/equipmentAvailability.js';
 import { EQUIPMENT_TYPES, CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
@@ -69,6 +70,7 @@ export function readiness(m, photos, proofs) {
 export default function EquipmentList() {
   useLang();
   const { profile, isAdmin } = useAuth();
+  const nav = useNavigate();
   const { rows: machines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false], limit: 100 } : { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 100 });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const { rows: photos } = useRows('equipment_photos', machineIds.length ? { eq: { equipment_id: machineIds }, limit: 400 } : { limit: 0 }, [machineIds.join(',')]);
@@ -85,12 +87,12 @@ export default function EquipmentList() {
 
   const [opt, setOpt] = useState({});
   const toggle = async (m) => {
-    if (m.disabled_by_admin && !isAdmin) {
+    if (availabilityAction(m) === 'blocked') {
       setDisabledPopup(m);
       return;
     }
     const next = !(opt[m.id] ?? m.available);
-    if (!m.available && !isAdmin) {
+    if (availabilityAction(m) === 'edit') {
       nav(`/app/equipment/${m.id}`);
       return;
     }
@@ -248,7 +250,7 @@ export default function EquipmentList() {
       {machines.map((m) => {
         const ph = (photos || []).filter((p) => p.equipment_id === m.id);
         const live = m.status === 'live';
-        const isAvail = opt[m.id] ?? m.available;
+        const isAvail = !m.disabled_by_admin && !m.disabled_by_owner && (opt[m.id] ?? m.available);
         const techOpen = open(tech, m.id); const opOpen = open(ops, m.id);
         if (preview) {
     const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
@@ -360,10 +362,10 @@ export default function EquipmentList() {
               </div>
             </div>
             <div className="eq-bar">
-              <label className="row" style={{ marginBottom: 0 }}>
-                <span className="switch"><input type="checkbox" role="switch" checked={isAvail} onChange={() => toggle(m)} aria-label={`${m.make_model} available`} /><i /></span>
-                <span className="small" style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled' : t('Available')}</span>
-              </label>
+              <div className="row" style={{ marginBottom: 0 }}>
+                <button type="button" className={`switch ${isAvail ? 'is-on' : ''}`} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={isAvail} aria-label={`${m.make_model} availability`}><i /></button>
+                <span className="small" style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (m.available ? t('Available') : 'Unavailable')}</span>
+              </div>
               <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
                 {isAdmin && (
                   <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>
@@ -583,7 +585,7 @@ export function EquipmentForm() {
         if (dupSer) { setErr('This serial number is already used on another machine.'); setBusy(''); return null; }
       }
       let row;
-      if (isNew) { [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() }); nav(`/app/equipment/${row.id}`, { replace: true }); }
+      if (isNew) { [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() }); nav('/app/equipment', { replace: true }); }
       else {
         [row] = await db.from('equipment').update(clean(), { eq: { id } });
         setM(row || m);
@@ -605,6 +607,7 @@ export function EquipmentForm() {
           setMsg(m.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
         }
         await reload();
+        if (!skipConfirm) nav('/app/equipment', { replace: true });
       }
       setBusy(''); return row;
     } catch (x) { setErr(x.message); setBusy(''); return null; }
@@ -912,7 +915,7 @@ export function EquipmentForm() {
           className="btn block"
           disabled={!!busy}
           onClick={async () => {
-            const next = !m.available;
+            const next = !!m.disabled_by_owner;
             const ok = await confirm(
               next ? 'Enable this machine?' : 'Disable this machine?',
               next ? `${m.make_model || 'This machine'} will be available for hire again.` : `${m.make_model || 'This machine'} will be hidden from new hire enquiries.`,
@@ -920,12 +923,18 @@ export function EquipmentForm() {
             );
             if (!ok) return;
             setBusy('disable');
-            try { await db.from('equipment').update({ available: next }, { eq: { id } }); await reload(); }
+            try {
+              const [updated] = await db.from('equipment').update({ disabled_by_owner: !next, available: next }, { eq: { id } });
+              if (!updated) throw new Error('Machine was not updated. Please try again.');
+              setM((current) => ({ ...current, ...(updated || {}), available: next }));
+              setMsg(next ? 'Machine is available again.' : 'Machine is now unavailable.');
+              nav('/app/equipment', { replace: true });
+            }
             catch (x) { setErr(x.message); }
             setBusy('');
           }}
         >
-          {busy === 'disable' ? '...' : (m.available ? 'Disable Machine' : 'Enable Machine')}
+          {busy === 'disable' ? '...' : (m.disabled_by_owner ? 'Enable Machine' : 'Disable Machine')}
         </button>
       )}
       {!isNew && m.status === 'live' && isAdmin && (

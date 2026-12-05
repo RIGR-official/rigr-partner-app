@@ -395,6 +395,11 @@ a.card:hover {
   width: 56px;
   height: 32px;
   flex: none;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
 .switch input {
@@ -1434,15 +1439,15 @@ details summary {
   box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
 }
 
-.switch input:checked+i {
+.switch.is-on i {
   background: var(--ok);
 }
 
-.switch input:checked+i::after {
+.switch.is-on i::after {
   transform: translateX(24px);
 }
 
-.switch input:focus-visible+i {
+.switch:focus-visible i {
   outline: 3px solid var(--orange);
 }
 
