@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
-import { EQUIPMENT_TYPES, CITIES } from '../lib/config.js';
+import { EQUIPMENT_TYPES, CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
@@ -90,6 +90,10 @@ export default function EquipmentList() {
       return;
     }
     const next = !(opt[m.id] ?? m.available);
+    if (!m.available && !isAdmin) {
+      nav(`/app/equipment/${m.id}`);
+      return;
+    }
     const ok = await confirm(
       next ? 'Mark machine as Available?' : 'Mark machine as Not available?',
       next ? `${m.make_model} will be shown as available for hire.` : `${m.make_model} will be hidden from new hire enquiries.`,
@@ -127,7 +131,7 @@ export default function EquipmentList() {
       ['City', preview.city || '—'],
       ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
       ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
-      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
+      ['Availability', preview.disabled_by_admin ? 'Disabled' : (preview.available ? 'Available' : 'Not available')],
     ];
     return (
       <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
@@ -176,7 +180,7 @@ export default function EquipmentList() {
           <div className="row wrap-r" style={{ gap: '.4rem' }}>
             <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
             {preview.disabled_by_admin
-              ? <Chip kind="red">Disabled by RIGR</Chip>
+              ? <Chip kind="red">Disabled</Chip>
               : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
           </div>
         </div>
@@ -255,7 +259,7 @@ export default function EquipmentList() {
       ['City', preview.city || '—'],
       ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
       ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
-      ['Availability', preview.disabled_by_admin ? 'Disabled by RIGR' : (preview.available ? 'Available' : 'Not available')],
+      ['Availability', preview.disabled_by_admin ? 'Disabled' : (preview.available ? 'Available' : 'Not available')],
     ];
     return (
       <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
@@ -304,7 +308,7 @@ export default function EquipmentList() {
           <div className="row wrap-r" style={{ gap: '.4rem' }}>
             <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
             {preview.disabled_by_admin
-              ? <Chip kind="red">Disabled by RIGR</Chip>
+              ? <Chip kind="red">Disabled</Chip>
               : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
           </div>
         </div>
@@ -337,7 +341,9 @@ export default function EquipmentList() {
               <div className="eq-thumb" style={{ position: 'relative' }}>
                 {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
                 <span style={{ position: 'absolute', left: 4, bottom: 4, pointerEvents: 'none' }}>
-                  <Chip kind={isAvail ? 'green' : 'bad'}>{isAvail ? 'Live' : 'Offline'}</Chip>
+                  <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'green' : m.status === 'pending' ? 'warn' : ''}>
+                    {m.disabled_by_admin ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending' : STATUS_LABEL[m.status]}
+                  </Chip>
                 </span>
               </div>
               <div className="grow" style={{ minWidth: 0 }}>
@@ -356,7 +362,7 @@ export default function EquipmentList() {
             <div className="eq-bar">
               <label className="row" style={{ marginBottom: 0 }}>
                 <span className="switch"><input type="checkbox" role="switch" checked={isAvail} onChange={() => toggle(m)} aria-label={`${m.make_model} available`} /><i /></span>
-                <span className="small" style={{ fontWeight: 700, color: 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : t('Available')}</span>
+                <span className="small" style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled' : t('Available')}</span>
               </label>
               <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
                 {isAdmin && (
@@ -898,6 +904,52 @@ export function EquipmentForm() {
       {!isNew && m.status !== 'live' && (
         <button type="button" className="btn danger block" disabled={!!busy} onClick={removeMachine}>
           {busy === 'delete' ? '...' : 'Delete machinery'}
+        </button>
+      )}
+      {!isNew && m.status === 'live' && !isAdmin && !m.disabled_by_admin && (
+        <button
+          type="button"
+          className="btn block"
+          disabled={!!busy}
+          onClick={async () => {
+            const next = !m.available;
+            const ok = await confirm(
+              next ? 'Enable this machine?' : 'Disable this machine?',
+              next ? `${m.make_model || 'This machine'} will be available for hire again.` : `${m.make_model || 'This machine'} will be hidden from new hire enquiries.`,
+              next ? 'Enable Machine' : 'Disable Machine',
+            );
+            if (!ok) return;
+            setBusy('disable');
+            try { await db.from('equipment').update({ available: next }, { eq: { id } }); await reload(); }
+            catch (x) { setErr(x.message); }
+            setBusy('');
+          }}
+        >
+          {busy === 'disable' ? '...' : (m.available ? 'Disable Machine' : 'Enable Machine')}
+        </button>
+      )}
+      {!isNew && m.status === 'live' && isAdmin && (
+        <button
+          type="button"
+          className={`btn block ${m.disabled_by_admin ? '' : 'danger'}`}
+          disabled={!!busy}
+          onClick={async () => {
+            const next = !m.disabled_by_admin;
+            const ok = await confirm(
+              next ? 'Disable this machine?' : 'Enable this machine?',
+              next ? `${m.make_model || 'This machine'} will be disabled by RIGR and cannot be marked as available.` : `${m.make_model || 'This machine'} will be enabled again.`,
+              next ? 'Disable Machine' : 'Enable Machine',
+            );
+            if (!ok) return;
+            setBusy('disable');
+            try {
+              await db.from('equipment').update(next ? { disabled_by_admin: true, available: false } : { disabled_by_admin: false }, { eq: { id } });
+              await reload();
+            } catch (x) { setErr(x.message); }
+            setBusy('');
+          }}
+        >
+          {busy === 'disable' ? '...' : (m.disabled_by_admin ? 'Enable Machine' : 'Disable Machine')}
         </button>
       )}
     </div>
