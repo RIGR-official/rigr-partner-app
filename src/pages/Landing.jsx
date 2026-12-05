@@ -9,7 +9,20 @@ import { Brand, DemoFlag, LangSwitch, PolicyFooter, InstallBanner } from '../com
 export default function Landing() {
   useLang();
   const [teaser, setTeaser] = useState(null);
+  const [headerHidden, setHeaderHidden] = useState(false);
   useEffect(() => { document.title = 'RIGR Owners'; db.callFn('teaser', {}).then(setTeaser).catch(() => setTeaser({ enquiries: [] })); }, []);
+  useEffect(() => {
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y <= 8) setHeaderHidden(false);
+      else if (y > lastY + 3) setHeaderHidden(true);
+      else if (y < lastY - 3) setHeaderHidden(false);
+      lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   const hot = (teaser?.enquiries || []).filter((e) => e.total > 12).sort((a, b) => b.total - a.total).slice(0, 2);
 
   const benefits = [
@@ -40,7 +53,7 @@ export default function Landing() {
     {
       num: '04',
       title: 'Operator Support',
-      desc: 'Rely on our operator network - free for members',
+      desc: 'Access our operator network',
     },
     {
       num: '05',
@@ -49,7 +62,7 @@ export default function Landing() {
     },
     {
       num: '06',
-      title: 'Owner community support',
+      title: 'Community Support',
       desc: 'Interact with industry veterans like yourself',
     },
   ];
@@ -57,7 +70,7 @@ export default function Landing() {
   return (
     <div className="landing-page">
       <DemoFlag />
-      <header className="topbar"><Brand /><div className="row"><LangSwitch /><Link to="/login" className="linkbtn">{t('Log In')}</Link></div></header>
+      <header className={`topbar ${headerHidden ? 'topbar-hidden' : ''}`}><Brand /><div className="row"><LangSwitch /><Link to="/login" className="linkbtn">{t('Log In')}</Link></div></header>
 
       <section className="lp-hero">
         <div className="lp-hero-inner">
@@ -103,8 +116,7 @@ export default function Landing() {
         <section className="lp-section" aria-labelledby="miss">
           <div className="lp-section-head">
             <span className="lp-sec-kicker">Partner Privileges</span>
-            <h2 id="miss">What You Are Missing Out?</h2>
-            <p className="small muted" style={{ margin: 0 }}>Everything verified RIGR equipment partners get inside the app:</p>
+            <h2 id="miss">What You Are Missing?</h2>
           </div>
           <div className="lp-feature-grid">
             {features.map((f) => (
@@ -124,20 +136,22 @@ export default function Landing() {
             <div className="lp-preview-head">
               <h2 id="ord" style={{ margin: 0 }}>New Enquiry</h2>
             </div>
-            <div className="lp-blur-peek">
+            <div className="lp-enquiry-preview" aria-hidden="true">
+              <div className="lp-enquiry-avatar" aria-hidden="true">NE</div>
+              <div className="lp-enquiry-copy">
+                <strong>Need a JCB 3DX for 45 days near Noida?</strong>
+                <span>New enquiry - Tap to view details</span>
+              </div>
+              <span className="lp-enquiry-arrow" aria-hidden="true">-&gt;</span>
+            </div>
+            {/*
               <div className="lp-order-slip">
                 <div className="row between">
-                  <strong>Order #RIGR-4821</strong>
+                  <strong>New Enquiries</strong>
                   <span className="lp-amount-pill">₹2,40,000</span>
                 </div>
                 <div className="small muted" style={{ marginTop: '.3rem' }}>JCB 3DX · Noida Expressway · 45 Days</div>
-              </div>
-            </div>
-            <div className="lp-lock-box stack" style={{ gap: '.5rem', marginTop: '.6rem' }}>
-              <div className="ph w80" />
-              <div className="ph w60" />
-              <button className="btn small" disabled style={{ alignSelf: 'flex-start' }}>{t('Download Advice')}</button>
-            </div>
+              </div>*/}
           </section>
 
           <section className="lp-card lp-preview-card" aria-labelledby="com">
@@ -146,17 +160,12 @@ export default function Landing() {
             </div>
             <div className="lp-blur-peek">
               <div className="msg">
-                <div className="meta"><b>SteadyBucket</b><span className="chip">OP</span></div>
-                <p>Excavator arm is slow in the morning. What should I check?</p>
+                <p>My JCB 3DX is losing power after two hours on site. What should I check first?</p>
               </div>
               <div className="msg d1 solved">
                 <div className="meta"><b>RIGR Expert</b><span className="chip badge-expert">RIGR Expert</span><span className="chip ok">Solved</span></div>
                 <p>Check the hydraulic oil level and grade first, then the hydraulic filter change date. Let the machine idle 5–10 mins in cold weather before heavy load.</p>
               </div>
-            </div>
-            <div className="lp-lock-box" style={{ marginTop: '.6rem' }}>
-              <div className="ph w80" />
-              <div className="ph w60" />
             </div>
           </section>
         </div>

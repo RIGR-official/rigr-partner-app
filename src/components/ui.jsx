@@ -171,9 +171,9 @@ export function InstallBanner({ withBar = true }) {
         <p className="small">Open the browser menu, then tap “Install App”.</p>
       )}
       <div className="row wrap-r">
+        <button className="btn" onClick={() => { localStorage.setItem('rigr_install_dismissed_at', String(Date.now())); setShow(false); }}>{t('Not now')}</button>
         {native && !isIos() && <button className="btn primary" onClick={async () => { const ok = await installNow(); if (ok) setShow(false); }}>{t('Add')}</button>}
         {!native && <button className="btn primary" onClick={() => { markAlreadyAdded(); setShow(false); }}>{t('Add')}</button>}
-        <button className="btn" onClick={() => { localStorage.setItem('rigr_install_dismissed_at', String(Date.now())); setShow(false); }}>{t('Not now')}</button>
       </div>
     </div>
   );

@@ -128,6 +128,11 @@ textarea {
   height: calc(64px + env(safe-area-inset-top, 0px));
   padding: 0 1rem;
   padding-top: env(safe-area-inset-top, 0px);
+  transition: transform .24s ease;
+}
+
+.topbar-hidden {
+  transform: translateY(-100%);
 }
 
 .topbar a,
@@ -2052,11 +2057,14 @@ input[type=radio] {
   flex: none;
 }
 
-/* Title Case on short interface text (headings, buttons, labels, chips, tabs) */
+/* Title Case for headings; keep non-heading text unchanged. */
 h1,
 h2,
 h3,
-h4,
+h4 {
+  text-transform: capitalize;
+}
+
 .btn,
 button,
 label,
@@ -2485,6 +2493,71 @@ label.row:has(input[type=checkbox]:not([role])) {
   border-left: 4px solid var(--ok);
   border-radius: 12px;
   padding: .85rem .95rem;
+}
+
+.lp-enquiry-preview {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .9rem .95rem;
+  color: var(--navy);
+  filter: blur(3px);
+  opacity: .58;
+  user-select: none;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 24%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 24%, transparent 100%);
+  background: linear-gradient(135deg, #fff7ed 0%, #ffffff 100%);
+  border: 1px solid #fed7aa;
+  border-left: 4px solid var(--orange);
+  border-radius: 12px;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+
+.lp-preview-card > .lp-enquiry-preview,
+.lp-preview-card > .lp-blur-peek {
+  height: 92px;
+  min-height: 92px;
+  max-height: 92px;
+  box-sizing: border-box;
+}
+
+.lp-enquiry-avatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--orange);
+  font-size: .72rem;
+  font-weight: 800;
+}
+
+.lp-enquiry-copy {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+}
+
+.lp-enquiry-copy strong {
+  font-size: .9rem;
+  line-height: 1.25;
+}
+
+.lp-enquiry-copy span {
+  color: #64748b;
+  font-size: .76rem;
+}
+
+.lp-enquiry-arrow {
+  margin-left: auto;
+  color: var(--orange);
+  font-size: 1.25rem;
+  font-weight: 800;
 }
 
 .lp-amount-pill {
@@ -3897,4 +3970,12 @@ html, body {
   .admin .admin-content {
     margin-left: 220px;
   }
+}
+
+/* Keep every heading in Title Case, including page-specific heading styles. */
+h1,
+h2,
+h3,
+h4 {
+  text-transform: capitalize !important;
 }
