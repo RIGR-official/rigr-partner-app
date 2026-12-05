@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import { availabilityAction, guardAvailability } from '../shared/equipmentAvailability.js';
 
 const live = { status: 'live', available: true, disabled_by_owner: false, disabled_by_admin: false };
+test('availability stays locked until RIGR marks the machine live', () => {
+  for (const status of ['draft', 'pending', 'rejected', 'paused']) {
+    for (const available of [true, false]) {
+      assert.equal(availabilityAction({ ...live, status, available }), 'awaiting-approval');
+    }
+  }
+  assert.equal(availabilityAction(live), 'toggle');
+});
 test('ordinary availability toggles both ways without disabling or redirecting', () => {
   const unavailable = guardAvailability(live, { ...live, available: false });
   assert.equal(availabilityAction(unavailable), 'toggle');

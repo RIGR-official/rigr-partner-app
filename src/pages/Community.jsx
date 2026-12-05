@@ -12,6 +12,13 @@ import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useTo
 import { sendMobileNotification } from '../lib/push.js';
 
 const MAX = 500;
+const channelPhotos = {
+  Exclavator: { src: '/images/community/excavator.jpg', alt: 'Tracked excavator at a construction site', description: 'Digging, maintenance & machine advice' },
+  Puclain: { src: '/images/community/poclain.jpg', alt: 'Poclain hydraulic excavator', description: 'Hydraulics, repairs & practical solutions' },
+  Jcb: { src: '/images/community/jcb.jpg', alt: 'JCB backhoe loader', description: 'Backhoe questions, fixes & operator tips' },
+  Hdd: { src: '/images/community/hdd.jpg', alt: 'Horizontal directional drilling machine', description: 'Drilling, tooling & troubleshooting' },
+};
+const roomDisplayName = (room) => room?.id === 'general' || room?.name?.toLowerCase() === 'general' ? 'Technical' : room?.name || '';
 const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
@@ -195,11 +202,10 @@ export default function Community() {
   const { rows: notes } = useRows('notifications', { eq: { read: false } });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingBottom: '5.5rem' }}>
-      <div className="row between"><h1 style={{ margin: 0 }}>{t('Community')}</h1></div>
-      {!rooms ? <Spinner /> : rooms.map((r) => (
-        <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{r.name}</strong><span className="small muted">{r.description}</span></Link>
+      <div className="row between"><h1 className="compact-page-heading" style={{ margin: 0 }}>{t('Community')}</h1></div>
+      {!rooms ? <Spinner /> : rooms.filter((r) => r.id !== 'excavator-technical' && !/^excavator\s*[-–]\s*technical$/i.test(r.name || '')).map((r) => (
+        <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{roomDisplayName(r)}</strong><span className="small muted">{r.description}</span></Link>
       ))}
-      <PolicyFooter />
     </div>
   );
 }
@@ -229,8 +235,15 @@ export function Room() {
     return res;
   };
   const isGeneral = roomId === 'general' || roomId === 'delhi' || roomId === 'delhi-ncr' || ['general', 'delhi ncr', 'delhi'].includes(room?.name?.toLowerCase()) || room?.name?.toLowerCase()?.includes('delhi');
+  const isGeneralRoom = roomId === 'general' || room?.name?.toLowerCase() === 'general';
+  const machineChannels = isGeneralRoom ? ['Exclavator', 'Puclain', 'Jcb', 'Hdd'] : EQUIPMENT_TYPES;
+  const findChannel = (title) => {
+    const aliases = isGeneralRoom ? { Exclavator: ['Excavator'], Jcb: ['Backhoe loader (JCB)'] } : {};
+    const titles = [title, ...(aliases[title] || [])].map((value) => value.toLowerCase());
+    return (threads || []).find((th) => titles.includes(th.title?.toLowerCase()));
+  };
   const openChannel = async (title) => {
-    const existing = (threads || []).find((th) => th.title?.toLowerCase() === title.toLowerCase());
+    const existing = findChannel(title);
     if (existing) { nav(`/app/community/${roomId}/t/${existing.id}`); return; }
     const res = await db.callFn('post', { roomId, title, text: `${title} discussion` });
     if (res?.id) nav(`/app/community/${roomId}/t/${res.id}`);
@@ -242,7 +255,7 @@ export function Room() {
       <div className="row between" style={{ gap: '.6rem' }}>
         <div className="row" style={{ gap: '.6rem', minWidth: 0 }}>
           <BackBtn to="/app/community" />
-          <h1 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.2 }}>{room?.name || ''}</h1>
+          <h1 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.2 }}>{roomDisplayName(room)}</h1>
         </div>
         {!isGeneral && (
           <select
@@ -259,6 +272,7 @@ export function Room() {
       </div>
       {isGeneral ? (
         <div className="stack" style={{ gap: '12px' }}>
+          {!isGeneralRoom && (
           <button
             type="button"
             className="card"
@@ -271,12 +285,13 @@ export function Room() {
             </div>
             <Chip kind="orange">Open</Chip>
           </button>
-          <div className="small muted" style={{ fontWeight: 700, fontSize: '.75rem', textTransform: 'uppercase', letterSpacing: '.05em', paddingTop: 4 }}>Machine Channels</div>
-          <div style={{ columnCount: 2, columnGap: '10px' }}>
-            {EQUIPMENT_TYPES.map((type, i) => {
-              const th = (threads || []).find((x) => x.title?.toLowerCase() === type.toLowerCase());
+          )}
+          <div className="machine-channel-heading"><h2>Machine Channels</h2><span>Choose your machine to join the conversation</span></div>
+          <div className={`machine-channel-grid${isGeneralRoom ? ' machine-channel-grid-photos' : ''}`}>
+            {machineChannels.map((type, i) => {
+              const th = findChannel(type);
               const count = th?.reply_count || 0;
-              const padY = i % 3 === 0 ? '1.15rem' : i % 2 === 0 ? '.95rem' : '.75rem';
+              const photo = isGeneralRoom ? channelPhotos[type] : null;
               const palette = [
                 ['#fff7ed', '#fed7aa', '#c2410c'],
                 ['#eff6ff', '#bfdbfe', '#1d4ed8'],
@@ -292,14 +307,15 @@ export function Room() {
                 <button
                   key={type}
                   type="button"
-                  className="card"
-                  style={{ width: '100%', breakInside: 'avoid', margin: '0 0 10px 0', textAlign: 'left', cursor: 'pointer', padding: `${padY} .9rem`, display: 'flex', flexDirection: 'column', gap: '.4rem', background: bg, border: `1px solid ${border}` }}
+                  className="machine-channel-card"
+                  aria-label={`Open ${type} chat`}
+                  style={{ '--channel-tint': bg, '--channel-border': border, '--channel-accent': accent }}
                   onClick={() => openChannel(type)}
                 >
-                  <span style={{ fontWeight: 700, fontSize: '.95rem', color: '#0f172a', lineHeight: 1.25 }}>{type}</span>
-                  <span style={{ fontSize: '.78rem', fontWeight: 600, color: accent }}>
-                    {count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'} →` : 'Join chat →'}
-                  </span>
+                  {photo ? <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading="lazy" width="720" height="405" /> : <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>}
+                  <strong className="machine-channel-name">{type}</strong>
+                  <span className="machine-channel-count">{photo?.description || 'Machine discussion'}{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
+                  <span className="machine-channel-action">Join chat <span aria-hidden="true">→</span></span>
                 </button>
               );
             })}

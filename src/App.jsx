@@ -88,7 +88,7 @@ function Shell() {
           </Link>
         </div>
       </header>
-      <main className={`wrap ${hideTabBar ? 'nobar' : ''}`}>
+      <main className={`wrap ${hideTabBar ? 'nobar' : ''} ${loc.pathname === '/app/community' ? 'with-community-notice' : ''}`}>
         <div key={loc.pathname} className="page-flow">
           <PageBoundary resetKey={loc.pathname}>
             <Suspense fallback={<Spinner />}><Outlet /></Suspense>
@@ -96,6 +96,7 @@ function Shell() {
         </div>
       </main>
       <InstallBanner withBar={!hideTabBar} />
+      {loc.pathname === '/app/community' && <div className="community-policy-dock"><PolicyFooter /></div>}
       {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} isAdmin={isAdmin} isSuperAdmin={isSuperAdmin} />}
     </div>
   );

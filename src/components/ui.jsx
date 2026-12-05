@@ -73,7 +73,7 @@ export function PolicyFooter() {
   useLang();
   return (
     <div className="alert-warn small" role="note" style={{ marginBottom: '.85rem', fontWeight: 600, color: '#6b4e00' }}>
-      Avoid Sharing Links, Phone Numbers, Rates for Your Own Security. Misuse or Abuse May Lead to a Block.
+      For Your Own Security Do Not Share Your Phone Number, Rates, Location
     </div>
   );
 }

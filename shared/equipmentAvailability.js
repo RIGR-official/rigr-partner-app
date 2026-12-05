@@ -1,4 +1,5 @@
 export function availabilityAction(machine) {
+  if (machine.status !== 'live') return 'awaiting-approval';
   if (machine.disabled_by_admin) return 'blocked';
   if (machine.disabled_by_owner) return 'edit';
   return 'toggle';

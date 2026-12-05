@@ -27,7 +27,7 @@ export default function Orders() {
   return (
     <div className="stack">
       {toastEl}
-      <h1>{t('Order History')}</h1>
+      <h1 className="compact-page-heading">{t('Order History')}</h1>
       {!orders ? <Spinner /> : orders.length === 0 ? (
         <div className="card center"><p><strong>No orders yet.</strong></p><p className="small muted">Orders appear here with payment advice.</p></div>
       ) : orders.map((o) => (

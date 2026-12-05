@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
+import { sortEquipment } from '../../shared/equipmentSort.js';
 import { EQUIPMENT_TYPES, CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
@@ -71,8 +72,10 @@ export default function EquipmentList() {
   useLang();
   const { profile, isAdmin } = useAuth();
   const nav = useNavigate();
+  const [sort, setSort] = useState('latest');
   const { rows: machines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false], limit: 100 } : { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 100 });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
+  const sortedMachines = useMemo(() => sortEquipment(machines || [], sort), [machines, sort]);
   const { rows: photos } = useRows('equipment_photos', machineIds.length ? { eq: { equipment_id: machineIds }, limit: 400 } : { limit: 0 }, [machineIds.join(',')]);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id } });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id } });
@@ -87,6 +90,10 @@ export default function EquipmentList() {
 
   const [opt, setOpt] = useState({});
   const toggle = async (m) => {
+    if (availabilityAction(m) === 'awaiting-approval') {
+      setToast('Availability can be changed after RIGR approves this machine.');
+      return;
+    }
     if (availabilityAction(m) === 'blocked') {
       setDisabledPopup(m);
       return;
@@ -189,14 +196,14 @@ export default function EquipmentList() {
 
         <div className="card stack" style={{ gap: '.65rem' }}>
           <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.55rem' }}>
+          <dl className="equipment-specs">
             {specs.map(([label, val]) => (
-              <div key={label} style={{ background: '#f8fafc', border: '1px solid #eef2f6', borderRadius: 12, padding: '.6rem .75rem' }}>
-                <div className="small muted" style={{ fontSize: '.75rem' }}>{label}</div>
-                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)', marginTop: 2 }}>{val}</div>
+              <div key={label} className="equipment-spec-row">
+                <dt>{label}</dt>
+                <dd>{val}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
       </div>
     );
@@ -240,14 +247,22 @@ export default function EquipmentList() {
           </div>
         </Sheet>
       )}
-      <div className="row between wrap-r">
+      <div className="equipment-toolbar">
         <h1 style={{ margin: 0 }}>{t('Equipment')}</h1>
+        <div className="equipment-toolbar-actions">
         <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>
+        <select className="equipment-sort" aria-label="Sort machines" value={sort} onChange={(e) => setSort(e.target.value)}>
+          <option value="latest">Sort: Latest</option>
+          <option value="price-high">Price ↑</option>
+          <option value="price-low">Price ↓</option>
+          <option value="alphabetical">Alphabetical</option>
+        </select>
+        </div>
       </div>
       {machines.length === 0 && (
         <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
       )}
-      {machines.map((m) => {
+      {sortedMachines.map((m) => {
         const ph = (photos || []).filter((p) => p.equipment_id === m.id);
         const live = m.status === 'live';
         const isAvail = !m.disabled_by_admin && !m.disabled_by_owner && (opt[m.id] ?? m.available);
@@ -317,14 +332,14 @@ export default function EquipmentList() {
 
         <div className="card stack" style={{ gap: '.65rem' }}>
           <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '.55rem' }}>
+          <dl className="equipment-specs">
             {specs.map(([label, val]) => (
-              <div key={label} style={{ background: '#f8fafc', border: '1px solid #eef2f6', borderRadius: 12, padding: '.6rem .75rem' }}>
-                <div className="small muted" style={{ fontSize: '.75rem' }}>{label}</div>
-                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)', marginTop: 2 }}>{val}</div>
+              <div key={label} className="equipment-spec-row">
+                <dt>{label}</dt>
+                <dd>{val}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
       </div>
     );
@@ -363,8 +378,8 @@ export default function EquipmentList() {
             </div>
             <div className="eq-bar">
               <div className="row" style={{ marginBottom: 0 }}>
-                <button type="button" className={`switch ${isAvail ? 'is-on' : ''}`} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={isAvail} aria-label={`${m.make_model} availability`}><i /></button>
-                <span className="small" style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (m.available ? t('Available') : 'Unavailable')}</span>
+                <button type="button" className={`switch ${live && isAvail ? 'is-on' : ''}`} disabled={!live} title={!live ? 'Available after RIGR approval' : undefined} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={live && isAvail} aria-label={`${m.make_model} availability`}><i /></button>
+                <span className="small" style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{!live ? 'Awaiting approval' : m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
               </div>
               <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
                 {isAdmin && (
@@ -485,6 +500,8 @@ function OpSheet({ machine, onClose }) {
 // ------------------------------------------------------------------ add / edit
 export function EquipmentForm() {
   useLang();
+  const location = useLocation();
+  const photosSection = useRef(null);
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const nav = useNavigate();
@@ -516,12 +533,18 @@ export function EquipmentForm() {
     setProofs(await db.from('equipment_proofs').select({ eq: { equipment_id: id } }));
   };
   useEffect(() => { reload(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (location.hash === '#machine-photos' && m?.id === id) {
+      photosSection.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [id, m?.id, location.hash]);
   if (!m) return <Spinner />;
 
   const set = (k) => (e) => setM({ ...m, [k]: e.target.value });
   const brandVehicles = BRAND_VEHICLES[make] || BRAND_VEHICLES.Other;
   const brandName = () => (make === 'Other' ? customMake.trim() : make);
   const hasReplacements = Object.keys(proofFiles).length > 0;
+  const requireDetails = isNew || m.status === 'draft';
   const clean = () => {
     const b = brandName();
     return {
@@ -540,7 +563,13 @@ export function EquipmentForm() {
   };
   const valid = () => {
     if (!brandName()) return 'Select or enter the machine make.';
+    if (requireDetails && !String(m.type || '').trim()) return 'Select the vehicle type.';
     if (!m.year) return 'Select the model year.';
+    if (requireDetails && !String(m.city || '').trim()) return 'Select the city.';
+    if (requireDetails && (!Number.isFinite(Number(m.monthly_rate)) || Number(m.monthly_rate) <= 0)) return 'Enter a monthly rental rate greater than zero.';
+    if (requireDetails && !String(m.reg_number || '').trim()) return 'Enter the registration number.';
+    if (requireDetails && !String(m.serial_number || '').trim()) return 'Enter the serial number.';
+    if (requireDetails && !m.insurance_expiry) return 'Enter the insurance expiry date.';
     if (m.monthly_rate !== '' && !(Number(m.monthly_rate) > 0)) return 'Enter the monthly rate as a number.';
     return '';
   };
@@ -585,7 +614,10 @@ export function EquipmentForm() {
         if (dupSer) { setErr('This serial number is already used on another machine.'); setBusy(''); return null; }
       }
       let row;
-      if (isNew) { [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() }); nav('/app/equipment', { replace: true }); }
+      if (isNew) {
+        [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() });
+        nav(`/app/equipment/${row.id}#machine-photos`, { replace: true });
+      }
       else {
         [row] = await db.from('equipment').update(clean(), { eq: { id } });
         setM(row || m);
@@ -721,6 +753,7 @@ export function EquipmentForm() {
       </div>
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
       <form id="eq-form" onSubmit={save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
+        {requireDetails && <p className="hint" style={{ margin: 0 }}>All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.</p>}
         <div className="stack" style={{ gap: '.75rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#ea580c' }}>Machine Details</h2>
           <div className="grid2">
@@ -728,6 +761,7 @@ export function EquipmentForm() {
               <label htmlFor="mk" className="small muted" style={{ fontWeight: 700 }}>Brand (Make)</label>
               <select
                 id="mk"
+                required={requireDetails}
                 value={make}
                 onChange={(e) => {
                   const nextBrand = e.target.value;
@@ -741,7 +775,7 @@ export function EquipmentForm() {
             </div>
             <div>
               <label htmlFor="ty" className="small muted" style={{ fontWeight: 700 }}>Vehicle type</label>
-              <select id="ty" value={brandVehicles.includes(m.type) ? m.type : brandVehicles[0]} onChange={set('type')}>
+              <select id="ty" required={requireDetails} value={brandVehicles.includes(m.type) ? m.type : brandVehicles[0]} onChange={set('type')}>
                 {brandVehicles.map((x) => <option key={x} value={x}>{x}</option>)}
               </select>
             </div>
@@ -749,20 +783,20 @@ export function EquipmentForm() {
           {make === 'Other' && (
             <div>
               <label htmlFor="mk-other" className="small muted" style={{ fontWeight: 700 }}>Brand name</label>
-              <input id="mk-other" value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} />
+              <input id="mk-other" required={requireDetails} value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} />
             </div>
           )}
           <div className="grid2">
             <div>
               <label htmlFor="yr" className="small muted" style={{ fontWeight: 700 }}>Model (Year)</label>
-              <select id="yr" value={String(m.year || '')} onChange={set('year')}>
+              <select id="yr" required={requireDetails} value={String(m.year || '')} onChange={set('year')}>
                 <option value="">Select year</option>
                 {MODEL_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="ci" className="small muted" style={{ fontWeight: 700 }}>City</label>
-              <select id="ci" value={m.city || ''} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
+              <select id="ci" required={requireDetails} value={m.city || ''} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
             </div>
           </div>
         </div>
@@ -771,7 +805,7 @@ export function EquipmentForm() {
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#059669' }}>Rental Rate</h2>
           <div>
             <label htmlFor="rt" className="small muted" style={{ fontWeight: 700 }}>Monthly rate (₹)</label>
-            <input id="rt" type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
+            <input id="rt" required={requireDetails} type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
             <p className="hint" style={{ margin: '.25rem 0 0' }}>Diesel and transport excluded.</p>
           </div>
         </div>
@@ -779,12 +813,11 @@ export function EquipmentForm() {
         <div className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#2563eb' }}>Ownership Details</h2>
           <div className="grid2">
-            <div><label htmlFor="rg" className="small muted" style={{ fontWeight: 700 }}>Registration no.</label><input id="rg" value={m.reg_number || ''} onChange={set('reg_number')} disabled={m.status === 'live'} /></div>
-            <div><label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial no.</label><input id="sn" value={m.serial_number || ''} onChange={set('serial_number')} disabled={m.status === 'live'} /></div>
+            <div><label htmlFor="rg" className="small muted" style={{ fontWeight: 700 }}>Registration no.</label><input id="rg" required={requireDetails} value={m.reg_number || ''} onChange={set('reg_number')} disabled={m.status === 'live'} /></div>
+            <div><label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial no.</label><input id="sn" required={requireDetails} value={m.serial_number || ''} onChange={set('serial_number')} disabled={m.status === 'live'} /></div>
           </div>
           <div className="grid2">
-            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
-            <div><label htmlFor="fe" className="small muted" style={{ fontWeight: 700 }}>Fitness expiry</label><input id="fe" type="date" value={m.fitness_expiry || ''} onChange={set('fitness_expiry')} /></div>
+            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
           </div>
         </div>
 
@@ -792,9 +825,9 @@ export function EquipmentForm() {
         {msg && <div className="alert-ok" role="status">{msg}</div>}
       </form>
 
-      {!isNew && String(m.status || '').toLowerCase() === 'draft' && !m.added_by_admin && (
+      {!isNew && (
         <>
-          <section className="card stack">
+          <section id="machine-photos" ref={photosSection} className="card stack" style={{ scrollMarginTop: '5rem' }}>
             <h2>Photos <span className="small muted">({photos.length}/8, at least 3)</span></h2>
             <div className="photo-grid">
               {photos.map((p) => (
