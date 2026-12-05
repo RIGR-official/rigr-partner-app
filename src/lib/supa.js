@@ -74,9 +74,9 @@ export const supa = {
     async getSession() { const { data } = await sb.auth.getSession(); return data.session; },
     onChange(cb) { const { data } = sb.auth.onAuthStateChange((_e, s) => cb(s)); return () => data.subscription.unsubscribe(); },
     async sendOtp(mobile) { return callFn('send-otp', { mobile }); },
-    async verifyOtp(mobile, code) {
+    async verifyOtp(mobile, code, { join = false } = {}) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
-      const r = await callFn('verify-otp', { mobile, code });
+      const r = await callFn('verify-otp', { mobile, code, join });
       const { data, error } = await sb.auth.verifyOtp({ token_hash: r.token_hash, type: 'magiclink' });
       if (error) throw new Error(error.message);
       return data.session;

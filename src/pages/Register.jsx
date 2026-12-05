@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
-import { validPan, validGstin, normMobile } from '../lib/validate.js';
+import { normMobile } from '../lib/validate.js';
 import { t, useLang } from '../lib/i18n.js';
 import { Brand, LangSwitch, Spinner } from '../components/ui.jsx';
 
@@ -61,7 +61,7 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
             {current === 1 && <Details profile={profile} refresh={refresh} next={() => go(2)} />}
             {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
             {current === 3 && <Alias profile={profile} refresh={refresh} back={() => go(2)} next={() => go(4)} />}
-            {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={() => nav('/app/status')} />}
+            {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={(result) => nav('/login', { replace: true, state: { applicationResult: result } })} />}
           </div>
         </div>
       </main>
@@ -153,7 +153,12 @@ function Documents({ profile, docs, reload, back, next }) {
         </div>
       ))}
       {err && <div className="field-error" role="alert">{err}</div>}
-      <div className="row reg-actions"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" disabled={!all} onClick={next}>{t('Continue')}</button></div>
+      <div className="reg-actions">
+        <div className="row reg-actions-inner">
+          <button className="btn" onClick={back}>{t('Back')}</button>
+          <button className="btn primary grow" disabled={!all} onClick={next}>{t('Continue')}</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -200,22 +205,33 @@ function Alias({ profile, refresh, back, next }) {
 
 function Review({ profile, refresh, back, done }) {
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   const submit = async () => {
     setBusy(true);
+    setErr('');
     try {
-      await db.callFn('verify-kyc', {});
-    } catch {
-      await db.from('profiles').update({ status: 'pending' }, { eq: { id: profile.id } });
+      let result;
+      try {
+        result = await db.callFn('verify-kyc', {});
+      } catch {
+        await db.from('profiles').update({ status: 'pending' }, { eq: { id: profile.id } });
+        result = { pending: true };
+      }
+      await refresh();
+      await db.auth.signOut();
+      done(result.approved ? 'approved' : result.pending ? 'pending' : 'rejected');
+    } catch (e) {
+      setErr(e.message || 'Could not submit your application. Please try again.');
+    } finally {
+      setBusy(false);
     }
-    await refresh();
-    setBusy(false);
-    done();
   };
   return (
     <div className="stack">
       <h1>Ready to send</h1>
       <div className="card"><p><strong>{profile.business_name}</strong></p><p className="small muted">PAN {profile.pan} · GSTIN {profile.gstin}</p></div>
       <p>RIGR will review your documents and message you.</p>
+      {err && <div className="field-error" role="alert">{err}</div>}
       <div className="row"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" disabled={busy} onClick={submit}>{t('Submit')}</button></div>
     </div>
   );

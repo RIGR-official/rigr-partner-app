@@ -10,6 +10,7 @@ export default async (req) => {
     if (!mobile || !/^\d{6}$/.test(code)) return fail(400, 'Wrong or expired code.');
     if (!throttle(`verify-ip:${ipOf(req)}`, 600, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
     const sb = sbAdmin();
+    const join = body.join === true;
     const { data: row } = await sb.from('otp_codes').select('*').eq('mobile', mobile).maybeSingle();
     if (!row || new Date(row.expires_at) < new Date()) return fail(400, 'Wrong or expired code.');
     if (row.attempts >= 5) return fail(429, 'Too many wrong codes. Ask for a new code.');
@@ -20,16 +21,19 @@ export default async (req) => {
     await sb.from('otp_codes').delete().eq('mobile', mobile); // single use
 
     const email = `${mobile}@phone.rigr.invalid`;
-    let { data: profile } = await sb.from('profiles').select('id, role').eq('mobile', mobile).maybeSingle();
+    let { data: profile } = await sb.from('profiles').select('id, role, status').eq('mobile', mobile).maybeSingle();
     if (profile && !['owner', 'vendor'].includes(profile.role)) return fail(403, 'This number cannot sign in this way.'); // staff never use vendor OTP
+    if (profile?.status === 'pending') return fail(403, 'Your application is under process. You can log in after it is approved.');
+    if (profile?.status === 'suspended') return fail(403, 'Your account is on hold. Please contact RIGR.');
     if (!profile) {
+      if (!join) return fail(404, 'This number is not registered yet. Choose Register to apply.');
       let userId = null;
       const created = await sb.auth.admin.createUser({ email, email_confirm: true, user_metadata: { mobile } });
       if (created.data?.user?.id) {
         userId = created.data.user.id;
       } else {
         // Handle concurrent double-tap race: recover existing auth user or profile
-        const { data: retryProf } = await sb.from('profiles').select('id, role').eq('mobile', mobile).maybeSingle();
+        const { data: retryProf } = await sb.from('profiles').select('id, role, status').eq('mobile', mobile).maybeSingle();
         if (retryProf) {
           profile = retryProf;
         } else {
@@ -39,11 +43,13 @@ export default async (req) => {
         }
       }
       if (!profile && userId) {
-        const ins = await sb.from('profiles').upsert({ id: userId, mobile, role: 'owner', status: 'draft' }, { onConflict: 'id' }).select('id, role').single();
+        const ins = await sb.from('profiles').upsert({ id: userId, mobile, role: 'owner', status: 'draft' }, { onConflict: 'id' }).select('id, role, status').single();
         if (ins.error) return fail(500, 'Could not create the account.');
         profile = ins.data;
       }
     }
+    if (profile?.status === 'pending') return fail(403, 'Your application is under process. You can log in after it is approved.');
+    if (profile?.status === 'suspended') return fail(403, 'Your account is on hold. Please contact RIGR.');
     const { data: u } = await sb.auth.admin.getUserById(profile.id);
     const link = await sb.auth.admin.generateLink({ type: 'magiclink', email: u?.user?.email || email });
     const token_hash = link.data?.properties?.hashed_token;

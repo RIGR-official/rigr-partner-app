@@ -25,6 +25,7 @@ export default function Login() {
     if (profile.role === 'admin' || profile.role === 'super_admin') return <Navigate to="/admin" replace />;
     if (profile.status === 'approved') return <Navigate to="/app/equipment" replace />;
     if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
+    if (profile.status === 'rejected') return <Navigate to="/register" replace />;
     if (sp.get('join') || loc.state?.verified) return <Navigate to="/register" replace />;
   }
 
@@ -66,6 +67,9 @@ export default function Login() {
       </section>
       <main className="auth-main">
         <div className="auth-card stack">
+          {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your application is under process. You can log in with this number after it is approved.</div>}
+          {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Log in with your registered mobile number to continue.</div>}
+          {loc.state?.applicationResult === 'rejected' && <div className="alert-error" role="status">Your application needs changes. Log in with your registered mobile number to update it.</div>}
           {!sent ? (
             <form onSubmit={send} className="stack" noValidate>
               <div>

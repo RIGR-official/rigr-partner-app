@@ -189,6 +189,8 @@ export const demo = {
         };
         d.profiles.push(p); save(d); emit('profiles');
       }
+      if (p.status === 'pending') throw new Error('Your application is under process. You can log in after it is approved.');
+      if (p.status === 'suspended') throw new Error('Your account is on hold. Please contact RIGR.');
       localStorage.removeItem('rigr_demo_logged_out');
       localStorage.setItem(SESSION, p.id);
       window.dispatchEvent(new Event('rigr-auth'));
