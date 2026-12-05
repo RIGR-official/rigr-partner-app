@@ -5,8 +5,8 @@ begin
   if is_staff(array['admin']) or auth.role() = 'service_role' then
     return old;
   end if;
-  if old.status in ('live', 'pending') then
-    raise exception 'Approved or submitted machines cannot be deleted';
+  if old.status <> 'draft' or old.added_by_admin then
+    raise exception 'Listed or approved machines cannot be deleted';
   end if;
   return old;
 end $$;

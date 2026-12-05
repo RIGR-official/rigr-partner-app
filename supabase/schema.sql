@@ -534,7 +534,7 @@ create trigger equipment_guard before update on equipment for each row execute f
 create or replace function guard_equipment_delete() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if is_staff(array['admin']) or auth.role() = 'service_role' then return old; end if;
-  if old.status in ('live', 'pending') then raise exception 'Approved or submitted machines cannot be deleted'; end if;
+  if old.status <> 'draft' or old.added_by_admin then raise exception 'Listed or approved machines cannot be deleted'; end if;
   return old;
 end $$;
 drop trigger if exists equipment_delete_guard on equipment;

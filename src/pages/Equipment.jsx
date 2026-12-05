@@ -567,6 +567,15 @@ export function EquipmentForm() {
     }
     setBusy('save'); setErr(''); setMsg('');
     try {
+      const reg = (m.reg_number || '').trim().toLowerCase();
+      const ser = (m.serial_number || '').trim().toLowerCase();
+      if (reg || ser) {
+        const existing = await db.from('equipment').select({ limit: 500 }).catch(() => []);
+        const dupReg = reg && (existing || []).some((x) => x.id !== id && (x.reg_number || '').trim().toLowerCase() === reg);
+        if (dupReg) { setErr('This registration number is already used on another machine.'); setBusy(''); return null; }
+        const dupSer = ser && (existing || []).some((x) => x.id !== id && (x.serial_number || '').trim().toLowerCase() === ser);
+        if (dupSer) { setErr('This serial number is already used on another machine.'); setBusy(''); return null; }
+      }
       let row;
       if (isNew) { [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() }); nav(`/app/equipment/${row.id}`, { replace: true }); }
       else {
@@ -668,7 +677,11 @@ export function EquipmentForm() {
   };
 
   const removeMachine = async () => {
-    if (isNew) return;
+    const canDelete = !isNew && String(m.status || '').toLowerCase() === 'draft' && !m.added_by_admin;
+    if (!canDelete) {
+      setErr('This machine is already listed or approved and cannot be deleted.');
+      return;
+    }
     const ok = await confirm(
       'Delete this machine?',
       `Remove ${m.make_model.trim() || 'this machine'} from your listings? This cannot be undone.`,
@@ -770,7 +783,7 @@ export function EquipmentForm() {
         {msg && <div className="alert-ok" role="status">{msg}</div>}
       </form>
 
-      {!isNew && !['live', 'pending'].includes(m.status) && (
+      {!isNew && String(m.status || '').toLowerCase() === 'draft' && !m.added_by_admin && (
         <>
           <section className="card stack">
             <h2>Photos <span className="small muted">({photos.length}/8, at least 3)</span></h2>
@@ -882,7 +895,7 @@ export function EquipmentForm() {
       <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
         {busy === 'save' ? '...' : isNew ? 'Save and add photos' : hasReplacements ? 'Save & send for review' : t('Save')}
       </button>
-      {!isNew && (
+      {!isNew && m.status !== 'live' && (
         <button type="button" className="btn danger block" disabled={!!busy} onClick={removeMachine}>
           {busy === 'delete' ? '...' : 'Delete machinery'}
         </button>
