@@ -12,16 +12,20 @@ export default function Landing() {
   const [headerHidden, setHeaderHidden] = useState(false);
   useEffect(() => { document.title = 'RIGR Owners'; db.callFn('teaser', {}).then(setTeaser).catch(() => setTeaser({ enquiries: [] })); }, []);
   useEffect(() => {
-    let lastY = window.scrollY;
+    let lastY = window.scrollY || document.documentElement.scrollTop || 0;
     const onScroll = () => {
-      const y = window.scrollY;
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
       if (y <= 8) setHeaderHidden(false);
       else if (y > lastY + 3) setHeaderHidden(true);
       else if (y < lastY - 3) setHeaderHidden(false);
       lastY = y;
     };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll, true);
+    };
   }, []);
   const hot = (teaser?.enquiries || []).filter((e) => e.total > 12).sort((a, b) => b.total - a.total).slice(0, 2);
 
