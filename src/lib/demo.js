@@ -7,6 +7,7 @@ import { guardAvailability } from '../../shared/equipmentAvailability.js';
 
 const KEY = 'rigr_demo_v2';
 const SESSION = 'rigr_demo_session';
+const AUTHENTICATED = 'rigr_demo_authenticated';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 const nowIso = () => new Date().toISOString();
 const listeners = new Set();
@@ -173,7 +174,12 @@ const sessionUser = () => { try { return localStorage.getItem(SESSION); } catch 
 export const demo = {
   mode: 'demo',
   auth: {
-    async getSession() { const id = sessionUser(); return id ? { user: { id } } : null; },
+    async getSession() {
+      const id = sessionUser();
+      let authenticated = false;
+      try { authenticated = localStorage.getItem(AUTHENTICATED) === '1'; } catch { /* ignore */ }
+      return id && authenticated ? { user: { id } } : null;
+    },
     onChange(cb) { const h = () => this.getSession().then(cb); window.addEventListener('rigr-auth', h); return () => window.removeEventListener('rigr-auth', h); },
     async sendOtp() { return { ok: true, demoCode: '123456' }; },
     async verifyOtp(mobile, code, { join = false } = {}) {
@@ -203,41 +209,13 @@ export const demo = {
       if (p.status === 'pending') throw new Error('Your application is under process. You can log in after it is approved.');
       if (p.status === 'suspended') throw new Error('Your account is on hold. Please contact RIGR.');
       localStorage.removeItem('rigr_demo_logged_out');
+      localStorage.setItem(AUTHENTICATED, '1');
       localStorage.setItem(SESSION, p.id);
       window.dispatchEvent(new Event('rigr-auth'));
       return { user: { id: p.id } };
     },
-    async staffLogin(email, password) {
-      const d = load();
-      const lower = String(email || '').toLowerCase();
-      const wantRole = lower === 'superadmin@rigr.in' ? 'super_admin' : 'admin';
-      let p = d.profiles.find((x) => (email ? String(x.email || '').toLowerCase() === lower : true) && x.role === wantRole);
-      if (!p) {
-        p = { id: `u_${wantRole}_${Date.now()}`, mobile: wantRole === 'super_admin' ? '9999900001' : '9999900000', business_name: wantRole === 'super_admin' ? 'RIGR Super Admin' : 'RIGR Admin', email: lower || 'admin@rigr.in', alias_id: null, status: 'approved', role: wantRole, lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() };
-        d.profiles.push(p); save(d); emit('profiles');
-      }
-      localStorage.removeItem('rigr_demo_logged_out');
-      sessionStorage.setItem('rigr_demo_aal2', '1');
-      localStorage.setItem(SESSION, p.id);
-      window.dispatchEvent(new Event('rigr-auth'));
-      return { user: { id: p.id } };
-    },
-    async bypassLogin(role = 'owner') {
-      const d = load();
-      let p = d.profiles.find((x) => x.role === role);
-      if (!p) {
-        if (role === 'admin') {
-          p = { id: 'u_admin', mobile: '9999900000', business_name: 'RIGR Admin', email: 'admin@rigr.in', alias_id: null, status: 'approved', role: 'admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() };
-        } else {
-          p = { id: 'u_owner', mobile: '9876543210', business_name: 'Demo Contractor Co', pan: 'ABCDE1234F', gstin: '07AAAAA0000A1Z5', email: 'owner@demo.rigr.in', alias_id: null, alias_refreshes: 0, status: 'approved', role: 'owner', lang: 'en', digest_opt_in: true, strikes: 0, created_at: nowIso() };
-        }
-        d.profiles.push(p); save(d); emit('profiles');
-      }
-      localStorage.removeItem('rigr_demo_logged_out');
-      sessionStorage.setItem('rigr_demo_aal2', '1');
-      localStorage.setItem(SESSION, p.id);
-      window.dispatchEvent(new Event('rigr-auth'));
-      return { user: { id: p.id }, profile: p };
+    async staffLogin() {
+      throw new Error('Use mobile OTP to sign in while in demo mode.');
     },
     async trustDevice() { localStorage.setItem('rigr_demo_trusted', String(Date.now() + 30 * 86400000)); return true; },
     async mfaState() {
@@ -251,6 +229,7 @@ export const demo = {
     async signOut() {
       localStorage.setItem('rigr_demo_logged_out', '1');
       localStorage.removeItem(SESSION);
+      localStorage.removeItem(AUTHENTICATED);
       sessionStorage.removeItem('rigr_demo_aal2');
       window.dispatchEvent(new Event('rigr-auth'));
     },

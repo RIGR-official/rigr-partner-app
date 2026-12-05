@@ -10,10 +10,6 @@ export function AuthProvider({ children }) {
 
   const load = useCallback(async () => {
     let session = await db.auth.getSession();
-    if (!session && import.meta.env.DEV && db.mode === 'demo') {
-      try { localStorage.setItem('rigr_demo_session', 'u_owner'); } catch { /* ignore */ }
-      session = await db.auth.getSession();
-    }
     if (!session) {
       try { localStorage.removeItem('rigr_login_at'); } catch { /* ignore */ }
       setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
