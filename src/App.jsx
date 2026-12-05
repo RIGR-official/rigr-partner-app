@@ -130,9 +130,29 @@ function useLiquidScroll(key) {
   }, [key]);
 }
 
+function useTopbarScroll() {
+  useEffect(() => {
+    let lastY = window.scrollY || document.documentElement.scrollTop || 0;
+    const onScroll = () => {
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const hidden = y > 8 && y > lastY + 3;
+      const visible = y <= 8 || y < lastY - 3;
+      if (hidden || visible) document.querySelectorAll('.topbar').forEach((bar) => bar.classList.toggle('topbar-hidden', hidden));
+      lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll, true);
+    };
+  }, []);
+}
+
 export default function App() {
   const loc = useLocation();
   useLiquidScroll(loc.pathname);
+  useTopbarScroll();
   return (
     <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">
       <Routes location={loc}>
