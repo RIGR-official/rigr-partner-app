@@ -9,6 +9,10 @@ const PARK_LABEL = { requested: 'Requested', approved: 'Approved', declined: 'De
 const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', closed: 'Closed', declined: 'Declined' };
 const TECH_LABEL = { requested: 'Requested (Acknowledged in 2 hrs)', assigned: 'Technician assigned', visited: 'Visited', closed: 'Closed', declined: 'Declined' };
 const PROBLEMS = ['Engine', 'Hydraulics', 'Electrical', 'Undercarriage / tyres', 'Boom / arm / attachment', 'Routine service', 'Other'];
+function StatusCorner({ status, label }) {
+  const positive = ['approved', 'closed', 'provided', 'visited', 'assigned'].includes(status);
+  return <span className={`mp-status-corner ${positive ? 'positive' : ''}`}>{label}</span>;
+}
 
 export default function Parking() {
   useLang();
@@ -70,10 +74,10 @@ export default function Parking() {
       {(activeTab === 'all' || activeTab === 'parking') && (
         <section className="mp-section" aria-labelledby="sec-parking">
           <div className="mp-sec-head">
-            <div className="mp-sec-info">
-              <div className="grow">
-                <h2 id="sec-parking">{t('Book free parking')}</h2>
-              </div>
+            <div className="mp-action-card">
+              <span className="mp-action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="19" width="32" height="19" rx="4" /><path d="m13 19 3-8h16l3 8M15 29h.01M33 29h.01" /><path d="M6 38h36" /></svg></span>
+              <span className="mp-action-copy"><h2 id="sec-parking">Book Free Parking</h2><p>Choose a listed location or request parking in your city</p></span><span className="mp-action-divider" aria-hidden="true" />
+              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'parking', data: null })}>+ Request</button>
             </div>
           </div>
 
@@ -84,19 +88,14 @@ export default function Parking() {
               <div className="mp-empty">No yards are open right now.</div>
             ) : (
               locs.map((l) => (
-                <div key={l.id} className="mp-yard-card">
+                <div key={l.id} className="mp-yard-card mp-yard-info">
                   <div className="mp-yard-meta">
                     <span className="mp-pill-tag">Up to {l.max_days} days</span>
-                    <span className="mp-pill-tag ok">{l.slots || 10} bays available</span>
+                    <span className="mp-pill-tag ok">{l.slots || 10} days available</span>
                   </div>
                   <h3>{l.name}</h3>
                   <p className="small muted" style={{ margin: 0 }}>{l.address}</p>
-                  <div className="mp-yard-actions">
-                    <button type="button" className="btn small primary grow" onClick={() => setSheet({ type: 'parking', data: l })}>
-                      + {t('Book free parking')}
-                    </button>
-                    {l.map_url && <a className="btn small" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}
-                  </div>
+                  <div className="mp-yard-actions">{l.map_url && <a className="btn small" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}</div>
                 </div>
               ))
             )}
@@ -109,7 +108,6 @@ export default function Parking() {
                 <div key={r.id} className="mp-req-card">
                   <div className="row between wrap-r">
                     <strong>{loc(r.location_id)?.name || 'Yard'}</strong>
-                    <Chip kind={statusKind(r.status)}>{PARK_LABEL[r.status] || r.status}</Chip>
                   </div>
                   <div className="small muted">
                     {fmtDate(r.from_date)} to {fmtDate(r.to_date)}
@@ -126,6 +124,7 @@ export default function Parking() {
                       {t('Cancel')}
                     </button>
                   )}
+                  <StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} />
                 </div>
               ))}
             </div>
@@ -137,17 +136,11 @@ export default function Parking() {
       {(activeTab === 'all' || activeTab === 'operator') && (
         <section className="mp-section" aria-labelledby="sec-operator">
           <div className="mp-sec-head">
-            <div className="mp-sec-info">
-              <div className="grow">
-                <h2 id="sec-operator">{t('Request operator')}</h2>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Let RIGR Help You.
-                </p>
-              </div>
+            <div className="mp-action-card">
+              <span className="mp-action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 27v-5a13 13 0 0 1 26 0v5" /><path d="M11 27H8v7h7v-7M37 27h3v7h-7v-7" /><path d="M15 35c2 4 6 6 11 6h4" /><path d="M30 41h3" /></svg></span>
+              <span className="mp-action-copy"><h2 id="sec-operator">{t('Request operator')}</h2><p>Let RIGR Help You.</p></span><span className="mp-action-divider" aria-hidden="true" />
+              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'operator', data: machines?.[0] || null })}>+ {t('Request operator')}</button>
             </div>
-            <button type="button" className="btn small primary mp-sec-btn" onClick={() => setSheet({ type: 'operator', data: machines?.[0] || null })}>
-              + {t('Request operator')}
-            </button>
           </div>
 
           {(opReqs || []).length > 0 && (
@@ -157,7 +150,6 @@ export default function Parking() {
                 <div key={r.id} className="mp-req-card">
                   <div className="row between wrap-r">
                     <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
-                    <Chip kind={statusKind(r.status)}>{OP_LABEL[r.status] || r.status}</Chip>
                   </div>
                   <div className="small muted">
                     Shift: <strong>{r.shift || 'Day'}</strong> · Duration: <strong>{r.duration || 'Long term'}</strong>
@@ -170,6 +162,7 @@ export default function Parking() {
                       {t('Cancel')}
                     </button>
                   )}
+                  <StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} />
                 </div>
               ))}
             </div>
@@ -181,17 +174,11 @@ export default function Parking() {
       {(activeTab === 'all' || activeTab === 'expert') && (
         <section className="mp-section" aria-labelledby="sec-expert">
           <div className="mp-sec-head">
-            <div className="mp-sec-info">
-              <div className="grow">
-                <h2 id="sec-expert">{t('Expert service')}</h2>
-                <p className="small muted" style={{ margin: 0 }}>
-                  RIGR Technicians / Complimentary Service
-                </p>
-              </div>
+            <div className="mp-action-card">
+              <span className="mp-action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 12a9 9 0 0 1 16 6l-6 6-6-6a9 9 0 0 1-4-6Z" /><path d="m21 21-7 7 6 6 7-7M27 27l7-7 6 6-7 7M31 31l6 6" /></svg></span>
+              <span className="mp-action-copy"><h2 id="sec-expert">{t('Expert service')}</h2><p>RIGR Technicians / Complimentary Service</p></span><span className="mp-action-divider" aria-hidden="true" />
+              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}>+ {t('Expert service')}</button>
             </div>
-            <button type="button" className="btn small primary mp-sec-btn" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}>
-              + {t('Expert service')}
-            </button>
           </div>
 
           {(techReqs || []).length > 0 && (
@@ -204,7 +191,6 @@ export default function Parking() {
                       <strong>{r.problem_type || 'General Service'}</strong>
                       {mach(r.equipment_id) && <span className="small muted"> ({mach(r.equipment_id)})</span>}
                     </div>
-                    <Chip kind={statusKind(r.status)}>{TECH_LABEL[r.status] || r.status}</Chip>
                   </div>
                   <div className="small muted">
                     Urgency: <span style={{ fontWeight: 700, color: r.urgency === 'breakdown' ? '#dc2626' : '#0369a1' }}>{r.urgency || 'Planned'}</span>
@@ -221,6 +207,7 @@ export default function Parking() {
                       {t('Cancel')}
                     </button>
                   )}
+                  <StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} />
                 </div>
               ))}
             </div>
@@ -232,6 +219,7 @@ export default function Parking() {
       {sheet?.type === 'parking' && (
         <ParkSheet
           loc={sheet.data}
+          locations={locs || []}
           machines={machines || []}
           profileId={profile?.id}
           onClose={() => setSheet(null)}
@@ -249,13 +237,14 @@ export default function Parking() {
 }
 
 // ------------------------------------------------------------------ 1. Parking Sheet
-function ParkSheet({ loc, machines, profileId, onClose, onAddMachine }) {
+function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine }) {
   const today = new Date().toISOString().slice(0, 10);
-  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', from_date: today, to_date: today, state: '', pincode: '' });
+  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', location_id: loc?.id || '', from_date: today, to_date: today, state: '', pincode: '' });
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const selectedLoc = locations.find((x) => x.id === f.location_id) || loc;
   const selectEquipment = (e) => {
     if (e.target.value === '__add_equipment__') {
       onAddMachine();
@@ -268,13 +257,13 @@ function ParkSheet({ loc, machines, profileId, onClose, onAddMachine }) {
     e.preventDefault(); setErr('');
     const days = (new Date(f.to_date) - new Date(f.from_date)) / 86400000 + 1;
     if (!(days >= 1)) { setErr('The end date must be after the start date.'); return; }
-    if (days > loc.max_days) { setErr(`This yard allows up to ${loc.max_days} days per request.`); return; }
+    if (selectedLoc && days > selectedLoc.max_days) { setErr(`This yard allows up to ${selectedLoc.max_days} days per request.`); return; }
     if (f.pincode && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
     setBusy(true);
     try {
       await db.from('parking_requests').insert({
         owner_id: profileId,
-        location_id: loc.id,
+        location_id: selectedLoc?.id || null,
         equipment_id: f.equipment_id || null,
         from_date: f.from_date,
         to_date: f.to_date,
@@ -287,7 +276,7 @@ function ParkSheet({ loc, machines, profileId, onClose, onAddMachine }) {
   };
 
   return (
-    <Sheet title={`Book Parking: ${loc.name}`} onClose={onClose}>
+    <Sheet title={`Book Parking${selectedLoc?.name ? `: ${selectedLoc.name}` : ''}`} onClose={onClose}>
       {done ? (
         <div className="stack">
           <div className="alert-ok">Free parking request sent! RIGR team will confirm your bay allocation.</div>
@@ -295,6 +284,13 @@ function ParkSheet({ loc, machines, profileId, onClose, onAddMachine }) {
         </div>
       ) : (
         <form onSubmit={send} className="stack">
+          <div>
+            <label htmlFor="plocation">RIGR Listed Location <span className="small muted">(Optional)</span></label>
+            <select id="plocation" value={f.location_id} onChange={set('location_id')}>
+              <option value="">Use My City Details</option>
+              {locations.map((l) => <option key={l.id} value={l.id}>{l.name} · {l.address}</option>)}
+            </select>
+          </div>
           <div>
             <label htmlFor="pm">Equipment</label>
             <select id="pm" value={f.equipment_id} onChange={selectEquipment}>
@@ -311,7 +307,7 @@ function ParkSheet({ loc, machines, profileId, onClose, onAddMachine }) {
             <div><label htmlFor="pst">State</label><input id="pst" type="text" maxLength={60} value={f.state} onChange={set('state')} placeholder="e.g. Haryana" /></div>
             <div><label htmlFor="ppc">Pincode</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} value={f.pincode} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
           </div>
-          <p className="small muted">Complimentary parking for RIGR Members.</p>
+          <p className="small muted">Complimentary Parking for RIGR Members.</p>
           {err && <div className="field-error" role="alert">{err}</div>}
           <button className="btn primary block" disabled={busy}>Confirm Free Parking Request</button>
         </form>

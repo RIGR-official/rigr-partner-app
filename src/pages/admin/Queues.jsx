@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
@@ -470,7 +470,7 @@ export function Chat({ me }) {
   if (!threads || !msgs) return <Spinner />;
   return (
     <div className="stack"><h1>Flagged chat</h1>
-      <p className="small muted">Abusive and sexual messages are blocked before they reach this screen. Only borderline items waiting for a decision are shown here.</p>
+      <p className="small muted">Abusive And Sexual Messages Are Blocked Before They Reach This Screen. Only Borderline Items Waiting For A Decision Are Shown Here.</p>
       <h2>Held for review</h2>
       {threads.length + msgs.length === 0 ? <Empty /> : <>{threads.map((x) => <Row key={x.id} table="threads" x={x} title={x.title} />)}{msgs.map((x) => <Row key={x.id} table="messages" x={x} />)}</>}
       <h2>Reported by owners</h2>
@@ -740,17 +740,30 @@ export function Users({ me }) {
   const [selected, setSelected] = useState(null);
   const [roleMenu, setRoleMenu] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [staffFilter, setStaffFilter] = useState('all');
   const [confirm, confirmEl] = useConfirm();
 
   const changeRole = async (p, nextRole) => {
+    if (p.id === me.id && nextRole !== me.role) return;
     const label = nextRole === 'super_admin' ? 'Super Admin' : nextRole === 'admin' ? 'Admin' : 'Vendor';
     const ok = await confirm('Change user role?', `Change ${p.business_name || p.mobile || p.email} to ${label}?`, 'Confirm');
     if (!ok) return;
     await db.from('profiles').update({ role: nextRole }, { eq: { id: p.id } });
     await audit(me, `role_${nextRole}`, p.id);
+    reloadProfiles();
   };
 
   if (!profiles) return <Spinner />;
+  const groupedProfiles = [...profiles].sort((a, b) => {
+    const rank = (p) => ['super_admin', 'admin'].includes(p.role) ? 0 : 1;
+    return rank(a) - rank(b);
+  });
+  const adminCount = groupedProfiles.filter((p) => ['super_admin', 'admin'].includes(p.role)).length;
+  const visibleProfiles = groupedProfiles.filter((p) => {
+    if (staffFilter === 'admins') return ['super_admin', 'admin'].includes(p.role);
+    if (staffFilter === 'vendors') return !['super_admin', 'admin'].includes(p.role);
+    return true;
+  });
   const removeUser = async (p) => {
     const label = p.business_name || p.mobile || p.email || 'User';
     const ok = await confirm('Remove user?', `Permanently remove ${label}? They will be logged out immediately and cannot log in again.`, 'Remove');
@@ -763,7 +776,7 @@ export function Users({ me }) {
       alert(e.message || 'Could not remove user.');
     }
   };
-  const activeRoleUser = roleMenu ? profiles?.find((p, idx) => `${p.id || 'u'}-${idx}` === roleMenu) : null;
+  const activeRoleUser = roleMenu ? profiles?.find((p) => p.id === roleMenu) : null;
   return (
     <div className="stack">
       {confirmEl}
@@ -777,6 +790,7 @@ export function Users({ me }) {
                   key={val}
                   type="button"
                   className={`btn block ${cur === val ? 'primary' : ''}`}
+                  disabled={activeRoleUser.id === me.id && val !== cur}
                   onClick={() => { setRoleMenu(null); if (val !== cur) changeRole(activeRoleUser, val); }}
                 >
                   {lbl}
@@ -786,15 +800,22 @@ export function Users({ me }) {
           </div>
         </Sheet>
       )}
-      <div className="row between" style={{ alignItems: 'center' }}>
-        <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, whiteSpace: 'nowrap' }}>{showSettings ? 'Staff Settings' : 'Staff'}</h1>
+      <div className="staff-page-heading">
+        <div><h1>{showSettings ? 'Staff Settings' : 'Staff'}</h1></div>
         <button type="button" className={`btn small ${showSettings ? 'primary' : ''}`} onClick={() => setShowSettings((s) => !s)}>
-          {showSettings ? 'Back to Staff' : '⚙️ Settings'}
+          {showSettings ? 'Back to Staff' : <><span className="staff-settings-icon">⚙</span> Settings</>}
         </button>
       </div>
-      <div key={showSettings ? 'settings' : 'staff'} className="tw-node stack">
-        {showSettings ? <Settings me={me} onlyParking={false} /> : profiles.map((p, idx) => {
-        const rowKey = `${p.id || 'u'}-${idx}`;
+      {!showSettings && <div className="staff-stats" aria-label="Staff totals">
+        {[['all', 'total', profiles.length, 'Total'], ['admins', 'admins', adminCount, 'Admins'], ['vendors', 'vendor', profiles.length - adminCount, 'Vendor']].map(([filter, tone, count, label]) => (
+          <button key={filter} type="button" className={`staff-stat ${tone} ${staffFilter === filter ? 'is-selected' : ''}`} onClick={() => setStaffFilter(filter)} aria-pressed={staffFilter === filter}>
+            <strong>{count}</strong><span>{label}</span>
+          </button>
+        ))}
+      </div>}
+      <div key={showSettings ? 'settings' : 'staff'} className="tw-node stack staff-list">
+        {showSettings ? <Settings me={me} onlyParking={false} /> : visibleProfiles.map((p, idx) => {
+        const rowKey = p.id || `u-${idx}`;
         const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
         const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
         const open = selected === rowKey;
@@ -805,8 +826,9 @@ export function Users({ me }) {
             : { bg: '#f1f5f9', fg: '#475569', bd: '#e2e8f0' };
         const label = p.business_name || p.mobile || p.email || 'User';
         return (
-          <div key={rowKey} className="card stack" style={{ gap: '.65rem', borderRadius: 16, padding: '.9rem', boxShadow: '0 4px 14px rgba(13,27,46,0.05)', overflow: 'visible', position: 'relative', zIndex: roleMenu === rowKey ? 20 : 1 }}>
-            <div className="row between" style={{ gap: '.6rem', alignItems: 'center' }}>
+          <React.Fragment key={rowKey}>
+          <div className="card stack staff-member-card" style={{ gap: '.65rem', borderRadius: 16, padding: '.9rem', boxShadow: '0 4px 14px rgba(13,27,46,0.05)', overflow: 'visible', position: 'relative', zIndex: roleMenu === rowKey ? 20 : 1 }}>
+            <div className="staff-member-top">
               <button
                 type="button"
                 className="linkbtn grow"
@@ -821,20 +843,11 @@ export function Users({ me }) {
                   <span className="small muted">{p.mobile || p.email} · {p.status || 'pending'}</span>
                 </span>
               </button>
-              <div className="row" style={{ gap: '.4rem', alignItems: 'center', position: 'relative', flexShrink: 0 }}>
-                {me.role === 'super_admin' && p.id !== me.id && (
-                  <button type="button" className="btn small danger" onClick={() => removeUser(p)}>Remove</button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)}
-                  style={{ minHeight: 34, borderRadius: 999, padding: '0 .75rem', fontSize: '.78rem', fontWeight: 700, background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '.3rem', whiteSpace: 'nowrap' }}
-                >
-                  <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
-                  <span style={{ fontSize: '.65rem' }}>▾</span>
-                </button>
+              <div className="staff-member-actions">
+                {me.role === 'super_admin' && p.id !== me.id && <button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove member</button>}
               </div>
             </div>
+            <div className="staff-access-row"><span>Access level</span><button type="button" className="staff-role-pill" onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}><span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span><span className="staff-role-chevron" aria-hidden="true">⌄</span></button></div>
             {open && (
               <div className="grid2 small" style={{ gap: '.45rem .75rem', padding: '.75rem', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                 <div><span className="muted">Business:</span> <b>{p.business_name || '—'}</b></div>
@@ -848,6 +861,7 @@ export function Users({ me }) {
               </div>
             )}
           </div>
+          </React.Fragment>
         );
       })}
       </div>

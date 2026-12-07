@@ -24,6 +24,16 @@ const roomDisplayName = (room) => {
   if (room?.id === 'delhi-ncr' || room?.name?.toLowerCase() === 'delhi ncr') return 'Delhi/NCR';
   return room?.name || '';
 };
+
+function RoomIcon({ roomId }) {
+  if (roomId === 'delhi-ncr') {
+    return <img className="room-icon-image" src="/images/community/delhi-ncr-icon.png" alt="" aria-hidden="true" />;
+  }
+  if (roomId === 'breakdown-support') {
+    return <img className="room-icon-image" src="/images/community/gyan-center-icon.png" alt="" aria-hidden="true" />;
+  }
+  return <img className="room-icon-image" src="/images/community/technical-icon.png" alt="" aria-hidden="true" />;
+}
 const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
@@ -116,7 +126,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
     e.preventDefault();
     if (!canSend) return;
     setErr(''); setCool(true); setTimeout(() => setCool(false), 3000); // about one message per 3 seconds
-    const payload = { title: title.trim(), text: text.trim(), tagged: manualTags.slice(0, 3).map((a) => a.id) };
+    const payload = { title: title.trim().slice(0, 25), text: text.trim(), tagged: manualTags.slice(0, 3).map((a) => a.id) };
     setTitle(''); setText(''); setCheck(null);
     const res = await onSend(payload);
     if (res && res.ok === false) { setText(payload.text); setTitle(payload.title); setErr(BLOCK_TEXT[res.verdict?.c] || 'This message cannot be posted.'); }
@@ -125,7 +135,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   return (
     <form className="composer stack" onSubmit={send} noValidate style={{ borderRadius: 20, padding: '.5rem .6rem' }}>
       {replyTo && keepsReplyContext(text) && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
-      {withTitle && <input aria-label="Title" placeholder="Title" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />}
+      {withTitle && <input aria-label="Title" placeholder="Title (max 25 characters)" maxLength={25} value={title} onChange={(e) => setTitle(e.target.value)} />}
       <div className="row" style={{ alignItems: 'center', gap: '.4rem' }}>
         <textarea
           ref={taRef}
@@ -220,9 +230,16 @@ export default function Community() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingBottom: '5.5rem' }}>
       <div className="row between"><h1 className="compact-page-heading" style={{ margin: 0 }}>{t('Community')}</h1></div>
-      {!rooms ? <Spinner /> : rooms.filter((r) => r.id !== 'excavator-technical' && !/^excavator\s*[-–]\s*technical$/i.test(r.name || '')).map((r) => (
-        <Link key={r.id} to={`/app/community/${r.id}`} className="card room"><strong>{roomDisplayName(r)}</strong><span className="small muted">{r.description}</span></Link>
-      ))}
+      <div className="community-room-list">
+        {!rooms ? <Spinner /> : rooms.filter((r) => r.id !== 'excavator-technical' && !/^excavator\s*[-–]\s*technical$/i.test(r.name || '')).map((r) => (
+          <Link key={r.id} to={`/app/community/${r.id}`} className="card room">
+            <span className="room-icon"><RoomIcon roomId={r.id} /></span>
+            <span className="room-divider" aria-hidden="true" />
+            <span className="room-copy"><strong>{roomDisplayName(r)}</strong><span className="small muted">{r.description}</span></span>
+            <span className="room-arrow" aria-hidden="true">›</span>
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }
@@ -247,7 +264,7 @@ export function Room() {
   const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned)).slice(0, 20), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const post = async ({ title, text, tagged }) => {
-    const res = await db.callFn('post', { roomId, title, text, tagged });
+    const res = await db.callFn('post', { roomId, title: String(title || '').trim().slice(0, 25), text, tagged });
     if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
     return res;
   };
@@ -303,7 +320,7 @@ export function Room() {
             <Chip kind="orange">Open</Chip>
           </button>
           )}
-          <div className="machine-channel-heading"><h2>Machine Channels</h2><span>Choose your machine to join the conversation</span></div>
+          <div className="machine-channel-heading"><h2>Machine Channels</h2><span>Choose Your Machine To Join The Conversation</span></div>
           <div className={`machine-channel-grid${isGeneralRoom ? ' machine-channel-grid-photos' : ''}`}>
             {machineChannels.map((type, i) => {
               const th = findChannel(type);
@@ -518,7 +535,10 @@ export function ThreadView() {
   if (!thread) return <div className="stack"><BackBtn to="/app/community" label="Back" /><p className="muted">This post is not available.</p></div>;
 
   const activeRoomId = thread.room_id || roomId;
-  const isOP = (id) => id === thread.author_id;
+  const channelKey = activeRoomId === 'general'
+    ? Object.keys(channelPhotos).find((key) => key.toLowerCase() === String(thread.title || '').toLowerCase() || (key === 'Exclavator' && String(thread.title || '').toLowerCase() === 'excavator'))
+    : null;
+  const channelPhoto = channelKey ? channelPhotos[channelKey] : null;
   const iAmOP = thread.author_id === profile.id;
   const muted = !!thread.replies_locked;
 
@@ -671,7 +691,6 @@ export function ThreadView() {
           <div className="tw-content">
             <div className="tw-head">
               <b>{a?.alias || 'Member'}</b>
-              {isOP(m.author_id) && !maskedSelf && <Chip>OP</Chip>}
               {a?.is_expert && !maskedSelf && <Chip kind="ok">RIGR Expert</Chip>}
               {m.solved && <Chip kind="ok">Fix</Chip>}
               <span className="muted">· {ago(m.created_at)}{m.edited_at ? ' (edited)' : ''}</span>
@@ -682,7 +701,7 @@ export function ThreadView() {
                   {menuId === m.id && (
                     <div className="tw-menu" role="menu">
                       <button type="button" role="menuitem" onClick={() => { setMenuId(null); startEdit(m); }}>Edit</button>
-                      <button type="button" role="menuitem" className="danger" onClick={() => { setMenuId(null); del(m); }}>{t('Delete')}</button>
+                      {isStaff && <button type="button" role="menuitem" className="danger" onClick={() => { setMenuId(null); del(m); }}>{t('Delete')}</button>}
                     </div>
                   )}
                 </div>
@@ -734,36 +753,26 @@ export function ThreadView() {
     <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
       {toastEl}
       {confirmEl}
-      <div className="row between">
-        <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
-        {(iAmOP || isAdmin) && (
+      <div className="row between thread-toolbar">
+        <div className="thread-heading-group">
+          <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
+          {activeRoomId !== 'general' && <h1 className="thread-heading-title" title={thread.title}>{thread.title}</h1>}
+        </div>
+        {isAdmin && (
           <div className="row" style={{ gap: '.25rem' }}>
-            <button type="button" onClick={toggleMute} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: '.8rem', fontWeight: 700, background: muted ? '#fff7ed' : '#f1f5f9', color: muted ? '#ea580c' : 'var(--navy)', border: `1px solid ${muted ? '#fed7aa' : '#e2e8f0'}`, cursor: 'pointer' }}>{muted ? 'Unmute replies' : 'Mute replies'}</button>
+            <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>
             <button type="button" onClick={delThread} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: '.8rem', fontWeight: 700, background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', cursor: 'pointer' }}>{t('Delete')}</button>
           </div>
         )}
       </div>
-      <article className="card rd-post stack">
-        <div className="tw-row" style={{ alignItems: 'center' }}>
-          <div className={`tw-avatar ${a0?.is_expert && !maskedRoot ? 'expert' : ''}`}>{initials(a0?.alias || 'RIGR')}</div>
-          <div className="tw-head">
-            <b>{a0?.alias || 'RIGR'}</b>
-            {!maskedRoot && <Chip>OP</Chip>}
-            {a0?.is_expert && !maskedRoot && <Chip kind="ok">RIGR Expert</Chip>}
-            {thread.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}
-            <span className="muted">· {ago(thread.created_at)}</span>
-          </div>
-        </div>
-        <h1 className="rd-post-title">{thread.title}</h1>
-        <p className="rd-post-body">{tr[thread.id]?.shown ? tr[thread.id].text : thread.body}</p>
-        <div className="row wrap-r" style={{ gap: '.45rem' }}>
-          <span className="rd-pill-stat">💬 {roots.length} {roots.length === 1 ? 'reply' : 'replies'}</span>
-          <button type="button" className="rd-pill-btn" onClick={() => setReplyTo({ id: null, depth: 0, alias: a0?.alias || 'RIGR', author_id: thread.author_id })}>{t('Reply')}</button>
-          <button type="button" className={`rd-pill-btn ${tr[thread.id]?.shown ? 'on' : ''}`} disabled={tr[thread.id]?.busy} onClick={() => toggleTranslate(thread.id, thread.body)}>
-            {tr[thread.id]?.busy ? '...' : tr[thread.id]?.shown ? 'Show original' : 'Translate'}
-          </button>
-        </div>
-      </article>
+      {channelPhoto && (
+        <section className="community-thread-channel-simple" aria-label={`${channelKey} chat`}>
+          <div><strong>{channelKey}</strong><span>{channelPhoto.description}</span></div>
+          <span className="community-thread-channel-bubble" aria-hidden="true">
+            <img src="/images/community/chat-logo.png" alt="" />
+          </span>
+        </section>
+      )}
       <div className="row wrap-r between" style={{ gap: '.5rem', alignItems: 'center' }}>
         <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 600 }}>
           <span>Sort by:</span>

@@ -61,18 +61,51 @@ export default function Admin() {
           </button>
         </div>
       </header>
-      {current[0] !== 'users' && (
-        <div className="admin-sidebar">
-          <AdminTabs allowed={allowed.filter((x) => x[0] !== 'users')} current={current[0]} setTab={setTab} counts={counts} />
-        </div>
-      )}
-      <main className="admin-content">
-        {current[0] !== 'users' && <AdminAlerts go={setTab} role={profile.role} />}
-        {current[0] !== 'users' && <AdminKpis allowed={allowed} current={current[0]} setTab={setTab} counts={counts} />}
-        <div key={current[0]} className="admin-panel"><View me={profile} /></div>
+      <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
+        {!tab ? (
+          <AdminDashboard counts={counts} setTab={setTab} />
+        ) : current[0] === 'users' ? (
+          <div key="users" className="admin-panel"><View me={profile} /></div>
+        ) : (
+          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} View={View} me={profile} />
+        )}
       </main>
       <TabBar isAdmin isSuperAdmin={isSuperAdmin} />
     </div>
+  );
+}
+
+function AdminDashboard({ counts, setTab }) {
+  const items = [
+    ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
+    ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
+    ['parking', 'Parking Requests', 'P'], ['chat', 'Flagged Chat', '⚑'],
+  ];
+  const pending = items.reduce((sum, [key]) => sum + (counts[key] || 0), 0);
+  return (
+    <section className="admin-dashboard" aria-label="Admin requests dashboard">
+      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {pending} pending</span></div>
+      <div className="admin-request-grid">
+        {items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === 'owners' ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] || 0}</strong><span>{label}</span></button>)}
+      </div>
+      <div className="admin-owner-heading"><h2>Owner Approvals</h2><button type="button" className="btn small primary" onClick={() => setTab('owners')}>+ New Registration</button></div>
+      <div className="admin-owner-empty">{counts.owners ? <><strong>{counts.owners} owner approval{counts.owners === 1 ? '' : 's'} waiting.</strong><span>Open Owner Approvals to review the pending registrations.</span></> : <><strong>Nothing waiting.</strong><span>All owner registration approvals are up to date.</span></>}</div>
+    </section>
+  );
+}
+
+function AdminQueueDashboard({ counts, setTab, current, View, me }) {
+  const items = [
+    ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
+    ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
+    ['parking', 'Parking Requests', 'P'], ['chat', 'Flagged Chat', '⚑'],
+  ];
+  return (
+    <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
+      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {(counts[current[0]] || 0)} pending</span></div>
+      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] || 0}</strong><span>{label}</span></button>)}</div>
+      <div key={current[0]} className="admin-panel"><View me={me} /></div>
+    </section>
   );
 }
 

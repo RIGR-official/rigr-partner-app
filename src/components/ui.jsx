@@ -72,8 +72,9 @@ export function LangSwitch() {
 export function PolicyFooter() {
   useLang();
   return (
-    <div className="alert-warn small" role="note" style={{ marginBottom: '.85rem', fontWeight: 600, color: '#6b4e00' }}>
-      For Your Own Security Do Not Share Your Phone Number, Rates, Location
+    <div className="community-security-notice" role="note">
+      <span className="community-security-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 20 6v5c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V6l8-3Z" /><path d="M12 8v4M12 15h.01" /></svg></span>
+      <span>For Your Own Security Do Not Share Your Phone Number, Rates, Location</span>
     </div>
   );
 }

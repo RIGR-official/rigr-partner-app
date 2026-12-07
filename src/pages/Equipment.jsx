@@ -349,7 +349,7 @@ export default function EquipmentList() {
   }
 
   return (
-          <article key={m.id} className="eq-card">
+          <article key={m.id} className={`eq-card ${isAdmin ? 'is-admin-card' : ''}`}>
             <div className="eq-card-left">
               <div
                 role="button"
@@ -388,7 +388,7 @@ export default function EquipmentList() {
                 <div className="small muted eq-card-meta">{m.type}{m.year ? ` · ${m.year}` : ''}{m.city ? ` · ${m.city}` : ''}</div>
                 {m.added_by_admin && <div className="row wrap-r eq-card-admin-chip"><Chip kind="orange">Added by RIGR</Chip></div>}
               </div>
-              <div className="eq-card-rule" />
+              {!isAdmin && <div className="eq-card-rule" />}
               {m.owner_id === profile.id && !isAdmin && (
                 <>
                   <div className="eq-actions">
