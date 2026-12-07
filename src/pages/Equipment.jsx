@@ -401,7 +401,7 @@ export default function EquipmentList() {
               <div className="eq-card-rule" />
               <div className="eq-card-footer">
                 {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? 'Enable' : 'Disable'}</button>}
-                <Link to={`/app/equipment/${m.id}`} className="btn small" style={{ fontWeight: 700, textDecoration: 'none' }}>Edit</Link>
+                <Link to={`/app/equipment/${m.id}`} className="eq-edit-button" style={{ textDecoration: 'none' }}>Edit</Link>
               </div>
               {!isAvail && (
                 <div className="row between eq-next-date">
