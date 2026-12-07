@@ -19,6 +19,7 @@ const Fixes = lazy(() => import('./pages/Community.jsx').then((m) => ({ default:
 const Orders = lazy(() => import('./pages/Orders.jsx'));
 const Parking = lazy(() => import('./pages/Parking.jsx'));
 const Me = lazy(() => import('./pages/Me.jsx'));
+const ChooseUsername = lazy(() => import('./pages/ChooseUsername.jsx'));
 const Admin = lazy(() => import('./pages/admin/Admin.jsx'));
 
 class PageBoundary extends Component {
@@ -59,6 +60,9 @@ function Shell() {
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (profile.status !== 'approved') return <Navigate to="/app/status" replace />;
+  if ((profile.role === 'admin' || profile.role === 'super_admin') && !profile.alias_id && loc.pathname !== '/app/choose-username') {
+    return <Navigate to="/app/choose-username" replace />;
+  }
   return (
     <div className={hideTabBar ? '' : 'shell'}>
       <NoIndex />
@@ -175,6 +179,7 @@ export default function App() {
         <Route path="orders" element={<Orders />} />
         <Route path="parking" element={<Parking />} />
         <Route path="me" element={<Me />} />
+        <Route path="choose-username" element={<ChooseUsername />} />
       </Route>
       <Route path="/admin/*" element={<><NoIndex /><Suspense fallback={<div className="wrap"><Spinner /></div>}><Admin /></Suspense></>} />
       <Route path="*" element={<Navigate to="/" replace />} />

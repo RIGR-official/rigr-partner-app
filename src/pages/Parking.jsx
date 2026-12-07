@@ -372,9 +372,6 @@ function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
         </div>
       ) : (
         <form onSubmit={send} className="stack">
-          <p className="small muted">
-            Zero placement fee for RIGR Members. You interview and pay the operator's monthly wage directly.
-          </p>
           <div className="grid2">
             <div>
               <label htmlFor="op-sd">Start Date</label>
@@ -434,9 +431,6 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
         </div>
       ) : (
         <form onSubmit={send} className="stack">
-          <p className="small muted">
-            Member Benefit: Free technician visit & diagnosis labour. Replacement parts quoted at transparent member rates.
-          </p>
           {machines.length > 0 && (
             <div>
               <label htmlFor="ts-mach">Equipment</label>
@@ -455,9 +449,9 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
           <div>
             <label htmlFor="ts-urg">Urgency</label>
             <select id="ts-urg" value={f.urgency} onChange={set('urgency')}>
-              <option value="breakdown">🚨 Machine Down / Breakdown (Urgent)</option>
-              <option value="soon">⚠️ Within a few days</option>
-              <option value="planned">📅 Planned service / inspection</option>
+              <option value="breakdown">Machine Down / Breakdown (Urgent)</option>
+              <option value="soon">Within a few days</option>
+              <option value="planned">Planned service / inspection</option>
             </select>
           </div>
           <div>

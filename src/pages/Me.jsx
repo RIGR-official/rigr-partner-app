@@ -128,35 +128,19 @@ function UsernamePicker({ profile, refresh, setToast }) {
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const left = Math.max(0, 2 - (profile.alias_refreshes || 0));
 
   useEffect(() => {
     let active = true;
     db.rpc('offer_aliases')
       .then((rows) => {
         if (!active) return;
-        const names = rows || [];
+        const names = (rows || []).slice(0, 5);
         setOffers(names);
         setSelected(names[0]?.id || '');
       })
       .catch((e) => { if (active) setErr(e.message || 'Could not load usernames.'); });
     return () => { active = false; };
   }, []);
-
-  const showMore = async () => {
-    setBusy(true);
-    setErr('');
-    try {
-      const names = (await db.rpc('more_aliases')) || [];
-      setOffers(names);
-      setSelected((current) => names.some((name) => name.id === current) ? current : names[0]?.id || '');
-      await refresh();
-    } catch (e) {
-      setErr(e.message || 'Could not load more usernames.');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const choose = async () => {
     if (!selected || busy) return;
@@ -197,12 +181,6 @@ function UsernamePicker({ profile, refresh, setToast }) {
         </div>
       )}
       {err && <div className="field-error" role="alert">{err}</div>}
-      {left > 0 && (
-        <button type="button" className="btn block" disabled={busy || offers === null} onClick={showMore}>
-          {busy ? '...' : `${t('Show more names')} (${left} refreshes left)`}
-        </button>
-      )}
-      {left === 0 && <p className="small muted" style={{ margin: 0 }}>{t('No more username refreshes are available.')}</p>}
       <button type="button" className="btn primary block" disabled={busy || !selected} onClick={choose}>
         {busy ? '...' : t('Confirm name')}
       </button>

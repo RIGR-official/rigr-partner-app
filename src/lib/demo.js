@@ -1,4 +1,4 @@
-// DEMO MODE data layer. Everything lives in this browser (localStorage). Nothing is sent anywhere.
+// DEMO MODE data layer. Content lives in this browser; authentication is tab-scoped.
 // It mirrors the Supabase tables so the same screens run in both modes.
 import { FIRST, SECOND } from '../../shared/nicknames.js';
 import { COMMUNITY_TABLES, getCommunityTables } from '../../shared/communityTables.js';
@@ -76,6 +76,10 @@ function load() {
         save(d);
       }
       let migrated = false;
+      if (!d.profiles.some((p) => p.id === 'u_super_admin')) {
+        d.profiles.push({ id: 'u_super_admin', mobile: '9999900001', business_name: 'RIGR Super Admin', email: 'superadmin@rigr.in', alias_id: null, status: 'approved', role: 'super_admin', lang: 'en', digest_opt_in: false, strikes: 0, created_at: nowIso() });
+        migrated = true;
+      }
       Object.entries(COMMUNITY_TABLES).forEach(([rid, tbl]) => {
         if (!Array.isArray(d[tbl.threads])) {
           d[tbl.threads] = (d.threads || []).filter((t) => t.room_id === rid);
@@ -118,7 +122,7 @@ function table(name) {
     async select({ eq, neq, order, limit, filter } = {}) {
       const d = load();
       const source = name === 'authors'
-        ? d.profiles.filter((p) => p.alias_id).map((p) => ({ id: p.id, alias: d.alias_pool.find((a) => a.id === p.alias_id)?.alias, is_expert: ['expert', 'admin'].includes(p.role) }))
+        ? d.profiles.filter((p) => p.alias_id).map((p) => ({ id: p.id, alias: d.alias_pool.find((a) => a.id === p.alias_id)?.alias, is_expert: p.role === 'expert', is_staff: ['admin', 'super_admin'].includes(p.role) }))
         : (d[name] || []);
       let rows = source.filter((r) => matches(r, eq));
       if (neq) rows = rows.filter((r) => Object.entries(neq).every(([k, v]) => r[k] !== v));
@@ -169,7 +173,7 @@ function table(name) {
   };
 }
 
-const sessionUser = () => { try { return localStorage.getItem(SESSION); } catch { return null; } };
+const sessionUser = () => { try { return sessionStorage.getItem(SESSION); } catch { return null; } };
 
 export const demo = {
   mode: 'demo',
@@ -177,7 +181,7 @@ export const demo = {
     async getSession() {
       const id = sessionUser();
       let authenticated = false;
-      try { authenticated = localStorage.getItem(AUTHENTICATED) === '1'; } catch { /* ignore */ }
+      try { authenticated = sessionStorage.getItem(AUTHENTICATED) === '1'; } catch { /* ignore */ }
       return id && authenticated ? { user: { id } } : null;
     },
     onChange(cb) { const h = () => this.getSession().then(cb); window.addEventListener('rigr-auth', h); return () => window.removeEventListener('rigr-auth', h); },
@@ -208,14 +212,21 @@ export const demo = {
       }
       if (p.status === 'pending') throw new Error('Your application is under process. You can log in after it is approved.');
       if (p.status === 'suspended') throw new Error('Your account is on hold. Please contact RIGR.');
-      localStorage.removeItem('rigr_demo_logged_out');
-      localStorage.setItem(AUTHENTICATED, '1');
-      localStorage.setItem(SESSION, p.id);
+      sessionStorage.removeItem('rigr_demo_logged_out');
+      sessionStorage.setItem(AUTHENTICATED, '1');
+      sessionStorage.setItem(SESSION, p.id);
       window.dispatchEvent(new Event('rigr-auth'));
       return { user: { id: p.id } };
     },
-    async staffLogin() {
-      throw new Error('Use mobile OTP to sign in while in demo mode.');
+    async staffLogin(email, password) {
+      const d = load();
+      const p = d.profiles.find((x) => x.email === email && ['admin', 'super_admin'].includes(x.role));
+      if (!p || password !== '12345678') throw new Error('Invalid email or password.');
+      sessionStorage.removeItem('rigr_demo_logged_out');
+      sessionStorage.setItem(AUTHENTICATED, '1');
+      sessionStorage.setItem(SESSION, p.id);
+      window.dispatchEvent(new Event('rigr-auth'));
+      return { user: { id: p.id } };
     },
     async trustDevice() { localStorage.setItem('rigr_demo_trusted', String(Date.now() + 30 * 86400000)); return true; },
     async mfaState() {
@@ -227,9 +238,9 @@ export const demo = {
       return true;
     },
     async signOut() {
-      localStorage.setItem('rigr_demo_logged_out', '1');
-      localStorage.removeItem(SESSION);
-      localStorage.removeItem(AUTHENTICATED);
+      sessionStorage.setItem('rigr_demo_logged_out', '1');
+      sessionStorage.removeItem(SESSION);
+      sessionStorage.removeItem(AUTHENTICATED);
       sessionStorage.removeItem('rigr_demo_aal2');
       window.dispatchEvent(new Event('rigr-auth'));
     },

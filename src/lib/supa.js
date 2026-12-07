@@ -2,17 +2,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, FN } from './config.js';
 
-// Owners stay signed in. Staff (admin panel) keep their session only for the browser session,
-// unless they tick "Trust this device", which keeps it for 30 days on that device.
-const TRUST_KEY = 'rigr_trusted_until';
-const STAFF_KEY = 'rigr_staff';
+// Authentication is scoped to the current browser tab. Shared demo/content data may remain
+// in localStorage, but an auth session must never unlock another tab.
 export const trustedNow = () => false;
-const staffMode = () => { try { return localStorage.getItem(STAFF_KEY) === '1'; } catch { return false; } };
-const useLocal = () => !staffMode();
 const trustedStorage = {
-  getItem: (k) => (useLocal() ? localStorage.getItem(k) : sessionStorage.getItem(k)),
-  setItem: (k, v) => (useLocal() ? localStorage.setItem(k, v) : sessionStorage.setItem(k, v)),
-  removeItem: (k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); },
+  getItem: (k) => sessionStorage.getItem(k),
+  setItem: (k, v) => sessionStorage.setItem(k, v),
+  removeItem: (k) => sessionStorage.removeItem(k),
 };
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {

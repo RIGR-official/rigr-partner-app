@@ -91,7 +91,7 @@ $$;
 
 -- Other owners may only ever see the alias, never the profile row.
 create or replace view authors as
-  select p.id, a.alias, (p.role in ('expert','admin')) as is_expert
+  select p.id, a.alias, (p.role = 'expert') as is_expert, (p.role in ('admin','super_admin')) as is_staff
   from profiles p join alias_pool a on a.id = p.alias_id
   where is_approved() or is_staff(array['admin','moderator','expert']);
 

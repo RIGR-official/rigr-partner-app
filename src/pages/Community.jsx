@@ -82,6 +82,18 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const typing = /@([\p{L}\p{N}_]*)$/u.exec(text);
   const suggestions = typing ? mentionList.filter((a) => a.id !== selfId && a.alias.toLowerCase().startsWith(typing[1].toLowerCase())).slice(0, 5) : [];
   const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
+  const replyName = replyTo ? `@${replyTo}` : '';
+  const keepsReplyContext = (value) => {
+    if (!replyName) return false;
+    const lower = value.toLowerCase();
+    const name = replyName.toLowerCase();
+    return lower === name || (lower.startsWith(name) && /\s/.test(value.slice(replyName.length, replyName.length + 1)));
+  };
+  const handleTextChange = (e) => {
+    const next = e.target.value;
+    if (replyTo && !keepsReplyContext(next)) onCancel?.();
+    setText(next);
+  };
 
   const personalInfo = useMemo(() => hasPersonalInfo(full), [full]);
   const hasBadWord = useMemo(() => /\b(fuck|shit|bitch|asshole|bastard|dick|cock|pussy|cunt|whore|slut|madarchod|behenchod|bhosdike|chutiya|gaandu|harami|kamina|randi|lund|chut|nude|nudity|porn|sex|xxx|boobs|naked|price|rate|cost|rupees|rs\.?|quote|amount|payment|budget)\b|₹|https?:\/\/|www\./i.test(full), [full]);
@@ -112,7 +124,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
 
   return (
     <form className="composer stack" onSubmit={send} noValidate style={{ borderRadius: 20, padding: '.5rem .6rem' }}>
-      {replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo}</b></span><button type="button" className="linkbtn" onClick={onCancel}>{t('Cancel')}</button></div>}
+      {replyTo && keepsReplyContext(text) && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
       {withTitle && <input aria-label="Title" placeholder="Title" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />}
       <div className="row" style={{ alignItems: 'center', gap: '.4rem' }}>
         <textarea
@@ -123,7 +135,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           maxLength={MAX}
           placeholder={replyTo ? 'Write a reply...' : 'Message... (@ to tag)'}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={handleTextChange}
           style={{ minHeight: 42, height: 42, maxHeight: 110, borderRadius: 22, background: '#f1f5f9', padding: '.55rem .95rem', resize: 'none', lineHeight: 1.35 }}
         />
         {voiceSupported() && (
@@ -317,7 +329,12 @@ export function Room() {
                   style={{ '--channel-tint': bg, '--channel-border': border, '--channel-accent': accent }}
                   onClick={() => openChannel(type)}
                 >
-                  {photo ? <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading="lazy" width="720" height="405" /> : <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>}
+                  {photo ? (
+                    <div className="machine-channel-visual">
+                      <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading="lazy" width="720" height="405" />
+                      <span className="machine-channel-image-action">Join Chat <span aria-hidden="true">→</span></span>
+                    </div>
+                  ) : <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>}
                   <strong className="machine-channel-name">{type}</strong>
                   <span className="machine-channel-count">{photo?.description || 'Machine discussion'}{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
                   <span className="machine-channel-action">Join chat <span aria-hidden="true">→</span></span>
@@ -627,6 +644,7 @@ export function ThreadView() {
   const renderNode = (m, depth = 0) => {
     const a = authors.byId.get(m.author_id);
     const mine = m.author_id === profile.id;
+    const maskedSelf = !!a?.is_staff;
     const kids = tree.get(m.id) || [];
     const key = m.id;
     const collapsed = kids.length > 2 && !open[key];
@@ -639,14 +657,14 @@ export function ThreadView() {
       <div key={m.id} className={`tw-node ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
         <div className="tw-row">
           <div className="tw-gutter">
-            <div className={`tw-avatar ${a?.is_expert ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
+            <div className={`tw-avatar ${a?.is_expert && !maskedSelf ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
             {hasChildren && <div className="tw-line" aria-hidden="true" />}
           </div>
           <div className="tw-content">
             <div className="tw-head">
               <b>{a?.alias || 'Member'}</b>
-              {isOP(m.author_id) && <Chip>OP</Chip>}
-              {a?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
+              {isOP(m.author_id) && !maskedSelf && <Chip>OP</Chip>}
+              {a?.is_expert && !maskedSelf && <Chip kind="ok">RIGR Expert</Chip>}
               {m.solved && <Chip kind="ok">Fix</Chip>}
               <span className="muted">· {ago(m.created_at)}{m.edited_at ? ' (edited)' : ''}</span>
               {mine && m.status !== 'ok' && <span className="ticks">Under review</span>}
@@ -683,7 +701,7 @@ export function ThreadView() {
               {(mine || isStaff || !mine) && (
                 <MoreMenu>
                   {(mine || isStaff) && <button type="button" className="btn block danger" onClick={() => del(m)}>{t('Delete')}</button>}
-                  {!mine && <button type="button" className="btn block" onClick={() => report(m)}>Report</button>}
+                  {!mine && <button type="button" className="tw-report-btn" onClick={() => report(m)}>Report</button>}
                 </MoreMenu>
               )}
             </div>
@@ -701,6 +719,7 @@ export function ThreadView() {
   };
   const rootPending = pending.filter((p) => !p.parentId);
   const a0 = authors.byId.get(thread.author_id);
+  const maskedRoot = !!a0?.is_staff;
   const roots = tree.get('root') || [];
 
   return (
@@ -718,11 +737,11 @@ export function ThreadView() {
       </div>
       <article className="card rd-post stack">
         <div className="tw-row" style={{ alignItems: 'center' }}>
-          <div className={`tw-avatar ${a0?.is_expert ? 'expert' : ''}`}>{initials(a0?.alias || 'RIGR')}</div>
+          <div className={`tw-avatar ${a0?.is_expert && !maskedRoot ? 'expert' : ''}`}>{initials(a0?.alias || 'RIGR')}</div>
           <div className="tw-head">
             <b>{a0?.alias || 'RIGR'}</b>
-            <Chip>OP</Chip>
-            {a0?.is_expert && <Chip kind="ok">RIGR Expert</Chip>}
+            {!maskedRoot && <Chip>OP</Chip>}
+            {a0?.is_expert && !maskedRoot && <Chip kind="ok">RIGR Expert</Chip>}
             {thread.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}
             <span className="muted">· {ago(thread.created_at)}</span>
           </div>

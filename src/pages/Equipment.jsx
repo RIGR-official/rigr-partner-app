@@ -134,12 +134,13 @@ export default function EquipmentList() {
   if (preview) {
     const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
     const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
+    const previewOffline = preview.status === 'live' && (preview.disabled_by_admin || preview.disabled_by_owner || !preview.available);
     const specs = [
       ['Type', preview.type || '—'],
       ['Model Year', preview.year || '—'],
       ['City', preview.city || '—'],
       ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
-      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
+      ['Status', preview.disabled_by_admin ? 'Disabled' : previewOffline ? 'Offline' : (STATUS_LABEL[preview.status] || preview.status || '—')],
       ['Availability', preview.disabled_by_admin ? 'Disabled' : (preview.available ? 'Available' : 'Not available')],
     ];
     return (
@@ -151,7 +152,7 @@ export default function EquipmentList() {
 
         {hero && (
           <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div className="equipment-preview-hero" style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Thumb path={hero.path} alt={preview.make_model} />
             </div>
             {previewPhotos.length > 1 && (
@@ -174,27 +175,29 @@ export default function EquipmentList() {
           </div>
         )}
 
-        <div className="card stack" style={{ gap: '.65rem' }}>
+        <div className="card stack equipment-preview-summary" style={{ gap: '.65rem' }}>
           <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
             <div>
-              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{preview.make_model || preview.type || 'Machine'}</h1>
-              <p className="small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
+              <h1 className="equipment-preview-title" style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
+              <p className="equipment-preview-meta small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
             </div>
             {preview.monthly_rate && (
-              <span style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
                 {fmtMoney(preview.monthly_rate)}/mo
               </span>
             )}
           </div>
-          <div className="row wrap-r" style={{ gap: '.4rem' }}>
-            <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
+          <div className="row wrap-r equipment-preview-status" style={{ gap: '.4rem' }}>
+            <Chip kind={preview.disabled_by_admin || previewOffline ? 'bad' : statusKind(preview.status)}>
+              {preview.disabled_by_admin ? 'Disabled' : previewOffline ? 'Offline' : (STATUS_LABEL[preview.status] || preview.status)}
+            </Chip>
             {preview.disabled_by_admin
               ? <Chip kind="red">Disabled</Chip>
               : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
           </div>
         </div>
 
-        <div className="card stack" style={{ gap: '.65rem' }}>
+        <div className="card stack equipment-preview-summary" style={{ gap: '.65rem' }}>
           <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
           <dl className="equipment-specs">
             {specs.map(([label, val]) => (
@@ -287,7 +290,7 @@ export default function EquipmentList() {
 
         {hero && (
           <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div className="equipment-preview-hero" style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Thumb path={hero.path} alt={preview.make_model} />
             </div>
             {previewPhotos.length > 1 && (
@@ -310,19 +313,19 @@ export default function EquipmentList() {
           </div>
         )}
 
-        <div className="card stack" style={{ gap: '.65rem' }}>
+        <div className="card stack equipment-preview-summary" style={{ gap: '.65rem' }}>
           <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
             <div>
-              <h1 style={{ margin: 0, fontSize: '1.25rem' }}>{preview.make_model || preview.type || 'Machine'}</h1>
-              <p className="small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
+              <h1 className="equipment-preview-title" style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
+              <p className="equipment-preview-meta small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
             </div>
             {preview.monthly_rate && (
-              <span style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
                 {fmtMoney(preview.monthly_rate)}/mo
               </span>
             )}
           </div>
-          <div className="row wrap-r" style={{ gap: '.4rem' }}>
+          <div className="row wrap-r equipment-preview-status" style={{ gap: '.4rem' }}>
             <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
             {preview.disabled_by_admin
               ? <Chip kind="red">Disabled</Chip>

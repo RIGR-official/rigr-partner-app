@@ -11,7 +11,7 @@ export function AuthProvider({ children }) {
   const load = useCallback(async () => {
     let session = await db.auth.getSession();
     if (!session) {
-      try { localStorage.removeItem('rigr_login_at'); } catch { /* ignore */ }
+      try { sessionStorage.removeItem('rigr_login_at'); } catch { /* ignore */ }
       setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
       return;
     }
@@ -19,11 +19,11 @@ export function AuthProvider({ children }) {
     const isStaffRole = !!profile && STAFF.includes(profile.role);
     const maxAgeMs = isStaffRole ? 24 * 3600 * 1000 : 3 * 24 * 3600 * 1000;
     try {
-      const loginAt = Number(localStorage.getItem('rigr_login_at') || 0);
+      const loginAt = Number(sessionStorage.getItem('rigr_login_at') || 0);
       if (!loginAt) {
-        localStorage.setItem('rigr_login_at', String(Date.now()));
+        sessionStorage.setItem('rigr_login_at', String(Date.now()));
       } else if (Date.now() - loginAt > maxAgeMs) {
-        localStorage.removeItem('rigr_login_at');
+        sessionStorage.removeItem('rigr_login_at');
         await db.auth.signOut().catch(() => {});
         setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
         return;
