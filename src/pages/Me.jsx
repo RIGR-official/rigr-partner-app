@@ -50,7 +50,7 @@ export default function Me() {
 
       <section className="me-section me-language">
         <span className="me-label">App Language</span>
-        <div className="me-language-row"><span className="me-language-icon">文</span><div><strong>Translate Application</strong><small>Switch the entire app between English and Hindi</small></div></div>
+        <div className="me-language-row"><span className="me-language-icon" aria-hidden="true">अ</span><div><strong>Translate Application</strong><small>Switch the entire app between English and Hindi</small></div></div>
         <div className="me-language-toggle">
           <button className={getLang() === 'en' ? 'active' : ''} onClick={() => setLang('en')}>English</button>
           <button className={getLang() === 'hi' ? 'active' : ''} onClick={() => setLang('hi')}>हिन्दी</button>

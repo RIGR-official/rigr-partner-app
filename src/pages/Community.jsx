@@ -6,7 +6,7 @@ import { EQUIPMENT_TYPES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
-import { getCommunityTables } from '../../shared/communityTables.js';
+import { COMMUNITY_TABLES, getCommunityTables } from '../../shared/communityTables.js';
 import { hasPersonalInfo } from '../../shared/normalize.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import { sendMobileNotification } from '../lib/push.js';
@@ -225,8 +225,24 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
 // ------------------------------------------------------------------ rooms
 export default function Community() {
   useLang();
+  const { profile } = useAuth();
   const { rows: rooms } = useRows('rooms', { order: ['sort', true] });
-  const { rows: notes } = useRows('notifications', { eq: { read: false } });
+  const { rows: notes } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
+  const [newRooms, setNewRooms] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!notes) return undefined;
+    let active = true;
+    const refs = new Set(notes.map((n) => n.ref_id).filter(Boolean));
+    Promise.all(Object.entries(COMMUNITY_TABLES).map(async ([roomId, tables]) => {
+      const threads = await db.from(tables.threads).select({}).catch(() => []);
+      return [roomId, notes.some((n) => n.room_id === roomId) || threads.some((thread) => refs.has(thread.id))];
+    })).then((matches) => {
+      if (active) setNewRooms(new Set(matches.filter(([, hasNew]) => hasNew).map(([roomId]) => roomId)));
+    });
+    return () => { active = false; };
+  }, [notes]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingBottom: '5.5rem' }}>
       <div className="row between"><h1 className="compact-page-heading" style={{ margin: 0 }}>{t('Community')}</h1></div>
@@ -235,7 +251,7 @@ export default function Community() {
           <Link key={r.id} to={`/app/community/${r.id}`} className="card room">
             <span className="room-icon"><RoomIcon roomId={r.id} /></span>
             <span className="room-divider" aria-hidden="true" />
-            <span className="room-copy"><strong>{roomDisplayName(r)}</strong><span className="small muted">{r.description}</span></span>
+            <span className="room-copy"><strong>{roomDisplayName(r)} {newRooms.has(r.id) && <span className="community-new-badge">New</span>}</strong><span className="small muted">{r.description}</span></span>
             <span className="room-arrow" aria-hidden="true">›</span>
           </Link>
         ))}
@@ -253,6 +269,7 @@ export function Room() {
   const nav = useNavigate();
   const authors = useAuthors();
   const { rows: rooms } = useRows('rooms');
+  const { rows: notes } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const room = rooms?.find((r) => r.id === roomId);
   const [sortBy, setSortBy] = useState('last_activity');
   const { rows: threads } = useRows(tbl.threads, { eq: { status: 'ok' }, order: [sortBy, false], limit: 200 }, [roomId, sortBy]);
@@ -261,6 +278,7 @@ export function Room() {
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const blocked = new Set((blocks || []).map((b) => b.blocked_id));
+  const newThreadIds = useMemo(() => new Set((notes || []).map((n) => n.ref_id).filter(Boolean)), [notes]);
   const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned)).slice(0, 20), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const post = async ({ title, text, tagged }) => {
@@ -350,7 +368,7 @@ export function Room() {
                     <div className="machine-channel-visual">
                       <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading="lazy" width="720" height="405" />
                       <div className="machine-channel-copy">
-                        <strong className="machine-channel-name">{type}</strong>
+                        <strong className="machine-channel-name">{type} {th && newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
                         <span className="machine-channel-count">{photo.description}{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
                       </div>
                       <span className="machine-channel-image-action">Join Chat <span aria-hidden="true">→</span></span>
@@ -358,7 +376,7 @@ export function Room() {
                   ) : (
                     <>
                       <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>
-                      <strong className="machine-channel-name">{type}</strong>
+                      <strong className="machine-channel-name">{type} {th && newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
                       <span className="machine-channel-count">Machine discussion{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
                       <span className="machine-channel-action">Join Chat <span aria-hidden="true">→</span></span>
                     </>
@@ -377,7 +395,7 @@ export function Room() {
             return (
               <Link key={th.id} to={`/app/community/${roomId}/t/${th.id}`} className="card thread">
                 <div className="row wrap-r">{th.pinned && <Chip kind="orange">Pinned</Chip>}{th.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
-                <strong>{th.title}</strong>
+                <strong>{th.title} {newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
                 <span className="small muted">{a?.alias || 'RIGR'} · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
               </Link>
             );

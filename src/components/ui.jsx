@@ -103,7 +103,7 @@ function CrownIcon() {
   );
 }
 
-export function TabBar({ unread = 0, isAdmin = false, isSuperAdmin = false }) {
+export function TabBar({ unread = 0, profileUnread = 0, isAdmin = false, isSuperAdmin = false }) {
   useLang();
   const loc = useLocation();
   const tabs = isAdmin
@@ -112,12 +112,14 @@ export function TabBar({ unread = 0, isAdmin = false, isSuperAdmin = false }) {
         ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
         ['/admin', 'Admin', 'M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z M9 12l2 2 4-4'],
         ...(isSuperAdmin ? [['/admin?tab=users', 'Staff', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z']] : []),
+        ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
       ]
     : [
         ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
         ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
         ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
         ['/app/parking', 'Benefits', null, <CrownIcon />],
+        ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0-0-8 4 4 0 0 0 0 8z'],
       ];
   const activeIdx = tabs.findIndex(([to]) => (to.includes('?') ? `${loc.pathname}${loc.search}` === to : loc.pathname.startsWith(to) && !loc.search.includes('tab=users')));
   return (
@@ -127,6 +129,7 @@ export function TabBar({ unread = 0, isAdmin = false, isSuperAdmin = false }) {
         <NavLink key={to} to={to} className={() => (i === activeIdx ? 'active' : '')}>
           {customIcon || <Icon d={d} />}<span>{t(label)}</span>
           {label === 'Community' && unread > 0 && <span className="dot" aria-label={`${unread} new`}>{unread > 9 ? '9+' : unread}</span>}
+          {label === 'Me' && profileUnread > 0 && <span className="dot" aria-label={`${profileUnread} new`}>{profileUnread > 9 ? '9+' : profileUnread}</span>}
         </NavLink>
       ))}
     </nav>

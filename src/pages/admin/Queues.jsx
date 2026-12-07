@@ -823,7 +823,7 @@ export function Users({ me }) {
           ? { bg: '#fff7ed', fg: '#ea580c', bd: '#fed7aa' }
           : curRole === 'admin'
             ? { bg: '#eff6ff', fg: '#2563eb', bd: '#bfdbfe' }
-            : { bg: '#f1f5f9', fg: '#475569', bd: '#e2e8f0' };
+            : { bg: '#f1f5f9', fg: '#000', bd: '#e2e8f0' };
         const label = p.business_name || p.mobile || p.email || 'User';
         return (
           <React.Fragment key={rowKey}>

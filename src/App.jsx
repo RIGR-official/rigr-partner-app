@@ -1,8 +1,8 @@
 import { Component, lazy, Suspense, useEffect } from 'react';
-import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
 import { useLang } from './lib/i18n.js';
-import { Brand, DemoFlag, InstallBanner, LangSwitch, PolicyFooter, Spinner, TabBar } from './components/ui.jsx';
+import { Brand, DemoFlag, InstallBanner, PolicyFooter, Spinner, TabBar } from './components/ui.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -56,7 +56,7 @@ function Shell() {
   const loc = useLocation();
   const { rows: unread } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const inCommunityRoom = loc.pathname.startsWith('/app/community/') && loc.pathname !== '/app/community/fixes';
-  const hideTabBar = inCommunityRoom || loc.pathname.startsWith('/app/equipment/') || loc.pathname === '/app/me' || loc.pathname === '/app/choose-username';
+  const hideTabBar = inCommunityRoom || loc.pathname.startsWith('/app/equipment/') || loc.pathname === '/app/choose-username';
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (profile.status !== 'approved') return <Navigate to="/app/status" replace />;
@@ -76,21 +76,6 @@ function Shell() {
             </span>
           )}
         </div>
-        <div className="row">
-          <LangSwitch />
-          <Link
-            to="/app/me"
-            className="linkbtn"
-            aria-label="Profile and notifications"
-            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', position: 'relative', minWidth: 44 }}
-          >
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 20a8 8 0 0 1 16 0" />
-            </svg>
-            {(unread || []).length > 0 && <span className="dot inline" style={{ marginLeft: '.15rem' }}>{unread.length}</span>}
-          </Link>
-        </div>
       </header>
       <main className={`wrap ${hideTabBar ? 'nobar' : ''} ${loc.pathname === '/app/community' ? 'with-community-notice' : ''}`}>
         <div key={loc.pathname} className="page-flow">
@@ -101,7 +86,7 @@ function Shell() {
       </main>
       <InstallBanner withBar={!hideTabBar} />
       {loc.pathname === '/app/community' && <div className="community-policy-dock"><PolicyFooter /></div>}
-      {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} isAdmin={isAdmin} isSuperAdmin={isSuperAdmin} />}
+      {!hideTabBar && <TabBar unread={(unread || []).filter((n) => n.kind === 'reply').length} profileUnread={(unread || []).length} isAdmin={isAdmin} isSuperAdmin={isSuperAdmin} />}
     </div>
   );
 }

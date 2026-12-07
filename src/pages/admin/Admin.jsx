@@ -265,8 +265,8 @@ function StaffLogin({ notStaff }) {
           {true && (
             <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: 12 }}>
               <div aria-hidden="true" style={{ position: 'absolute', top: 4, bottom: 4, left: 4, width: 'calc(50% - 4px)', borderRadius: 9, background: '#fff', boxShadow: '0 1px 3px rgba(15,23,42,0.08)', transform: mode === 'email' ? 'translateX(0%)' : 'translateX(100%)', transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)' }} />
-              <button type="button" onClick={() => { setMode('email'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'email' ? '#0f172a' : '#64748b', transition: 'color 0.2s ease' }}>Email &amp; Password</button>
-              <button type="button" onClick={() => { setMode('otp'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'otp' ? '#0f172a' : '#64748b', transition: 'color 0.2s ease' }}>Mobile &amp; OTP</button>
+              <button type="button" onClick={() => { setMode('email'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'email' ? '#0f172a' : '#000', transition: 'color 0.2s ease' }}>Email &amp; Password</button>
+              <button type="button" onClick={() => { setMode('otp'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'otp' ? '#0f172a' : '#000', transition: 'color 0.2s ease' }}>Mobile &amp; OTP</button>
             </div>
           )}
           {DEMO && <div className="alert-ok small">Demo Admin: <strong>9999900000</strong> · Super Admin: <strong>9999900001</strong> · Code: <strong>123456</strong></div>}

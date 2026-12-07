@@ -5,7 +5,7 @@
   --orange: #f47920;
   --paper: #f7f6f2;
   --white: #fff;
-  --muted: #4c5a6e;
+  --muted: #000;
   --line: #cbd0d7;
   --control: #687488;
   --error: #982c13;
@@ -617,7 +617,7 @@ a.card:hover {
   max-width: 42rem;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: .15rem;
   padding: .25rem;
   background: var(--navy);
@@ -631,7 +631,7 @@ a.card:hover {
   top: .25rem;
   bottom: .25rem;
   left: .25rem;
-  width: calc((100% - .5rem - .45rem) / 4);
+  width: calc((100% - .5rem - .45rem) / var(--tab-count, 5));
   border-radius: 17px;
   background: #fff;
   transition: transform .36s cubic-bezier(0.22, 1, 0.36, 1);
@@ -894,8 +894,8 @@ a.card:hover {
   position: absolute;
   top: 6px;
   right: calc(50% - 20px);
-  background: #fff;
-  color: var(--navy);
+  background: #f97316;
+  color: #fff;
   border-radius: 999px;
   min-width: 18px;
   height: 18px;
@@ -904,6 +904,21 @@ a.card:hover {
   text-align: center;
   padding: 0 4px;
   box-shadow: none;
+}
+
+.community-new-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  margin-left: .35rem;
+  padding: .12rem .42rem;
+  border-radius: 999px;
+  background: #f97316;
+  color: #fff;
+  font-size: .58rem;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: middle;
 }
 
 @media (min-width: 900px) {
@@ -2531,8 +2546,9 @@ table.table {
 
 .eq-thumb-status {
   position: absolute;
-  left: 4px;
+  left: 50%;
   bottom: 4px;
+  transform: translateX(-50%);
   pointer-events: none;
 }
 
@@ -3286,7 +3302,7 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 .lp-enquiry-copy span {
-  color: #64748b;
+  color: #000;
   font-size: .76rem;
 }
 
@@ -3966,15 +3982,15 @@ label.row:has(input[type=checkbox]:not([role])) {
 .me-page { max-width: 44rem; margin-inline: auto; padding-inline: 0; color: #172033; }
 .me-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding-top: .25rem; }
 .me-heading h1 { margin: 0; font-size: 1.45rem; line-height: 1.1; }
-.me-heading p { margin: .18rem 0 0; color: #64748b; font-size: .72rem; }
+.me-heading p { margin: .18rem 0 0; color: #000; font-size: .72rem; }
 .me-heading .chip { padding: .22rem .55rem; font-size: .65rem; white-space: nowrap; }
 .me-section { padding: .75rem; border: 1px solid #d8d2d4; border-radius: 12px; background: #fffafa; }
-.me-label { display: block; margin-bottom: .45rem; color: #475569; font-size: .66rem; letter-spacing: .035em; text-transform: uppercase; }
+.me-label { display: block; margin-bottom: .45rem; color: #000; font-size: .66rem; letter-spacing: .035em; text-transform: uppercase; }
 .me-account-row { display: flex; align-items: center; gap: .7rem; }
-.me-avatar { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: #050505; color: #fff; font-size: .78rem; font-weight: 800; }
+.me-avatar { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--navy); color: #fff; font-size: .78rem; font-weight: 800; }
 .me-account-name { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: .1rem; }
 .me-account-name strong { overflow: hidden; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
-.me-account-name span, .me-language-row small { color: #64748b; font-size: .68rem; }
+.me-account-name span, .me-language-row small { color: #000; font-size: .68rem; }
 .me-copy, .me-mark { border: 1px solid #d8d2d4; border-radius: 999px; background: #fff; color: #172033; cursor: pointer; font-size: .66rem; padding: .35rem .55rem; }
 .me-section-head { display: flex; align-items: center; justify-content: space-between; }
 .me-count { display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: .25rem; border-radius: 50%; background: #000; color: #fff; font-size: .62rem; }
@@ -3984,8 +4000,8 @@ label.row:has(input[type=checkbox]:not([role])) {
 .me-note-dot { font-size: .62rem; line-height: 1.5; }
 .me-note-body { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
 .me-note-body strong { font-size: .7rem; font-weight: 700; }
-.me-note-body small { color: #64748b; font-size: .66rem; line-height: 1.35; }
-.me-note-time { color: #64748b; font-size: .62rem; white-space: nowrap; }
+.me-note-body small { color: #000; font-size: .66rem; line-height: 1.35; }
+.me-note-time { color: #000; font-size: .62rem; white-space: nowrap; }
 .me-note.is-read .me-note-dot { color: #cbd5e1; }
 .me-push { width: 100%; margin-top: .65rem; padding: .55rem; border: 1px solid var(--navy); border-radius: 9px; background: #fff; color: var(--navy); cursor: pointer; font-size: .78rem; font-weight: 700; }
 .me-language-row { display: flex; gap: .55rem; align-items: center; margin-bottom: .6rem; }
@@ -3994,10 +4010,10 @@ label.row:has(input[type=checkbox]:not([role])) {
 .me-language-row strong { font-size: .78rem; }
 .me-language-toggle { display: grid; grid-template-columns: 1fr 1fr; padding: .15rem; border: 1px solid #d8d2d4; border-radius: 8px; background: #f5f1f2; }
 .me-language-toggle button { border: 0; border-radius: 6px; padding: .42rem; background: transparent; color: #172033; cursor: pointer; font-size: .7rem; font-weight: 700; }
-.me-language-toggle button.active { background: #000; color: #fff; }
+.me-language-toggle button.active { background: var(--navy); color: #fff; }
 .me-logout { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; width: 100%; padding: .6rem; border: 1px solid #d8d2d4; border-radius: 9px; background: #fff; color: #172033; cursor: pointer; font-size: .75rem; font-weight: 700; }
 .me-logout-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
-.me-signed-in { margin: .15rem 0 0; color: #64748b; font-size: .65rem; text-align: center; }
+.me-signed-in { margin: .15rem 0 0; color: #000; font-size: .65rem; text-align: center; }
 
 .composer textarea {
   overflow-y: auto !important;
@@ -5019,7 +5035,7 @@ label.row:has(input[type=checkbox]:not([role])) {
   font-size: .74rem;
   font-weight: 700;
   letter-spacing: .03em;
-  color: #475569;
+  color: #000;
   margin-bottom: .3rem;
 }
 
@@ -5043,7 +5059,7 @@ label.row:has(input[type=checkbox]:not([role])) {
   }
 
   .tabbar {
-    grid-template-columns: repeat(var(--tab-count, 4), 1fr) !important;
+    grid-template-columns: repeat(var(--tab-count, 5), 1fr) !important;
     position: fixed !important;
     bottom: 12px !important;
     animation: none !important;

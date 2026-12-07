@@ -367,10 +367,10 @@ export default function EquipmentList() {
                   </Chip>
                 </span>
               </div>
-              <div className="eq-availability">
-                <button type="button" className={`switch ${live && isAvail ? 'is-on' : ''}`} disabled={!live} title={!live ? 'Available after RIGR approval' : undefined} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={live && isAvail} aria-label={`${m.make_model} availability`}><i /></button>
-                <span style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{!live ? 'Awaiting approval' : m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
-              </div>
+              {live && <div className="eq-availability">
+                <button type="button" className={`switch ${isAvail ? 'is-on' : ''}`} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={isAvail} aria-label={`${m.make_model} availability`}><i /></button>
+                <span style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
+              </div>}
             </div>
             <div className="eq-card-right">
               <div
@@ -401,7 +401,7 @@ export default function EquipmentList() {
               <div className="eq-card-rule" />
               <div className="eq-card-footer">
                 {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? 'Enable' : 'Disable'}</button>}
-                <Link to={`/app/equipment/${m.id}`} className="small" style={{ fontWeight: 700, textDecoration: 'none', color: 'var(--muted)' }}>Edit →</Link>
+                <Link to={`/app/equipment/${m.id}`} className="btn small" style={{ fontWeight: 700, textDecoration: 'none' }}>Edit</Link>
               </div>
               {!isAvail && (
                 <div className="row between eq-next-date">
