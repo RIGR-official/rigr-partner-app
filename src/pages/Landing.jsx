@@ -74,7 +74,7 @@ export default function Landing() {
   return (
     <div className="landing-page">
       <DemoFlag />
-      <header className={`topbar ${headerHidden ? 'topbar-hidden' : ''}`}><Brand /><div className="row"><LangSwitch /><Link to="/login" className="linkbtn">{t('Log In')}</Link></div></header>
+      <header className={`topbar ${headerHidden ? 'topbar-hidden' : ''}`}><Brand /><div className="row"><LangSwitch /></div></header>
 
       <section className="lp-hero">
         <div className="lp-hero-inner">
@@ -182,15 +182,15 @@ export default function Landing() {
           <ol className="lp-steps">
             <li>
               <span className="lp-step-num">1</span>
-              <span>Verify your mobile number on WhatsApp.</span>
+              <span>Verify Your Mobile Number On WhatsApp.</span>
             </li>
             <li>
               <span className="lp-step-num">2</span>
-              <span>Choose your community name.</span>
+              <span>Choose Your Community Name.</span>
             </li>
             <li>
               <span className="lp-step-num">3</span>
-              <span>Upload PAN, GST, cancelled cheque and address proof.</span>
+              <span>Upload PAN, GST, Cancelled Cheque And Address Proof.</span>
             </li>
           </ol>
         </section>

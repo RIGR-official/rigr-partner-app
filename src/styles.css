@@ -142,7 +142,11 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--navy);
+  background-color: var(--navy);
+  background-image: url('/images/navbar-excavator-banner.png');
+  background-size: cover;
+  background-position: center right;
+  background-repeat: no-repeat;
   color: #fff;
   display: flex;
   align-items: center;
