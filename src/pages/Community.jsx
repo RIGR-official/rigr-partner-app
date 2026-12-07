@@ -332,12 +332,20 @@ export function Room() {
                   {photo ? (
                     <div className="machine-channel-visual">
                       <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading="lazy" width="720" height="405" />
+                      <div className="machine-channel-copy">
+                        <strong className="machine-channel-name">{type}</strong>
+                        <span className="machine-channel-count">{photo.description}{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
+                      </div>
                       <span className="machine-channel-image-action">Join Chat <span aria-hidden="true">→</span></span>
                     </div>
-                  ) : <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>}
-                  <strong className="machine-channel-name">{type}</strong>
-                  <span className="machine-channel-count">{photo?.description || 'Machine discussion'}{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
-                  <span className="machine-channel-action">Join chat <span aria-hidden="true">→</span></span>
+                  ) : (
+                    <>
+                      <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>
+                      <strong className="machine-channel-name">{type}</strong>
+                      <span className="machine-channel-count">Machine discussion{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
+                      <span className="machine-channel-action">Join Chat <span aria-hidden="true">→</span></span>
+                    </>
+                  )}
                 </button>
               );
             })}

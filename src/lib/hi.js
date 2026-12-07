@@ -194,7 +194,7 @@ export const HI = {
   'Sent to RIGR for review.': 'RIGR को जाँच के लिए भेज दिया।',
   'Live. Changes need a quick RIGR check.': 'चालू है। बदलाव पर RIGR थोड़ी जाँच करेगा।',
   'RIGR is checking this machine. You will be told when it is live.': 'RIGR इस मशीन को जाँच रहा है। चालू होने पर बताया जाएगा।',
-  'These buttons work once the machine is live.': 'मशीन चालू होने पर ये बटन काम करेंगे।',
+  'These Buttons Work Once The Machine Is Live.': 'मशीन चालू होने पर ये बटन काम करेंगे।',
   'Request technician': 'टेक्नीशियन बुलाएँ',
   'Request technician (Free)': 'टेक्नीशियन बुलाएँ (फ़्री)',
   'Request a technician': 'टेक्नीशियन बुलाएँ',

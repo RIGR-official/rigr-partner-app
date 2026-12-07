@@ -349,76 +349,73 @@ export default function EquipmentList() {
   }
 
   return (
-          <article key={m.id} className="eq-card stack">
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => setPreview(m)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPreview(m); } }}
-              className="row"
-              style={{ color: 'inherit', textDecoration: 'none', alignItems: 'flex-start', gap: '.85rem', cursor: 'pointer' }}
-            >
-              <div className="eq-thumb" style={{ position: 'relative' }}>
+          <article key={m.id} className="eq-card">
+            <div className="eq-card-left">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setPreview(m)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPreview(m); } }}
+                className="eq-thumb"
+                style={{ position: 'relative', cursor: 'pointer' }}
+                aria-label={`View ${m.make_model}`}
+              >
                 {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
-                <span style={{ position: 'absolute', left: 4, bottom: 4, pointerEvents: 'none' }}>
+                <span className="eq-thumb-status">
                   <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'green' : m.status === 'pending' ? 'warn' : ''}>
                     {m.disabled_by_admin ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending' : STATUS_LABEL[m.status]}
                   </Chip>
                 </span>
               </div>
-              <div className="grow" style={{ minWidth: 0 }}>
+              <div className="eq-availability">
+                <button type="button" className={`switch ${live && isAvail ? 'is-on' : ''}`} disabled={!live} title={!live ? 'Available after RIGR approval' : undefined} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={live && isAvail} aria-label={`${m.make_model} availability`}><i /></button>
+                <span style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{!live ? 'Awaiting approval' : m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
+              </div>
+            </div>
+            <div className="eq-card-right">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setPreview(m)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPreview(m); } }}
+                className="eq-card-main"
+                style={{ cursor: 'pointer' }}
+              >
                 <div className="row between wrap-r" style={{ gap: '.35rem' }}>
-                  <strong style={{ fontSize: '1.05rem', color: 'var(--navy)' }}>{m.make_model}</strong>
+                  <strong className="eq-card-name">{m.make_model}</strong>
                   {m.monthly_rate ? <span className="eq-rate">{fmtMoney(m.monthly_rate)}/mo</span> : <span className="small muted">No rate yet</span>}
                 </div>
-                <div className="small muted" style={{ marginTop: '.15rem' }}>{m.type}{m.year ? ` · ${m.year}` : ''}{m.city ? ` · ${m.city}` : ''}</div>
-                {m.added_by_admin && (
-                  <div className="row wrap-r" style={{ marginTop: '.4rem', gap: '.35rem' }}>
-                    <Chip kind="orange">Added by RIGR</Chip>
+                <div className="small muted eq-card-meta">{m.type}{m.year ? ` · ${m.year}` : ''}{m.city ? ` · ${m.city}` : ''}</div>
+                {m.added_by_admin && <div className="row wrap-r eq-card-admin-chip"><Chip kind="orange">Added by RIGR</Chip></div>}
+              </div>
+              <div className="eq-card-rule" />
+              {m.owner_id === profile.id && !isAdmin && (
+                <>
+                  <div className="eq-actions">
+                    <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}>{techOpen ? 'Technician requested' : t('Request technician')}</button>
+                    <button className="btn small" disabled={!live || !!opOpen} onClick={() => setSheet({ kind: 'op', machine: m })}>{opOpen ? 'Operator requested' : t('Request operator')}</button>
                   </div>
-                )}
-              </div>
-            </div>
-            <div className="eq-bar">
-              <div className="row" style={{ marginBottom: 0 }}>
-                <button type="button" className={`switch ${live && isAvail ? 'is-on' : ''}`} disabled={!live} title={!live ? 'Available after RIGR approval' : undefined} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={live && isAvail} aria-label={`${m.make_model} availability`}><i /></button>
-                <span className="small" style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{!live ? 'Awaiting approval' : m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
-              </div>
-              <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
-                {isAdmin && (
-                  <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>
-                    {m.disabled_by_admin ? 'Enable' : 'Disable'}
-                  </button>
-                )}
+                  {!live && <p className="small muted eq-card-note">These Buttons Work Once The Machine Is Live.</p>}
+                </>
+              )}
+              <div className="eq-card-rule" />
+              <div className="eq-card-footer">
+                {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? 'Enable' : 'Disable'}</button>}
                 <Link to={`/app/equipment/${m.id}`} className="small" style={{ fontWeight: 700, textDecoration: 'none', color: 'var(--muted)' }}>Edit →</Link>
               </div>
-            </div>
-            {!isAvail && (
-              <div className="row between" style={{ gap: '.5rem', background: '#fff8f6', border: '1px solid #fecdd3', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
-                <span className="small" style={{ color: 'var(--error)', fontWeight: 700 }}>Next available date</span>
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={() => setDateSheet({ machine: m, value: m.next_available_date || '' })}
-                  style={{ minHeight: 32, padding: '0 .65rem', fontSize: '.82rem', background: '#fff' }}
-                >
-                  {m.next_available_date ? fmtDate(m.next_available_date) : 'Select date'}
-                </button>
-              </div>
-            )}
-            {m.status === 'rejected' && <div className="small field-error">{m.reject_reason}</div>}
-            {m.owner_id === profile.id && !isAdmin && (
-              <>
-                <div className="eq-actions">
-                  <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}>{techOpen ? 'Technician requested' : t('Request technician')}</button>
-                  <button className="btn small" disabled={!live || !!opOpen} onClick={() => setSheet({ kind: 'op', machine: m })}>{opOpen ? 'Operator requested' : t('Request operator')}</button>
+              {!isAvail && (
+                <div className="row between eq-next-date">
+                  <span className="small">Next available date</span>
+                  <button type="button" className="btn small" onClick={() => setDateSheet({ machine: m, value: m.next_available_date || '' })}>
+                    {m.next_available_date ? fmtDate(m.next_available_date) : 'Select date'}
+                  </button>
                 </div>
-                {!live && <p className="small muted" style={{ margin: 0 }}>These buttons work once the machine is live.</p>}
-              </>
-            )}
-            {(tech || []).filter((r) => r.equipment_id === m.id && r.status !== 'closed').slice(0, 1).map((r) => <RequestLine key={r.id} label="Technician" r={r} />)}
-            {(ops || []).filter((r) => r.equipment_id === m.id && r.status === 'provided').slice(0, 1).map((r) => (<div key={r.id} className="row"><span className="tick" aria-hidden="true">✔</span><Chip kind="ok">Operator provided</Chip></div>))}
-            {(ops || []).filter((r) => r.equipment_id === m.id && ['requested', 'matching'].includes(r.status)).slice(0, 1).map((r) => <RequestLine key={r.id} label="Operator" r={r} />)}
+              )}
+              {m.status === 'rejected' && <div className="small field-error">{m.reject_reason}</div>}
+              {(tech || []).filter((r) => r.equipment_id === m.id && r.status !== 'closed').slice(0, 1).map((r) => <RequestLine key={r.id} label="Technician" r={r} />)}
+              {(ops || []).filter((r) => r.equipment_id === m.id && r.status === 'provided').slice(0, 1).map((r) => (<div key={r.id} className="row"><span className="tick" aria-hidden="true">✔</span><Chip kind="ok">Operator provided</Chip></div>))}
+              {(ops || []).filter((r) => r.equipment_id === m.id && ['requested', 'matching'].includes(r.status)).slice(0, 1).map((r) => <RequestLine key={r.id} label="Operator" r={r} />)}
+            </div>
           </article>
         );
       })}

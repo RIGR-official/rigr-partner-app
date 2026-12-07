@@ -11,6 +11,9 @@ export default function Me() {
   const { profile, alias, refresh } = useAuth();
   const nav = useNavigate();
   const { rows: notes, reload } = useRows('notifications', { eq: { user_id: profile.id }, order: ['created_at', false], limit: 20 });
+  const displayName = profile.business_name || alias || 'RIGR Member';
+  const handle = alias ? `@${alias}` : 'Username unavailable';
+  const initials = displayName.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   const [, setToast, toastEl] = useToast();
   const [pushBusy, setPushBusy] = useState(false);
   const markAll = async () => { await db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { user_id: profile.id, read: false } }); reload(); };
@@ -25,41 +28,40 @@ export default function Me() {
     nav('/', { replace: true });
   };
   return (
-    <div className="stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
+    <div className="me-page stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
       {confirmEl}
       {toastEl}
-      <div className="row" style={{ gap: '.6rem', alignItems: 'center' }}>
+      <div className="me-heading">
         <Link to="/app/equipment" className="back-btn profile-back-btn" aria-label="Back"><span>Back</span></Link>
-        <h1 style={{ margin: 0, fontSize: '1.35rem' }}>{t('Profile')}</h1>
+        <div>
+          <h1>{t('Profile')}</h1>
+        </div>
+        <Chip kind="ok">● Active</Chip>
       </div>
 
-      <div
-        className="card stack"
-        style={{
-          gap: '.25rem',
-          padding: '.85rem 1rem',
-          background: '#fff7ed',
-          color: '#000',
-          border: '1px solid #fed7aa',
-        }}
-      >
-        <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#000' }}>{alias ? `@${alias}` : 'Username unavailable'}</h2>
-      </div>
+      <section className="me-section me-account">
+        <span className="me-label">Account UID</span>
+        <div className="me-account-row">
+          <span className="me-avatar">{initials || 'R'}</span>
+          <div className="me-account-name"><strong>{displayName}</strong><span>{handle}</span></div>
+        </div>
+      </section>
       {!alias && <UsernamePicker profile={profile} refresh={refresh} setToast={setToast} />}
 
-      <section
-        className="card stack"
-        style={{
-          gap: '.6rem',
-          background: '#eff6ff',
-          color: '#000',
-          border: '1px solid #bfdbfe',
-        }}
-      >
-        <div className="row between" style={{ alignItems: 'center' }}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>Notifications</h2>
+      <section className="me-section me-language">
+        <span className="me-label">App Language</span>
+        <div className="me-language-row"><span className="me-language-icon">文</span><div><strong>Translate Application</strong><small>Switch the entire app between English and Hindi</small></div></div>
+        <div className="me-language-toggle">
+          <button className={getLang() === 'en' ? 'active' : ''} onClick={() => setLang('en')}>English</button>
+          <button className={getLang() === 'hi' ? 'active' : ''} onClick={() => setLang('hi')}>हिन्दी</button>
+        </div>
+      </section>
+
+      <section className="me-section me-notifications">
+        <div className="me-section-head">
+          <span className="me-label">Notifications <b className="me-count">{(notes || []).filter((n) => !n.read).length}</b></span>
           {(notes || []).some((n) => !n.read) && (
-            <button type="button" onClick={markAll} style={{ padding: '.3rem .75rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', fontSize: '.78rem', fontWeight: 700, color: '#0f172a', cursor: 'pointer' }}>
+            <button type="button" className="me-mark" onClick={markAll}>
               Mark all read
             </button>
           )}
@@ -67,58 +69,32 @@ export default function Me() {
         {!notes ? null : (() => {
           const visibleNotes = notes.filter((n) => !(n.read && n.read_at && Date.now() - new Date(n.read_at).getTime() > 24 * 3600 * 1000));
           return visibleNotes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
-            <div className="stack" style={{ gap: '.45rem' }}>
+            <div className="me-note-list">
               {visibleNotes.map((n) => (
                 <Link
                   key={n.id}
                   to={n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : '/app/equipment'}
                   onClick={() => { if (!n.read) db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { id: n.id } }).catch(() => {}); }}
-                  className="row between"
-                  style={{
-                    color: 'inherit',
-                    textDecoration: 'none',
-                    padding: '.45rem .55rem',
-                    borderRadius: 10,
-                    background: n.read ? 'transparent' : '#fff7ed',
-                  }}
+                  className={`me-note ${n.read ? 'is-read' : ''}`}
                 >
-                  <span className={n.read ? 'muted small' : 'small'} style={{ fontWeight: n.read ? 400 : 600 }}>
-                    {n.text}
-                  </span>
-                  <span className="small muted" style={{ flexShrink: 0, marginLeft: 8 }}>{fmtDate(n.created_at)}</span>
+                  <span className="me-note-dot">●</span>
+                  <span className="me-note-body"><strong>{n.text}</strong><small>{n.kind || 'RIGR update'}</small></span>
+                  <span className="me-note-time">{fmtDate(n.created_at)}</span>
                 </Link>
               ))}
             </div>
           );
         })()}
         {!(typeof Notification !== 'undefined' && Notification.permission === 'granted') && (
-          <button className="btn" onClick={doPush} disabled={pushBusy}>Turn on phone notifications</button>
+          <button className="me-push" onClick={doPush} disabled={pushBusy}>Turn On Phone Notifications</button>
         )}
       </section>
 
-      <section
-        className="card stack"
-        style={{
-          gap: '.65rem',
-          background: '#ecfdf5',
-          color: '#000',
-          border: '1px solid #a7f3d0',
-        }}
-      >
-        <h2 style={{ margin: 0, fontSize: '1.05rem', color: '#000' }}>Settings</h2>
-        <div className="row between" style={{ alignItems: 'center' }}>
-          <span>Language</span>
-          <div className="row" style={{ gap: '.35rem' }}>
-            <button className={`btn small ${getLang() === 'en' ? 'primary' : ''}`} onClick={() => setLang('en')}>English</button>
-            <button className={`btn small ${getLang() === 'hi' ? 'primary' : ''}`} onClick={() => setLang('hi')}>हिन्दी</button>
-          </div>
-        </div>
-        <label className="row" style={{ fontWeight: 400, gap: '.5rem', cursor: 'pointer' }}>
-          <input type="checkbox" defaultChecked={profile.digest_opt_in} onChange={digest} /> Weekly WhatsApp Update
-        </label>
-      </section>
-
-      <button className="btn block" onClick={out}>{t('Log out')}</button>
+      <button className="me-logout" onClick={out}>
+        <svg className="me-logout-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 8l4 4-4 4M8 12h10" /></svg>
+        {t('Log out')}
+      </button>
+      <p className="me-signed-in">Signed In As {handle}</p>
     </div>
   );
 }
