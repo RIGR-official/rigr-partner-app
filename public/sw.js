@@ -18,7 +18,8 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data.json(); } catch { /* ignore */ }
-  e.waitUntil(self.registration.showNotification(d.title || 'RIGR', { body: d.body || 'You have a new update.', icon: '/icons/icon-192.png', badge: '/icons/favicon-32x32.png', data: { url: d.url || '/app/me' } }));
+  const urgent = d.urgent === true || d.kind === 'breakdown';
+  e.waitUntil(self.registration.showNotification(d.title || 'RIGR', { body: d.body || 'You have a new update.', icon: '/icons/icon-192.png', badge: '/icons/favicon-32x32.png', data: { url: d.url || '/app/me', urgent }, requireInteraction: urgent, tag: urgent ? 'rigr-urgent' : undefined }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

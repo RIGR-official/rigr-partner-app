@@ -526,7 +526,7 @@ export function ThreadView() {
     if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
     else {
       if (tagged?.length > 0) {
-        sendMobileNotification('RIGR Community', `${profile.alias || 'Someone'} mentioned you in a chat`);
+        sendMobileNotification('RIGR Community', `${profile.alias || 'Someone'} mentioned you in a chat`, { url: `/app/community/t/${threadId}` });
       }
     }
     return res;

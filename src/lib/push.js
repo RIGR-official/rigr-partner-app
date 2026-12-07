@@ -23,16 +23,17 @@ export async function enablePush(userId) {
   return { ok: true };
 }
 
-export async function sendMobileNotification(title, body) {
+export async function sendMobileNotification(title, body, { url = '/app/me', urgent = false } = {}) {
   if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.ready;
       if (reg?.showNotification) {
-        await reg.showNotification(title, { body });
+        await reg.showNotification(title, { body, data: { url, urgent }, requireInteraction: !!urgent, tag: urgent ? 'rigr-urgent' : undefined });
         return;
       }
     }
-    new Notification(title, { body });
+    const note = new Notification(title, { body, requireInteraction: !!urgent, tag: urgent ? 'rigr-urgent' : undefined });
+    note.onclick = () => { note.close(); window.location.assign(url); };
   } catch { /* ignore notification errors */ }
 }

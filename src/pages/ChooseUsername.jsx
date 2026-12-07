@@ -72,7 +72,7 @@ export default function ChooseUsername() {
         )}
         {err && <div className="field-error" role="alert">{err}</div>}
         <button type="button" className="btn primary block" disabled={busy || !selected} onClick={choose}>
-          {busy ? '...' : 'Continue to vendor section'}
+          {busy ? '...' : 'Confirm Username'}
         </button>
       </section>
     </div>
