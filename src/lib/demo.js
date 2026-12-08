@@ -368,6 +368,7 @@ export const demo = {
       return { ok: true, body: txt, status, edited_at: editedAt, verdict };
     }
     if (name === 'photo-check') return { ok: true };
+    if (name === 'machine-doc-check') return { decision: 'ACCEPT', backend_verification_required: false, rejection_reasons: [] };
     if (name === 'create-admin') {
       const caller = d.profiles.find((x) => x.id === me);
       if (!caller || caller.role !== 'super_admin') throw new Error('Only Super Admin can add admins.');

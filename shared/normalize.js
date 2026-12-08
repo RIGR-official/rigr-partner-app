@@ -102,3 +102,15 @@ export function hasPersonalInfo(raw) {
   }
   return false;
 }
+
+// Block exact/personal locations while allowing ordinary city or region
+// discussion such as "Delhi NCR" in community rooms.
+export function hasSensitiveLocation(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return false;
+  if (/\b[1-9]\d{5}\b/.test(s)) return true; // Indian PIN code
+  if (/[-+]?\d{1,3}\.\d{3,}\s*[,;]\s*[-+]?\d{1,3}\.\d{3,}/.test(s)) return true; // GPS coordinates
+  if (/\b(?:live\s+location|my\s+location|our\s+location|location\s+is|my\s+address|our\s+address|address\s+is|pin\s*code|pincode|plot\s*(?:no|number)|house\s*(?:no|number)|flat\s*(?:no|number))\b/i.test(s)) return true;
+  if (/\b(?:my|our|at)\s+(?:site|yard|worksite)\b/i.test(s)) return true;
+  return false;
+}

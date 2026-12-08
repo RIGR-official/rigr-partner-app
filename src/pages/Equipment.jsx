@@ -627,7 +627,9 @@ export function EquipmentForm() {
           const path = await db.upload('machine-photos', `${profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
           const pendingKind = `${kind}_pending`;
           await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
-          await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+          const check = await db.callFn('machine-doc-check', { proofId: proof.id });
+          if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
         }
         if (replacements.length) {
           setProofFiles({});
@@ -670,12 +672,16 @@ export function EquipmentForm() {
       if (m?.status === 'live') {
         const pendingKind = `${kind}_pending`;
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
-        await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+        const check = await db.callFn('machine-doc-check', { proofId: proof.id });
+        if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
         setProofNames((n) => ({ ...n, [pendingKind]: file.name }));
         setMsg('New document uploaded for RIGR review. Your machine stays live with the previous document until approved.');
       } else {
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
-        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
+        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
+        const check = await db.callFn('machine-doc-check', { proofId: proof.id });
+        if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
         setProofNames((n) => ({ ...n, [kind]: file.name }));
       }
       await reload();

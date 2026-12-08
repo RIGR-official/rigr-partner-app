@@ -5,6 +5,12 @@ import { getCommunityTables } from '../../shared/communityTables.js';
 
 const DAILY_CAP = 150;
 const uuidRe = /^[0-9a-f-]{36}$/i;
+const COMMUNITY_LABELS = {
+  general: 'Technical',
+  'delhi-ncr': 'Delhi/NCR',
+  'breakdown-support': 'Gyan Center',
+  'excavator-technical': 'Excavator / Poclain',
+};
 
 export default async (req) => {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
@@ -20,7 +26,7 @@ export default async (req) => {
     const text = String(b.text || '').trim();
     const title = String(b.title || '').trim();
     if (!text || text.length > 500) return fail(400, 'Messages can be up to 500 characters.');
-    if (b.title !== undefined && b.title !== '' && (!title || title.length > 100)) return fail(400, 'Titles can be up to 100 characters.');
+    if (b.title !== undefined && b.title !== '' && (!title || title.length > 25)) return fail(400, 'Titles can be up to 25 characters.');
 
     // about one message per 3 seconds, and a daily cap
     if (!throttle(`post:${user.id}`, 1, 2500)) return fail(429, 'Please wait a moment between messages.');
@@ -72,7 +78,9 @@ export default async (req) => {
 
     // moderation
     const { data: mine } = await sb.from(tbl.messages).select('body').eq('author_id', user.id).order('created_at', { ascending: false }).limit(20);
-    const verdict = await moderate(title ? `${title}\n${text}` : text, (mine || []).map((m) => m.body).reverse());
+    const communityId = room || thread?.room_id || String(b.roomId || '');
+    const communityLabel = COMMUNITY_LABELS[communityId] || 'Community';
+    const verdict = await moderate(title ? `${title}\n${text}` : text, (mine || []).map((m) => m.body).reverse(), `Community section: ${communityLabel}. General city/region discussion is allowed here; exact personal locations are not.`);
     await sb.from('moderation_events').insert({ author_id: user.id, masked_text: verdict.v === 'allow' ? null : maskText(text), verdict: verdict.v, category: verdict.c });
     if (verdict.v === 'block') {
       if (verdict.c === 'abuse' || verdict.c === 'sexual') {

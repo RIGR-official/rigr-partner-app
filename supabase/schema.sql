@@ -136,6 +136,10 @@ create table if not exists equipment_proofs (
   path text not null,
   created_at timestamptz not null default now()
 );
+alter table equipment_proofs add column if not exists ai_decision text check (ai_decision in ('ACCEPT','REJECT'));
+alter table equipment_proofs add column if not exists ai_reason text;
+alter table equipment_proofs add column if not exists backend_verification_required boolean not null default false;
+alter table equipment_proofs add column if not exists ai_checked_at timestamptz;
 alter table equipment_proofs drop constraint if exists equipment_proofs_kind_check;
 alter table equipment_proofs add constraint equipment_proofs_kind_check
   check (kind in ('rc','insurance','invoice','rc_pending','insurance_pending','invoice_pending'));

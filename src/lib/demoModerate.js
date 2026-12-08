@@ -1,6 +1,6 @@
 // DEMO ONLY. A rough stand-in so the screens can be tried without a backend.
 // In the real app every moderation decision is made by the AI agent (netlify/functions/_moderation.js).
-import { digitsOnly, squashed, findLinks, isAllowedLink, normalize } from '../../shared/normalize.js';
+import { digitsOnly, squashed, findLinks, isAllowedLink, normalize, hasSensitiveLocation } from '../../shared/normalize.js';
 
 const PROFANE = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'madarchod', 'behenchod', 'bhosdi', 'chutiya', 'gandu', 'harami'];
 const SEXUAL = ['nude', 'porn', 'sex video'];
@@ -16,6 +16,10 @@ export function demoModerate(text) {
   if (digitsOnly(raw).length >= 8) return { v: 'block', c: 'contact' };
   if (/[a-z0-9._%+-]+\s*(@|\bat\b)\s*[a-z0-9.-]+\s*(\.|\bdot\b)\s*[a-z]{2,}/i.test(clean)) return { v: 'block', c: 'contact' };
   if (CONTACT_WORDS.test(clean)) return { v: 'block', c: 'contact' };
+  if (hasSensitiveLocation(raw)) return { v: 'block', c: 'location' };
+  // Demo mode has no multilingual AI. Fail closed for non-Latin text instead
+  // of pretending the lightweight local checker can safely judge every script.
+  if (/[^\u0000-\u007f]/.test(raw)) return { v: 'hold', c: 'other' };
   if (findLinks(raw).some((l) => !isAllowedLink(l))) return { v: 'block', c: 'link' };
   if (RATE_WORDS.test(raw) || RATE_WORDS.test(clean)) return { v: 'block', c: 'rates' };
   return { v: 'allow', c: null };

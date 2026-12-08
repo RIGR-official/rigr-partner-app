@@ -37,6 +37,7 @@ function RoomIcon({ roomId }) {
 const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
+  location: 'Exact or personal location details cannot be shared here. Please ask RIGR to connect you.',
   link: 'Links to outside websites are not allowed. Only rigr.in links can be shared.',
   rates: "Rates can't be discussed here. Please ask RIGR.", business: 'Please do not name your own business here.', spam: 'This looks like spam.',
 };
