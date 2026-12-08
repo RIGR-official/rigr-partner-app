@@ -10,7 +10,7 @@ export default function Landing() {
   useLang();
   const [teaser, setTeaser] = useState(null);
   const [headerHidden, setHeaderHidden] = useState(false);
-  useEffect(() => { document.title = 'RIGR Owners'; db.callFn('teaser', {}).then(setTeaser).catch(() => setTeaser({ enquiries: [] })); }, []);
+  useEffect(() => { document.title = 'RIGR Partner'; db.callFn('teaser', {}).then(setTeaser).catch(() => setTeaser({ enquiries: [] })); }, []);
   useEffect(() => {
     let lastY = window.scrollY || document.documentElement.scrollTop || 0;
     const onScroll = () => {
