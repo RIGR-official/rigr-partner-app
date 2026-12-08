@@ -45,8 +45,13 @@ async function authHeader() {
 
 async function callFn(name, body) {
   const res = await fetch(`${FN}/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(body || {}) });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok && !json.verdict) throw new Error(json.error || `Request failed (${res.status})`);
+  const json = await res.json().catch(() => null);
+  if (name === 'create-admin' && !json && (res.ok || res.status === 404)) {
+    const hint = import.meta.env.DEV ? ' Open the URL printed by Netlify Dev.' : ' Check the published Netlify deploy for create-admin.';
+    throw new Error(`The Add Admin server function is unavailable.${hint}`);
+  }
+  if (!json && res.ok) return {};
+  if (!res.ok && !json?.verdict) throw new Error(json?.error || `Request failed (${res.status})`);
   return json;
 }
 

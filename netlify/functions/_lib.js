@@ -4,7 +4,16 @@ import crypto from 'node:crypto';
 
 export const env = (k, d = '') => process.env[k] || d;
 let admin;
-export const sbAdmin = () => (admin ||= createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } }));
+export function sbAdmin() {
+  if (admin) return admin;
+  const url = env('SUPABASE_URL').trim();
+  const key = env('SUPABASE_SERVICE_ROLE_KEY').trim();
+  if (!url || !key) {
+    throw Object.assign(new Error('The server is missing its Supabase connection settings.'), { status: 503 });
+  }
+  admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return admin;
+}
 
 export const json = (obj, status = 200, headers = {}) =>
   new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
@@ -17,13 +26,21 @@ export async function readJson(req, maxBytes = 20000) {
 }
 
 // Decode the caller's token and load their profile. The token is verified by Supabase, never trusted as-is.
-export async function authed(req) {
+export async function authed(req, { reportBackendErrors = false } = {}) {
   const h = req.headers.get('authorization') || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   if (!token) return null;
   const { data, error } = await sbAdmin().auth.getUser(token);
+  if (reportBackendErrors && error && (error.status !== 401 && error.status !== 403 || error.code === 'invalid_api_key')) {
+    console.error('Supabase session lookup failed', { status: error.status, code: error.code });
+    throw Object.assign(new Error('The server could not verify your session with Supabase.'), { status: 503 });
+  }
   if (error || !data?.user) return null;
-  const { data: profile } = await sbAdmin().from('profiles').select('*').eq('id', data.user.id).maybeSingle();
+  const { data: profile, error: profileError } = await sbAdmin().from('profiles').select('*').eq('id', data.user.id).maybeSingle();
+  if (reportBackendErrors && profileError) {
+    console.error('Supabase profile lookup failed', { code: profileError.code });
+    throw Object.assign(new Error('The server could not read your profile from Supabase.'), { status: 503 });
+  }
   if (!profile) return null;
   let aal = 'aal1';
   try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal || 'aal1'; } catch { /* ignore */ }
@@ -53,7 +70,12 @@ export function throttle(key, limit, windowMs) {
 export const ipOf = (req) => req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
 
 export async function audit(actor_id, action, target) {
-  await sbAdmin().from('audit_log').insert({ actor_id, action, target }).catch(() => {});
+  try {
+    const { error } = await sbAdmin().from('audit_log').insert({ actor_id, action, target });
+    if (error) console.error('Audit write failed', { action, code: error.code });
+  } catch {
+    console.error('Audit write failed', { action });
+  }
 }
 
 // Web push with generic wording only. Failures never break the caller.
