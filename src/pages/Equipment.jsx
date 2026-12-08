@@ -745,7 +745,15 @@ export function EquipmentForm() {
     }
   };
 
-  const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : readiness(m, photos, proofs);
+  // A newly selected replacement is not in `proofs` until Save finishes, but it
+  // is already the user's proof choice. Reflect that state in the checklist so
+  // the UI does not incorrectly show ownership as incomplete while the upload
+  // is waiting for the document check.
+  const selectedProofKinds = new Set(Object.keys(proofFiles));
+  const proofKinds = new Set(proofs.map((p) => p.kind.replace(/_pending$/, '')));
+  selectedProofKinds.forEach((kind) => proofKinds.add(kind));
+  const proofReady = proofKinds.has('rc') || (proofKinds.has('insurance') && proofKinds.has('invoice'));
+  const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...readiness(m, photos, proofs), proof: proofReady };
   const has = (k) => proofs.some((p) => p.kind === k);
   const canSubmit = !isNew && r.ready && ['draft', 'rejected', 'paused'].includes(m.status);
 

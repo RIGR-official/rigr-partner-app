@@ -45,10 +45,15 @@ async function authHeader() {
 
 async function callFn(name, body) {
   const res = await fetch(`${FN}/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(body || {}) });
-  const json = await res.json().catch(() => null);
+  const raw = await res.text();
+  let json = null;
+  try { json = raw ? JSON.parse(raw) : null; } catch { /* Netlify may return an HTML error page when a function is missing. */ }
   if (name === 'create-admin' && !json && (res.ok || res.status === 404)) {
     const hint = import.meta.env.DEV ? ' Open the URL printed by Netlify Dev.' : ' Check the published Netlify deploy for create-admin.';
     throw new Error(`The Add Admin server function is unavailable.${hint}`);
+  }
+  if (res.status === 404 && !json) {
+    throw new Error(`The ${name} server function is not deployed on this Netlify site. Redeploy the latest commit with netlify/functions/${name}.js.`);
   }
   if (!json && res.ok) return {};
   if (!res.ok && !json?.verdict) throw new Error(json?.error || `Request failed (${res.status})`);
