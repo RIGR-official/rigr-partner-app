@@ -50,6 +50,10 @@ const BRAND_VEHICLES = {
 };
 const EQUIPMENT_BRANDS = Object.keys(BRAND_VEHICLES);
 const MODEL_YEARS = Array.from({ length: new Date().getFullYear() - 1989 }, (_, i) => String(new Date().getFullYear() - i));
+const formatRegistration = (value) => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+const formatSerial = (value) => String(value || '').toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, 40);
+const validRegistration = (value) => /^(?:[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{1,4}|BH\d{2}[A-Z]{2}\d{4}[A-Z]{1,2})$/.test(value);
+const validSerial = (value) => /^[A-Z0-9]+(?:[-/][A-Z0-9]+)*$/.test(value) && value.length >= 4;
 
 function useUrl(bucket, path) {
   const [u, setU] = useState('');
@@ -555,8 +559,8 @@ export function EquipmentForm() {
       year: m.year === '' ? null : Number(m.year),
       city: m.city,
       monthly_rate: m.monthly_rate === '' ? null : Number(m.monthly_rate),
-      reg_number: m.reg_number || null,
-      serial_number: m.serial_number || null,
+      reg_number: formatRegistration(m.reg_number) || null,
+      serial_number: formatSerial(m.serial_number) || null,
       insurance_expiry: m.insurance_expiry || null,
       fitness_expiry: m.fitness_expiry || null,
     };
@@ -568,7 +572,9 @@ export function EquipmentForm() {
     if (requireDetails && !String(m.city || '').trim()) return 'Select the city.';
     if (requireDetails && (!Number.isFinite(Number(m.monthly_rate)) || Number(m.monthly_rate) <= 0)) return 'Enter a monthly rental rate greater than zero.';
     if (requireDetails && !String(m.reg_number || '').trim()) return 'Enter the registration number.';
+    if (requireDetails && !validRegistration(formatRegistration(m.reg_number))) return 'Enter a valid registration number, for example HR55AB1234.';
     if (requireDetails && !String(m.serial_number || '').trim()) return 'Enter the serial number.';
+    if (requireDetails && !validSerial(formatSerial(m.serial_number))) return 'Enter a valid serial number using letters, numbers, hyphens or slashes.';
     if (requireDetails && !m.insurance_expiry) return 'Enter the insurance expiry date.';
     if (m.monthly_rate !== '' && !(Number(m.monthly_rate) > 0)) return 'Enter the monthly rate as a number.';
     return '';
@@ -827,8 +833,14 @@ export function EquipmentForm() {
         <div className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#2563eb' }}>Ownership Details</h2>
           <div className="grid2">
-            <div><label htmlFor="rg" className="small muted" style={{ fontWeight: 700 }}>Registration no.</label><input id="rg" required={requireDetails} value={m.reg_number || ''} onChange={set('reg_number')} disabled={m.status === 'live'} /></div>
-            <div><label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial no.</label><input id="sn" required={requireDetails} value={m.serial_number || ''} onChange={set('serial_number')} disabled={m.status === 'live'} /></div>
+            <div>
+              <label htmlFor="rg" className="small muted" style={{ fontWeight: 700 }}>Registration no.</label>
+              <input id="rg" required={requireDetails} value={m.reg_number || ''} onChange={(e) => setM({ ...m, reg_number: formatRegistration(e.target.value) })} placeholder="e.g. HR55AB1234" maxLength={15} autoCapitalize="characters" disabled={m.status === 'live'} />
+            </div>
+            <div>
+              <label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial no.</label>
+              <input id="sn" required={requireDetails} value={m.serial_number || ''} onChange={(e) => setM({ ...m, serial_number: formatSerial(e.target.value) })} placeholder="e.g. JCB2026A1234" maxLength={40} autoCapitalize="characters" disabled={m.status === 'live'} />
+            </div>
           </div>
           <div className="grid2">
             <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>

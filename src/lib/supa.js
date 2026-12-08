@@ -28,6 +28,7 @@ function table(name) {
       let q = filt(sb.from(name).select('*'), opts);
       if (opts.order) q = q.order(opts.order[0], { ascending: opts.order[1] ?? true });
       if (opts.limit) q = q.limit(opts.limit);
+      if (Number.isInteger(opts.offset) && opts.offset >= 0) q = q.range(opts.offset, opts.offset + (opts.limit || 1000) - 1);
       let rows = unwrap(await q);
       if (opts.filter) rows = rows.filter(opts.filter);
       return rows;

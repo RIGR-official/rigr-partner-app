@@ -119,7 +119,7 @@ const DEFAULTS = {
 };
 function table(name) {
   return {
-    async select({ eq, neq, order, limit, filter } = {}) {
+    async select({ eq, neq, order, limit, offset = 0, filter } = {}) {
       const d = load();
       const source = name === 'authors'
         ? d.profiles.filter((p) => p.alias_id).map((p) => ({ id: p.id, alias: d.alias_pool.find((a) => a.id === p.alias_id)?.alias, is_expert: p.role === 'expert', is_staff: ['admin', 'super_admin'].includes(p.role) }))
@@ -128,7 +128,7 @@ function table(name) {
       if (neq) rows = rows.filter((r) => Object.entries(neq).every(([k, v]) => r[k] !== v));
       if (filter) rows = rows.filter(filter);
       if (order) { const [col, asc = true] = order; rows = [...rows].sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * (asc ? 1 : -1)); }
-      if (limit) rows = rows.slice(0, limit);
+      if (limit) rows = rows.slice(offset, offset + limit);
       return structuredClone(rows);
     },
     async insert(row) {

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { EQUIPMENT_TYPES, RIGR_WHATSAPP } from '../lib/config.js';
-import { useAuth, useRows } from '../lib/auth.jsx';
+import { useAuth, usePagedRows, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { COMMUNITY_TABLES, getCommunityTables } from '../../shared/communityTables.js';
@@ -233,15 +233,10 @@ export default function Community() {
 
   useEffect(() => {
     if (!notes) return undefined;
-    let active = true;
-    const refs = new Set(notes.map((n) => n.ref_id).filter(Boolean));
-    Promise.all(Object.entries(COMMUNITY_TABLES).map(async ([roomId, tables]) => {
-      const threads = await db.from(tables.threads).select({}).catch(() => []);
-      return [roomId, notes.some((n) => n.room_id === roomId) || threads.some((thread) => refs.has(thread.id))];
-    })).then((matches) => {
-      if (active) setNewRooms(new Set(matches.filter(([, hasNew]) => hasNew).map(([roomId]) => roomId)));
-    });
-    return () => { active = false; };
+    // Notifications already carry their room. Avoid querying every room's
+    // thread table just to paint the Community landing screen.
+    setNewRooms(new Set(notes.map((n) => n.room_id).filter(Boolean)));
+    return undefined;
   }, [notes]);
 
   return (
@@ -273,14 +268,23 @@ export function Room() {
   const { rows: notes } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const room = rooms?.find((r) => r.id === roomId);
   const [sortBy, setSortBy] = useState('last_activity');
-  const { rows: threads } = useRows(tbl.threads, { eq: { status: 'ok' }, order: [sortBy, false], limit: 200 }, [roomId, sortBy]);
+  const { rows: threads, loadMore: loadMoreThreads, hasMore: hasMoreThreads, loading: threadsLoading } = usePagedRows(tbl.threads, { eq: { status: 'ok' }, order: [sortBy, false] }, 25, [roomId, sortBy]);
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const [composing, setComposing] = useState(false);
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const blocked = new Set((blocks || []).map((b) => b.blocked_id));
   const newThreadIds = useMemo(() => new Set((notes || []).map((n) => n.ref_id).filter(Boolean)), [notes]);
-  const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned)).slice(0, 20), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadMoreRef = useRef(null);
+  const sorted = useMemo(() => [...(threads || [])].filter((x) => !blocked.has(x.author_id)).sort((a, b) => (b.pinned - a.pinned)), [threads, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!loadMoreRef.current || !hasMoreThreads) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) loadMoreThreads();
+    }, { rootMargin: '320px 0px' });
+    observer.observe(loadMoreRef.current);
+    return () => observer.disconnect();
+  }, [hasMoreThreads, loadMoreThreads]);
 
   const post = async ({ title, text, tagged }) => {
     const res = await db.callFn('post', { roomId, title: String(title || '').trim().slice(0, 25), text, tagged });
@@ -369,7 +373,7 @@ export function Room() {
                 >
                   {photo ? (
                     <div className="machine-channel-visual">
-                      <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading="lazy" width="720" height="405" />
+                      <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading={i === 0 ? 'eager' : 'lazy'} fetchPriority={i === 0 ? 'high' : 'low'} decoding="async" width="720" height="405" />
                       <div className="machine-channel-copy">
                         <strong className="machine-channel-name">{displayType} {th && newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
                         <span className="machine-channel-count">{photo.description}{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
@@ -403,6 +407,7 @@ export function Room() {
               </Link>
             );
           })}
+          {threads && hasMoreThreads && <div ref={loadMoreRef} className="small muted center" style={{ minHeight: 24, padding: '.35rem' }}>{threadsLoading ? 'Loading more posts…' : ''}</div>}
         </>
       )}
     </div>
