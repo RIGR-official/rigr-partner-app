@@ -465,11 +465,14 @@ const moderationTables = [
   ...Object.values(COMMUNITY_TABLES),
 ].flatMap(({ threads, messages }) => [threads, messages]);
 
-function useHeldCommunityContent() {
+export function useHeldCommunityContent(reviewerId) {
+  const reload = useRef(null);
   const [result, setResult] = useState({ rows: null, failed: false });
   useEffect(() => {
     let active = true;
+    if (!reviewerId) return;
     let generation = 0;
+    let timer = null;
     const refresh = async () => {
       const request = ++generation;
       const results = await Promise.allSettled(moderationTables.map(async (table) => {
@@ -478,22 +481,29 @@ function useHeldCommunityContent() {
       }));
       if (!active || request !== generation) return;
       const rows = results.flatMap((entry) => entry.status === 'fulfilled' ? entry.value : []);
-      setResult({ rows, failed: results.some((entry) => entry.status === 'rejected') });
+      const reviewable = rows.filter((row) => !(row.room_id === 'general' && MACHINE_CHANNELS.includes(row.title) && row.body === `${row.title} discussion` && row.reply_count === 0));
+      setResult({ reviewerId, rows: reviewable, failed: results.some((entry) => entry.status === 'rejected') });
     };
     refresh();
-    const unsubscribe = db.subscribe(moderationTables, refresh);
-    return () => { active = false; unsubscribe(); };
-  }, []);
-  return result;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; refresh(); }, 250);
+    };
+    reload.current = scheduleRefresh;
+    const unsubscribe = db.subscribe(moderationTables, scheduleRefresh);
+    return () => { active = false; reload.current = null; clearTimeout(timer); unsubscribe(); };
+  }, [reviewerId]);
+  return { rows: reviewerId && result.reviewerId === reviewerId ? result.rows : null, failed: result.failed, reload: () => reload.current?.() };
 }
 
-export function Chat({ me }) {
-  const { rows: held, failed: heldFailed } = useHeldCommunityContent();
+export function Chat({ me, heldQueue }) {
+  const { rows: reviewable, failed: heldFailed } = heldQueue;
   const { rows: reports } = useRows('reports', { order: ['created_at', false], limit: 30 });
   const { rows: allMsgs } = useRows('messages');
   const { rows: events } = useRows('moderation_events', { order: ['created_at', false], limit: 30 });
   const owners = useOwners();
   const [, setToast, toastEl] = useToast();
+  const [busyAction, setBusyAction] = useState('');
   const approve = async (table, x) => {
     try {
       if (x.parent_id) {
@@ -504,26 +514,36 @@ export function Chat({ me }) {
         }
       }
       await db.from(table).update({ status: 'ok' }, { eq: { id: x.id } });
+      heldQueue.reload();
       await audit(me, 'approve_held', x.id);
     } catch (e) {
       setToast(e.message || 'Could not approve this message.');
     }
   };
   const remove = async (table, x, strike) => {
-    await db.from(table).delete({ eq: { id: x.id } });
-    if (strike) { const p = owners.get(x.author_id); const n = (p?.strikes || 0) + 1; await db.from('profiles').update({ strikes: n }, { eq: { id: x.author_id } }); notify(x.author_id, 'After reviewing your feedback, we got a strike for your account.'); }
-    await audit(me, strike ? 'delete_and_strike' : 'delete_held', x.id);
+    const actionKey = `${table}:${x.id}:${strike ? 'strike' : 'delete'}`;
+    if (busyAction) return;
+    setBusyAction(actionKey);
+    try {
+      await db.from(table).delete({ eq: { id: x.id } });
+      heldQueue.reload();
+      if (strike) { const p = owners.get(x.author_id); const n = (p?.strikes || 0) + 1; await db.from('profiles').update({ strikes: n }, { eq: { id: x.author_id } }); notify(x.author_id, 'After reviewing your feedback, we got a strike for your account.'); }
+      await audit(me, strike ? 'delete_and_strike' : 'delete_held', x.id);
+    } catch (e) {
+      setToast(e.message || 'Could not complete this moderation action.');
+    } finally {
+      setBusyAction('');
+    }
   };
   const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };
   const Row = ({ table, x, title }) => (
     <article className="card stack">
       <div className="small muted">{who(owners, x.author_id)} · {fmtDate(x.created_at)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
       {title && <strong>{title}</strong>}<p>{x.body}</p>
-      <div className="row wrap-r"><button className="btn primary small" onClick={() => approve(table, x)}>Approve</button><button className="btn small" onClick={() => remove(table, x, false)}>Delete</button><button className="btn small" onClick={() => remove(table, x, true)}>Delete and strike</button></div>
+      <div className="row wrap-r"><button type="button" className="btn primary small" disabled={!!busyAction} onClick={() => approve(table, x)}>Approve</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, false)}>Delete</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, true)}>{busyAction === `${table}:${x.id}:strike` ? 'Working...' : 'Delete and strike'}</button></div>
     </article>
   );
-  if (!held) return <Spinner />;
-  const reviewable = held.filter((row) => !(row.room_id === 'general' && MACHINE_CHANNELS.includes(row.title) && row.body === `${row.title} discussion` && row.reply_count === 0));
+  if (!reviewable) return <Spinner />;
   return (
     <div className="stack">{toastEl}<h1>Flagged chat</h1>
       <p className="small muted">Abusive And Sexual Messages Are Blocked Before They Reach This Screen. Only Borderline Items Waiting For A Decision Are Shown Here.</p>

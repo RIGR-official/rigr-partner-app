@@ -5,8 +5,7 @@ import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
-import { COMMUNITY_TABLES } from '../../../shared/communityTables.js';
-import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users } from './Queues.jsx';
+import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
 
 const TABS = [
   ['owners', 'Owner approvals', Owners, ['super_admin', 'admin', 'kyc']],
@@ -29,7 +28,11 @@ export default function Admin() {
     const ok = await confirm('Log out?', 'Are you sure you want to log out of Admin?', 'Log out');
     if (ok) db.auth.signOut();
   };
-  const counts = useAdminCounts(!!session && !!profile && isStaff && !!mfa?.aal2);
+  const enabled = !!session && !!profile && isStaff && !!mfa?.aal2;
+  const canReview = enabled && ['admin', 'super_admin', 'moderator'].includes(profile.role);
+  const heldQueue = useHeldCommunityContent(canReview ? profile.id : null);
+  const otherCounts = useAdminCounts(enabled);
+  const counts = { ...otherCounts, chat: heldQueue.failed ? null : heldQueue.rows?.length };
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile || !isStaff) return <StaffLogin notStaff={!!session && !!profile && !isStaff} />;
   if (!mfa?.aal2) return <TwoStep mfa={mfa} refresh={refresh} />;
@@ -68,7 +71,7 @@ export default function Admin() {
         ) : current[0] === 'users' ? (
           <div key="users" className="admin-panel"><View me={profile} /></div>
         ) : (
-          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} View={View} me={profile} />
+          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} View={View} heldQueue={heldQueue} me={profile} />
         )}
       </main>
       <TabBar isAdmin isSuperAdmin={isSuperAdmin} />
@@ -87,7 +90,7 @@ function AdminDashboard({ counts, setTab }) {
     <section className="admin-dashboard" aria-label="Admin requests dashboard">
       <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {pending} pending</span></div>
       <div className="admin-request-grid">
-        {items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === 'owners' ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] || 0}</strong><span>{label}</span></button>)}
+        {items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === 'owners' ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}
       </div>
       <div className="admin-owner-heading"><h2>Owner Approvals</h2><button type="button" className="btn small primary" onClick={() => setTab('owners')}>+ New Registration</button></div>
       <div className="admin-owner-empty">{counts.owners ? <><strong>{counts.owners} owner approval{counts.owners === 1 ? '' : 's'} waiting.</strong><span>Open Owner Approvals to review the pending registrations.</span></> : <><strong>Nothing waiting.</strong><span>All owner registration approvals are up to date.</span></>}</div>
@@ -95,7 +98,7 @@ function AdminDashboard({ counts, setTab }) {
   );
 }
 
-function AdminQueueDashboard({ counts, setTab, current, View, me }) {
+function AdminQueueDashboard({ counts, setTab, current, View, me, heldQueue }) {
   const items = [
     ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
     ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
@@ -103,9 +106,9 @@ function AdminQueueDashboard({ counts, setTab, current, View, me }) {
   ];
   return (
     <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
-      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {(counts[current[0]] || 0)} pending</span></div>
-      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] || 0}</strong><span>{label}</span></button>)}</div>
-      <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} /></div>
+      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {counts[current[0]] ?? '…'} pending</span></div>
+      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}</div>
+      <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} /></div>
     </section>
   );
 }
@@ -146,28 +149,15 @@ function useAdminCounts(enabled) {
     const run = async () => {
       const n = {};
       const c = async (key, table, eq, f) => { try { const r = await db.from(table).select({ eq, filter: f }); n[key] = r.length; } catch { n[key] = 0; } };
-      const moderationTables = [...new Set([
-        'threads',
-        'messages',
-        ...Object.values(COMMUNITY_TABLES).flatMap(({ threads, messages }) => [threads, messages]),
-      ])];
       await Promise.all([
         c('owners', 'profiles', { status: 'pending' }), c('machines', 'equipment', { status: 'pending' }),
         c('tech', 'technician_requests', { status: 'requested' }), c('operator', 'operator_requests', { status: 'requested' }),
-        c('parking', 'parking_requests', { status: 'requested' }), c('reports', 'reports'), c('photos', 'equipment_photos', { flagged: true }),
+        c('parking', 'parking_requests', { status: 'requested' }),
       ]);
-      const heldCounts = await Promise.all(moderationTables.map(async (table) => {
-        try { return (await db.from(table).select({ eq: { status: 'held' } })).length; } catch { return 0; }
-      }));
-      // Flagged Chat is the moderation queue: include reports and flagged images
-      // as well as held threads/messages, since each one needs staff action.
-      n.chat = heldCounts.reduce((sum, count) => sum + count, 0) + (n.reports || 0) + (n.photos || 0);
       if (on) setCounts(n);
     };
     run();
-    const off = db.subscribe(['profiles', 'equipment', 'technician_requests', 'operator_requests', 'parking_requests', 'reports', 'equipment_photos', ...new Set([
-      'threads', 'messages', ...Object.values(COMMUNITY_TABLES).flatMap(({ threads, messages }) => [threads, messages]),
-    ])], run);
+    const off = db.subscribe(['profiles', 'equipment', 'technician_requests', 'operator_requests', 'parking_requests'], run);
     return () => { on = false; off(); };
   }, [enabled]);
   return counts;
@@ -189,7 +179,7 @@ function AdminKpis({ allowed, current, setTab, counts }) {
             onClick={() => setTab(k)}
           >
             <span className="admin-kpi-label">{label}</span>
-            <span className="admin-kpi-val">{val}</span>
+            <span className="admin-kpi-val">{counts[k] ?? '…'}</span>
           </button>
         );
       })}
