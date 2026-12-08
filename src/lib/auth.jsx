@@ -83,9 +83,10 @@ export function useRows(tableName, opts, deps = []) {
 // Paginated list for screens that can grow large. It fetches one page at a time
 // and replaces the first page after realtime changes instead of refetching the
 // entire list on every update.
-export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = []) {
+export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], enabled = true) {
   const [rows, setRows] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
   const [hasMore, setHasMore] = useState(true);
   const pageRef = useRef(0);
   const loadingRef = useRef(false);
@@ -93,25 +94,33 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = []) {
 
   const loadPage = useCallback(async (page, replace = false) => {
     if (loadingRef.current || (!replace && !hasMore)) return;
-    loadingRef.current = true; setLoading(true);
+    loadingRef.current = true; setLoading(true); setError(null);
     try {
       const pageRows = await db.from(tableName).select({ ...opts, limit: pageSize, offset: page * pageSize });
       setRows((current) => replace || !current ? pageRows : [...current, ...pageRows]);
       pageRef.current = page;
       setHasMore(pageRows.length === pageSize);
+    } catch (err) {
+      setError(err);
     } finally {
       loadingRef.current = false; setLoading(false);
     }
   }, [tableName, key, pageSize, hasMore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!enabled) return undefined;
     pageRef.current = 0; setRows(null); setHasMore(true);
     loadPage(0, true);
     const refresh = () => { pageRef.current = 0; setHasMore(true); loadPage(0, true); };
     const off = db.subscribe([tableName], refresh);
     return off;
-  }, [tableName, key, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tableName, key, enabled, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadMore = useCallback(() => loadPage(pageRef.current + 1), [loadPage]);
-  return { rows, loadMore, hasMore, loading };
+  const reload = useCallback(() => {
+    pageRef.current = 0;
+    setHasMore(true);
+    return loadPage(0, true);
+  }, [loadPage]);
+  return { rows, loadMore, reload, hasMore, loading, error };
 }

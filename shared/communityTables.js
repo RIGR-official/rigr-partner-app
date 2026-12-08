@@ -1,5 +1,6 @@
-// Maps each community room to its own dedicated database tables so queries, sorting,
-// inserts, edits, and deletes only visit that community's tables.
+export const MACHINE_CHANNELS = ['Exclavator', 'Jcb', 'Hdd'];
+
+// Dedicated room tables created by the per-community schema block.
 export const COMMUNITY_TABLES = {
   general: {
     threads: 'community_general_threads',

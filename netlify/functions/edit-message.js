@@ -1,4 +1,4 @@
-// Moderated message edit endpoint — updates only the targeted community's messages table.
+// Moderated edit for a specific message owned by the caller.
 import { authed, fail, json, readJson, sbAdmin, throttle } from './_lib.js';
 import { maskText, moderate } from './_moderation.js';
 import { getCommunityTables } from '../../shared/communityTables.js';
@@ -17,12 +17,11 @@ export default async (req) => {
 
     const b = await readJson(req, 4000);
     const messageId = String(b.messageId || '');
-    const roomId = String(b.roomId || '');
     const text = String(b.text || '').trim();
     if (!uuidRe.test(messageId)) return fail(400, 'Unknown message.');
     if (!text || text.length > 500) return fail(400, 'Messages can be up to 500 characters.');
 
-    const tbl = getCommunityTables(roomId);
+    const tbl = getCommunityTables(String(b.roomId || ''));
     const { data: existing } = await sb.from(tbl.messages).select('id, author_id, status').eq('id', messageId).maybeSingle();
     if (!existing) return fail(404, 'Message not found.');
     if (existing.author_id !== user.id) return fail(403, 'You can only edit your own messages.');

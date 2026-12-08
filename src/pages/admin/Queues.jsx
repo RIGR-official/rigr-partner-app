@@ -6,6 +6,7 @@ import { compressImage } from '../../lib/img.js';
 import { validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
+import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
 import { Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
@@ -182,7 +183,7 @@ export function Owners({ me }) {
 export function Machines({ me }) {
   const { rows: all, reload } = useRows('equipment', { order: ['created_at', false] });
   const { rows: photos } = useRows('equipment_photos');
-  const { rows: proofs } = useRows('equipment_proofs');
+  const { rows: proofs } = useRows('equipment_proofs', { order: ['created_at', false] });
   const owners = useOwners();
   const [need, dlg] = useReverify();
   const [why, setWhy] = useState({});
@@ -211,7 +212,9 @@ export function Machines({ me }) {
   };
   if (!all) return <Spinner />;
   const Card = ({ m, review }) => {
-    const ph = (photos || []).filter((p) => p.equipment_id === m.id); const pr = (proofs || []).filter((p) => p.equipment_id === m.id);
+    const ph = (photos || []).filter((p) => p.equipment_id === m.id);
+    const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
+    const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
     return (
       <article className={`card adm-mc-card st-${m.status || 'draft'}`}>
         <div className="adm-mc-head">
@@ -446,9 +449,35 @@ export function Parking({ me }) {
 }
 
 // ------------------------------------------------------------------ flagged chat
+const moderationTables = [
+  { threads: 'threads', messages: 'messages' },
+  ...Object.values(COMMUNITY_TABLES),
+].flatMap(({ threads, messages }) => [threads, messages]);
+
+function useHeldCommunityContent() {
+  const [result, setResult] = useState({ rows: null, failed: false });
+  useEffect(() => {
+    let active = true;
+    let generation = 0;
+    const refresh = async () => {
+      const request = ++generation;
+      const results = await Promise.allSettled(moderationTables.map(async (table) => {
+        const rows = await db.from(table).select({ eq: { status: 'held' }, order: ['created_at', false] });
+        return rows.map((row) => ({ ...row, table }));
+      }));
+      if (!active || request !== generation) return;
+      const rows = results.flatMap((entry) => entry.status === 'fulfilled' ? entry.value : []);
+      setResult({ rows, failed: results.some((entry) => entry.status === 'rejected') });
+    };
+    refresh();
+    const unsubscribe = db.subscribe(moderationTables, refresh);
+    return () => { active = false; unsubscribe(); };
+  }, []);
+  return result;
+}
+
 export function Chat({ me }) {
-  const { rows: threads } = useRows('threads', { eq: { status: 'held' } });
-  const { rows: msgs } = useRows('messages', { eq: { status: 'held' } });
+  const { rows: held, failed: heldFailed } = useHeldCommunityContent();
   const { rows: reports } = useRows('reports', { order: ['created_at', false], limit: 30 });
   const { rows: allMsgs } = useRows('messages');
   const { rows: events } = useRows('moderation_events', { order: ['created_at', false], limit: 30 });
@@ -467,12 +496,14 @@ export function Chat({ me }) {
       <div className="row wrap-r"><button className="btn primary small" onClick={() => approve(table, x)}>Approve</button><button className="btn small" onClick={() => remove(table, x, false)}>Delete</button><button className="btn small" onClick={() => remove(table, x, true)}>Delete and strike</button></div>
     </article>
   );
-  if (!threads || !msgs) return <Spinner />;
+  if (!held) return <Spinner />;
+  const reviewable = held.filter((row) => !(row.room_id === 'general' && MACHINE_CHANNELS.includes(row.title) && row.body === `${row.title} discussion` && row.reply_count === 0));
   return (
     <div className="stack"><h1>Flagged chat</h1>
       <p className="small muted">Abusive And Sexual Messages Are Blocked Before They Reach This Screen. Only Borderline Items Waiting For A Decision Are Shown Here.</p>
       <h2>Held for review</h2>
-      {threads.length + msgs.length === 0 ? <Empty /> : <>{threads.map((x) => <Row key={x.id} table="threads" x={x} title={x.title} />)}{msgs.map((x) => <Row key={x.id} table="messages" x={x} />)}</>}
+      {heldFailed && <p role="alert">Some Community queues couldn’t be loaded.</p>}
+      {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
       <h2>Reported by owners</h2>
       {!reports || reports.length === 0 ? <Empty>No reports.</Empty> : reports.map((r) => {
         const m = allMsgs?.find((x) => x.id === r.message_id);
@@ -847,7 +878,13 @@ export function Users({ me }) {
                 {me.role === 'super_admin' && p.id !== me.id && <button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove member</button>}
               </div>
             </div>
-            <div className="staff-access-row"><span>Access level</span><button type="button" className="staff-role-pill" onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}><span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span><span className="staff-role-chevron" aria-hidden="true">⌄</span></button></div>
+            <div className="staff-access-row">
+              <span>Access level</span>
+              <button type="button" className="staff-role-pill" aria-expanded={roleMenu === rowKey} onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}>
+                <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
+                <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+              </button>
+            </div>
             {open && (
               <div className="grid2 small" style={{ gap: '.45rem .75rem', padding: '.75rem', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                 <div><span className="muted">Business:</span> <b>{p.business_name || '—'}</b></div>

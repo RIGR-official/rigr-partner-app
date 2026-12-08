@@ -111,7 +111,7 @@ export function TabBar({ unread = 0, profileUnread = 0, isAdmin = false, isSuper
         ['/app/equipment', 'Approved', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
         ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
         ['/admin', 'Admin', 'M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z M9 12l2 2 4-4'],
-        ...(isSuperAdmin ? [['/admin?tab=users', 'Staff', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z']] : []),
+        ...(isSuperAdmin ? [['/admin?tab=users', 'Staff', null, <span className="staff-nav-icon" aria-hidden="true" />]] : []),
         ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
       ]
     : [

@@ -1,7 +1,7 @@
 // DEMO MODE data layer. Content lives in this browser; authentication is tab-scoped.
 // It mirrors the Supabase tables so the same screens run in both modes.
 import { FIRST, SECOND } from '../../shared/nicknames.js';
-import { COMMUNITY_TABLES, getCommunityTables } from '../../shared/communityTables.js';
+import { COMMUNITY_TABLES, getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 import { demoModerate } from './demoModerate.js';
 import { guardAvailability } from '../../shared/equipmentAvailability.js';
 
@@ -159,8 +159,8 @@ function table(name) {
       const d = load();
       const removed = (d[name] || []).filter((r) => matches(r, eq));
       d[name] = (d[name] || []).filter((r) => !matches(r, eq));
-      if (name.endsWith('_messages') && removed.length) {
-        const thrTbl = name.replace(/_messages$/, '_threads');
+      if ((name === 'messages' || name.endsWith('_messages')) && removed.length) {
+        const thrTbl = name === 'messages' ? 'threads' : name.replace(/_messages$/, '_threads');
         const tids = new Set(removed.map((r) => r.thread_id));
         (d[thrTbl] || []).forEach((t) => {
           if (tids.has(t.id)) t.reply_count = (d[name] || []).filter((m) => m.thread_id === t.id && m.status === 'ok').length;
@@ -317,23 +317,33 @@ export const demo = {
       return { text: out };
     }
     if (name === 'post') {
+      if (body.channel !== undefined && (body.roomId !== 'general' || !MACHINE_CHANNELS.includes(body.channel) || body.title || body.threadId || body.parentId)) throw new Error('Unknown channel.');
       const verdict = demoModerate(body.text + (body.title ? ` ${body.title}` : ''));
       d.moderation_events.push({ id: uid(), author_id: me, masked_text: '(demo)', verdict: verdict.v, category: verdict.c, created_at: nowIso() });
       if (verdict.v === 'block') { save(d); emit('moderation_events'); return { ok: false, verdict }; }
       const status = verdict.v === 'hold' ? 'held' : 'ok';
       const tagged = [...new Set([...(body.autoTag ? [body.autoTag] : []), ...(body.tagged || []).slice(0, 3)])];
       const tbl = getCommunityTables(body.roomId);
+      if (body.channel) {
+        let channel = d[tbl.threads].find((thread) => thread.room_id === body.roomId && thread.title === body.channel && thread.status === 'ok');
+        if (!channel) {
+          channel = { id: uid(), room_id: body.roomId, author_id: null, title: body.channel, body: `${body.channel} discussion`, kind: 'post', status: 'ok', reply_count: 0, last_activity: nowIso(), created_at: nowIso() };
+          d[tbl.threads].push(channel);
+          if (tbl.threads !== 'threads') d.threads.push(channel);
+        }
+        body = { ...body, threadId: channel.id };
+      }
       if (body.title) {
         const row = { id: uid(), room_id: body.roomId, author_id: me, title: body.title, body: body.text, kind: 'post', pinned: false, replies_locked: false, status, reply_count: 0, last_activity: nowIso(), created_at: nowIso() };
         d[tbl.threads] = [...(d[tbl.threads] || []), row];
-        d.threads.push(row);
+        if (tbl.threads !== 'threads') d.threads.push(row);
         save(d); emit(tbl.threads); emit('threads'); return { ok: true, verdict, id: row.id };
       }
       const targetThread = (d[tbl.threads] || []).find((t) => t.id === body.threadId) || d.threads.find((t) => t.id === body.threadId);
       if (targetThread?.replies_locked) throw new Error('Replies are locked.');
       const row = { id: uid(), thread_id: body.threadId, parent_id: body.parentId || null, author_id: me, body: body.text, status, solved: false, helpful_count: 0, tagged, edited_at: null, created_at: nowIso() };
       d[tbl.messages] = [...(d[tbl.messages] || []), row];
-      d.messages.push(row);
+      if (tbl.messages !== 'messages') d.messages.push(row);
       if (status === 'ok') {
         const thread = (d[tbl.threads] || []).find((t) => t.id === body.threadId) || d.threads.find((t) => t.id === body.threadId);
         if (thread) { thread.reply_count = (thread.reply_count || 0) + 1; thread.last_activity = nowIso(); }
@@ -347,7 +357,7 @@ export const demo = {
         });
       }
       save(d); emit(tbl.messages); emit(tbl.threads); emit('messages'); emit('notifications');
-      return { ok: true, verdict, id: row.id };
+      return { ok: true, verdict, id: row.id, threadId: body.threadId };
     }
     if (name === 'edit-message') {
       const txt = String(body.text || '').trim();

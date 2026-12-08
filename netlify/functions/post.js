@@ -1,7 +1,8 @@
 // The ONLY way a thread or message is created. Moderation runs first; the browser can never insert directly.
 import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from './_lib.js';
 import { maskText, moderate } from './_moderation.js';
-import { getCommunityTables } from '../../shared/communityTables.js';
+import { createHash } from 'node:crypto';
+import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 
 const DAILY_CAP = 150;
 const uuidRe = /^[0-9a-f-]{36}$/i;
@@ -23,10 +24,16 @@ export default async (req) => {
     const sb = sbAdmin();
 
     const b = await readJson(req, 6000);
+    const tbl = getCommunityTables(String(b.roomId || ''));
     const text = String(b.text || '').trim();
     const title = String(b.title || '').trim();
+    const channel = b.channel;
     if (!text || text.length > 500) return fail(400, 'Messages can be up to 500 characters.');
     if (b.title !== undefined && b.title !== '' && (!title || title.length > 25)) return fail(400, 'Titles can be up to 25 characters.');
+    if (channel !== undefined && (b.roomId !== 'general' || !MACHINE_CHANNELS.includes(channel) || title || b.threadId || b.parentId)) return fail(400, 'Unknown channel.');
+    if (b.roomId === 'general' && MACHINE_CHANNELS.includes(title) && text === `${title} discussion`) {
+      return fail(409, 'Refresh the app before opening this machine chat.');
+    }
 
     // about one message per 3 seconds, and a daily cap
     if (!throttle(`post:${user.id}`, 1, 2500)) return fail(429, 'Please wait a moment between messages.');
@@ -34,21 +41,24 @@ export default async (req) => {
     const { count } = await sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since);
     if ((count || 0) >= DAILY_CAP) return fail(429, 'You have reached today\'s message limit.');
 
-    // where is it going (each community room uses its own dedicated tables)
+    // Resolve the destination room or the specific thread being replied to.
     let thread = null; let parent = null; let room = null;
-    let tbl = getCommunityTables(String(b.roomId || ''));
-    if (title) {
+    if (channel) {
+      room = b.roomId;
+      const { data, error } = await sb.from(tbl.threads).select('id, author_id, replies_locked').eq('room_id', room).eq('title', channel).eq('status', 'ok').order('created_at').limit(1).maybeSingle();
+      if (error) return fail(500, 'Could not open the chat.');
+      if (data?.replies_locked) return fail(403, 'Replies are locked.');
+      thread = data;
+    } else if (title) {
       const { data } = await sb.from('rooms').select('id').eq('id', String(b.roomId || '')).maybeSingle();
       if (!data) return fail(400, 'Unknown room.');
       room = data.id;
-      tbl = getCommunityTables(room);
     } else {
       if (!uuidRe.test(String(b.threadId || ''))) return fail(400, 'Unknown post.');
       const { data } = await sb.from(tbl.threads).select('*').eq('id', b.threadId).maybeSingle();
-      if (!data || data.status !== 'ok') return fail(400, 'This post is not available.');
+      if (!data || data.status !== 'ok' || (b.roomId && b.roomId !== data.room_id)) return fail(400, 'This post is not available.');
       if (data.replies_locked) return fail(403, 'Replies are locked.');
       thread = data;
-      tbl = getCommunityTables(thread.room_id || b.roomId);
       if (b.parentId) {
         if (!uuidRe.test(String(b.parentId))) return fail(400, 'Unknown reply target.');
         const { data: p } = await sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status').eq('id', b.parentId).maybeSingle();
@@ -96,6 +106,16 @@ export default async (req) => {
     }
     const status = verdict.v === 'hold' ? 'held' : 'ok';
 
+    if (channel && !thread) {
+      // A stable primary key makes simultaneous first sends share one channel.
+      const channelId = createHash('sha256').update(`rigr-channel:${room}:${channel}`).digest('hex').slice(0, 32);
+      const { error } = await sb.from(tbl.threads).upsert({ id: channelId, room_id: room, title: channel, body: `${channel} discussion`, kind: 'post', status: 'ok' }, { onConflict: 'id', ignoreDuplicates: true });
+      if (error) return fail(500, 'Could not start the chat.');
+      const { data } = await sb.from(tbl.threads).select('id, author_id, replies_locked').eq('id', channelId).eq('status', 'ok').maybeSingle();
+      if (!data || data.replies_locked) return fail(403, 'Replies are locked or this chat is unavailable.');
+      thread = data;
+    }
+
     let id;
     if (title) {
       const { data, error } = await sb.from(tbl.threads).insert({ room_id: room, author_id: user.id, title, body: text, kind: 'post', status }).select('id').single();
@@ -118,6 +138,6 @@ export default async (req) => {
       const skip = new Set([...(blockers || []).map((x) => x.blocker_id), ...(muted || []).map((x) => x.user_id)]);
       await Promise.all(ids.filter((u) => !skip.has(u)).map((u) => notifyUser(u, tagged.includes(u) && u !== thread.author_id ? 'You were mentioned in a post.' : 'New reply to your post.', 'reply', thread.id)));
     }
-    return json({ ok: true, id, verdict: { v: verdict.v, c: verdict.c } });
+    return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), verdict: { v: verdict.v, c: verdict.c } });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
 };

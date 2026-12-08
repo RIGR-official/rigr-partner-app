@@ -104,7 +104,7 @@ function AdminQueueDashboard({ counts, setTab, current, View, me }) {
     <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
       <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {(counts[current[0]] || 0)} pending</span></div>
       <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] || 0}</strong><span>{label}</span></button>)}</div>
-      <div key={current[0]} className="admin-panel"><View me={me} /></div>
+      <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} /></div>
     </section>
   );
 }

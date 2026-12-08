@@ -548,6 +548,7 @@ export function EquipmentForm() {
   const brandVehicles = BRAND_VEHICLES[make] || BRAND_VEHICLES.Other;
   const brandName = () => (make === 'Other' ? customMake.trim() : make);
   const hasReplacements = Object.keys(proofFiles).length > 0;
+  const staffApprovesProofs = isAdmin && m.added_by_admin;
   const requireDetails = isNew || m.status === 'draft';
   const clean = () => {
     const b = brandName();
@@ -621,7 +622,7 @@ export function EquipmentForm() {
       }
       let row;
       if (isNew) {
-        [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, ...clean() });
+        [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, added_by_admin: isAdmin, ...clean() });
         nav(`/app/equipment/${row.id}#machine-photos`, { replace: true });
       }
       else {
@@ -674,8 +675,12 @@ export function EquipmentForm() {
     if (!file) return; setBusy(kind); setErr(''); setMsg('');
     try {
       const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
-      const path = await db.upload('machine-photos', `${profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
-      if (m?.status === 'live') {
+      const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
+      if (staffApprovesProofs) {
+        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
+        setProofNames((n) => ({ ...n, [kind]: file.name }));
+        setMsg('Document uploaded and approved.');
+      } else if (m?.status === 'live') {
         const pendingKind = `${kind}_pending`;
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
         const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
@@ -705,7 +710,7 @@ export function EquipmentForm() {
   };
   const chooseProof = (kind, file) => {
     if (!file) return;
-    if (m.status === 'live') {
+    if (m.status === 'live' && !staffApprovesProofs) {
       setProofFiles((current) => ({ ...current, [kind]: file }));
       const hasCurrentProof = proofs.some((proof) => proof.kind === kind);
       setMsg(hasCurrentProof
@@ -872,7 +877,7 @@ export function EquipmentForm() {
             <h2>Proof of ownership</h2>
             <p className="small muted">RC, or insurance plus purchase invoice.</p>
             {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => {
-              const p = proofs.find((x) => x.kind === k);
+              const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const pending = proofs.some((x) => x.kind === `${k}_pending`);
               const replacement = proofFiles[k];
               const fname = proofNames[k] || (p?.path ? p.path.split('/').pop() : '');

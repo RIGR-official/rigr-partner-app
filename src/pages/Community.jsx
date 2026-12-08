@@ -1,28 +1,63 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { EQUIPMENT_TYPES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, usePagedRows, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
-import { COMMUNITY_TABLES, getCommunityTables } from '../../shared/communityTables.js';
+import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 import { hasPersonalInfo } from '../../shared/normalize.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import { sendMobileNotification } from '../lib/push.js';
 
 const MAX = 500;
+const pendingChannelOpens = new Map();
+
+function resolveChannel(userId, roomId, title) {
+  const key = JSON.stringify([userId, roomId, title]);
+  if (!pendingChannelOpens.has(key)) {
+    const request = (async () => {
+      const { threads } = getCommunityTables(roomId);
+      const rows = await db.from(threads).select({ eq: { room_id: roomId, title, status: 'ok' }, order: ['created_at', true], limit: 1 });
+      return rows[0]?.id;
+    })().finally(() => pendingChannelOpens.delete(key));
+    pendingChannelOpens.set(key, request);
+  }
+  return pendingChannelOpens.get(key);
+}
 const channelPhotos = {
   Exclavator: { src: '/images/community/excavator.jpg', alt: 'Tracked excavator at a construction site', description: 'Digging, maintenance & machine advice' },
   Puclain: { src: '/images/community/poclain.jpg', alt: 'Poclain hydraulic excavator', description: 'Hydraulics, repairs & practical solutions' },
   Jcb: { src: '/images/community/jcb.jpg', alt: 'JCB backhoe loader', description: 'Backhoe questions, fixes & operator tips' },
   Hdd: { src: '/images/community/hdd.jpg', alt: 'Horizontal directional drilling machine', description: 'Drilling, tooling & troubleshooting' },
 };
+const channelLabels = {
+  Exclavator: 'Excavator / Poclain',
+  Jcb: 'Backhoe Loader (JCB)',
+  Hdd: 'Horizontal Directional Drilling (HDD)',
+};
+
+function ChannelHeading({ channel }) {
+  const label = channelLabels[channel] || channel;
+  const description = channelPhotos[channel]?.description || 'Machine discussion';
+  return (
+    <section className="community-thread-channel-simple" data-channel={channel} aria-label={`${label} chat`}>
+      <div><strong>{label}</strong><span>{description}</span></div>
+      <span className="community-thread-channel-bubble" aria-hidden="true"><img src="/images/community/chat-logo.png" alt="" /></span>
+    </section>
+  );
+}
 const roomDisplayName = (room) => {
   if (room?.id === 'general' || room?.name?.toLowerCase() === 'general') return 'Technical';
   if (room?.id === 'breakdown-support' || room?.name?.toLowerCase() === 'breakdown support') return 'Gyan Center';
   if (room?.id === 'delhi-ncr' || room?.name?.toLowerCase() === 'delhi ncr') return 'Delhi/NCR';
   return room?.name || '';
+};
+const roomBackgrounds = {
+  general: '/images/community/excavator.jpg',
+  'delhi-ncr': '/images/community/delhi-ncr-bg.png',
+  'breakdown-support': '/images/community/gyan-center-bg.png',
 };
 
 function RoomIcon({ roomId }) {
@@ -244,7 +279,7 @@ export default function Community() {
       <div className="row between"><h1 className="compact-page-heading" style={{ margin: 0 }}>{t('Community')}</h1></div>
       <div className="community-room-list">
         {!rooms ? <Spinner /> : rooms.filter((r) => r.id !== 'excavator-technical' && !/^excavator\s*[-–]\s*technical$/i.test(r.name || '')).map((r) => (
-          <Link key={r.id} to={`/app/community/${r.id}`} className="card room">
+          <Link key={r.id} to={`/app/community/${r.id}`} className="card room" style={{ '--room-bg': `url("${roomBackgrounds[r.id] || '/images/community/excavator.jpg'}")` }}>
             <span className="room-icon"><RoomIcon roomId={r.id} /></span>
             <span className="room-divider" aria-hidden="true" />
             <span className="room-copy"><strong>{roomDisplayName(r)} {newRooms.has(r.id) && <span className="community-new-badge">New</span>}</strong><span className="small muted">{r.description}</span></span>
@@ -267,8 +302,9 @@ export function Room() {
   const { rows: rooms } = useRows('rooms');
   const { rows: notes } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const room = rooms?.find((r) => r.id === roomId);
+  const isGeneral = roomId === 'general' || room?.name?.toLowerCase() === 'general';
   const [sortBy, setSortBy] = useState('last_activity');
-  const { rows: threads, loadMore: loadMoreThreads, hasMore: hasMoreThreads, loading: threadsLoading } = usePagedRows(tbl.threads, { eq: { status: 'ok' }, order: [sortBy, false] }, 25, [roomId, sortBy]);
+  const { rows: threads, loadMore: loadMoreThreads, hasMore: hasMoreThreads, loading: threadsLoading } = usePagedRows(tbl.threads, { eq: { room_id: roomId, status: 'ok' }, order: [sortBy, false] }, 25, [roomId, sortBy], !isGeneral);
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const [composing, setComposing] = useState(false);
   const [toast, setToast, toastEl] = useToast();
@@ -291,20 +327,10 @@ export function Room() {
     if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
     return res;
   };
-  const isGeneral = roomId === 'general' || room?.name?.toLowerCase() === 'general';
   const isGeneralRoom = roomId === 'general' || room?.name?.toLowerCase() === 'general';
-  const machineChannels = isGeneralRoom ? ['Exclavator', 'Jcb', 'Hdd'] : EQUIPMENT_TYPES;
-  const channelLabels = { Exclavator: 'Excavator / Poclain', Jcb: 'Backhoe Loader (JCB)' };
-  const findChannel = (title) => {
-    const aliases = isGeneralRoom ? { Exclavator: ['Excavator'], Jcb: ['Backhoe loader (JCB)'] } : {};
-    const titles = [title, ...(aliases[title] || [])].map((value) => value.toLowerCase());
-    return (threads || []).find((th) => titles.includes(th.title?.toLowerCase()));
-  };
-  const openChannel = async (title) => {
-    const existing = findChannel(title);
-    if (existing) { nav(`/app/community/${roomId}/t/${existing.id}`); return; }
-    const res = await db.callFn('post', { roomId, title, text: `${title} discussion` });
-    if (res?.id) nav(`/app/community/${roomId}/t/${res.id}`);
+  const machineChannels = isGeneralRoom ? MACHINE_CHANNELS : EQUIPMENT_TYPES;
+  const openChannel = (title) => {
+    nav(`/app/community/${roomId}/channel/${encodeURIComponent(title)}`);
   };
   return (
     <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
@@ -347,8 +373,6 @@ export function Room() {
           <div className="machine-channel-heading"><h2>Machine Channels</h2><span>Choose Your Machine To Join The Conversation</span></div>
           <div className={`machine-channel-grid${isGeneralRoom ? ' machine-channel-grid-photos' : ''}`}>
             {machineChannels.map((type, i) => {
-              const th = findChannel(type);
-              const count = th?.reply_count || 0;
               const photo = isGeneralRoom ? channelPhotos[type] : null;
               const displayType = channelLabels[type] || type;
               const palette = [
@@ -367,6 +391,7 @@ export function Room() {
                   key={type}
                   type="button"
                   className="machine-channel-card"
+                  data-channel={type}
                   aria-label={`Open ${displayType} chat`}
                   style={{ '--channel-tint': bg, '--channel-border': border, '--channel-accent': accent }}
                   onClick={() => openChannel(type)}
@@ -375,16 +400,16 @@ export function Room() {
                     <div className="machine-channel-visual">
                       <img className="machine-channel-photo" src={photo.src} alt={photo.alt} loading={i === 0 ? 'eager' : 'lazy'} fetchPriority={i === 0 ? 'high' : 'low'} decoding="async" width="720" height="405" />
                       <div className="machine-channel-copy">
-                        <strong className="machine-channel-name">{displayType} {th && newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
-                        <span className="machine-channel-count">{photo.description}{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
+                        <strong className="machine-channel-name">{displayType}</strong>
+                        <span className="machine-channel-count">{photo.description}</span>
                       </div>
                       <span className="machine-channel-image-action">Join Chat <span aria-hidden="true">→</span></span>
                     </div>
                   ) : (
                     <>
                       <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>
-                      <strong className="machine-channel-name">{displayType} {th && newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
-                      <span className="machine-channel-count">Machine discussion{count > 0 ? ` · ${count} ${count === 1 ? 'reply' : 'replies'}` : ''}</span>
+                      <strong className="machine-channel-name">{displayType}</strong>
+                      <span className="machine-channel-count">Machine discussion</span>
                       <span className="machine-channel-action">Join Chat <span aria-hidden="true">→</span></span>
                     </>
                   )}
@@ -475,8 +500,70 @@ function MoreMenu({ children }) {
   );
 }
 
+export function ChannelEntry() {
+  const { roomId, channelTitle: title } = useParams();
+  const nav = useNavigate();
+  const { profile } = useAuth();
+  const authors = useAuthors();
+  const [error, setError] = useState('');
+  const [empty, setEmpty] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const sending = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setError('');
+    setEmpty(false);
+    const timer = setTimeout(() => setError('This chat is taking longer than expected.'), 10000);
+    resolveChannel(profile.id, roomId, title)
+      .then((id) => {
+        if (cancelled) return;
+        if (id) nav(`/app/community/${roomId}/t/${id}`, { replace: true });
+        else setEmpty(true);
+      })
+      .catch(() => {
+        if (!cancelled) setError('Couldn’t open this chat.');
+      })
+      .finally(() => clearTimeout(timer));
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [roomId, title, profile.id, nav, attempt]);
+
+  const send = async ({ text }) => {
+    if (sending.current) return { ok: false };
+    sending.current = true;
+    try {
+      const result = await db.callFn('post', { roomId, channel: title, text });
+      if (result?.ok && result.threadId) {
+        nav(`/app/community/${roomId}/t/${result.threadId}`, { replace: true, state: { messageHeld: result.verdict?.v === 'hold' } });
+        return result;
+      }
+      return result?.ok === false ? result : { ok: false };
+    } catch {
+      return { ok: false };
+    } finally {
+      sending.current = false;
+    }
+  };
+
+  return (
+    <div className="stack channel-entry">
+      <div className="thread-toolbar"><BackBtn to={`/app/community/${roomId}`} label="Back" /></div>
+      <ChannelHeading channel={title} />
+      {!empty && <div className="channel-entry-status" role="status">
+        {error ? <><span>{error}</span><button type="button" className="btn small" onClick={() => setAttempt((n) => n + 1)}>Try again</button></> : <><Spinner /><span>Opening chat…</span></>}
+      </div>}
+      {empty && roomId === 'general' && MACHINE_CHANNELS.includes(title) && (
+        <div className="tw-composer-dock">
+          <Composer authors={authors} selfId={profile.id} onSend={send} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ThreadView() {
   useLang();
+  const location = useLocation();
   const { roomId, threadId } = useParams();
   const tbl = getCommunityTables(roomId);
   const nav = useNavigate();
@@ -484,10 +571,12 @@ export function ThreadView() {
   const authors = useAuthors();
   const [sort, setSort] = useState('helpful');
   const [q, setQ] = useState('');
-  const { rows: ths } = useRows(tbl.threads, { eq: { id: threadId } }, [roomId, threadId]);
-  const { rows: msgs, reload: reloadMsgs } = useRows(
+  const threadFilter = roomId ? { id: threadId, room_id: roomId } : { id: threadId };
+  const { rows: ths, error: threadError, reload: reloadThread } = useRows(tbl.threads, { eq: threadFilter }, [roomId, threadId]);
+  const { rows: msgs, reload: reloadMsgs, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError } = usePagedRows(
     tbl.messages,
-    { eq: { thread_id: threadId }, order: sort === 'helpful' ? ['helpful_count', false] : ['created_at', false], limit: 300 },
+    { eq: { thread_id: threadId }, order: sort === 'helpful' ? ['helpful_count', false] : ['created_at', false] },
+    25,
     [roomId, threadId, sort],
   );
   const { rows: marks, reload: reloadMarks } = useRows('helpful_marks', { eq: { user_id: profile.id } });
@@ -532,7 +621,8 @@ export function ThreadView() {
   useEffect(() => { setVisibleCount(5); }, [threadId, sort, q]);
 
   const isPaginated = visible.length > 100;
-  const hasMore = isPaginated && visibleCount < (tree.get('root')?.length || 0);
+  const hasClientMore = isPaginated && visibleCount < (tree.get('root')?.length || 0);
+  const hasMore = !!msgs && !messageError && (hasMoreMsgs || hasClientMore);
 
   useEffect(() => {
     if (!hasMore || loadingMore || !loadMoreRef.current) return undefined;
@@ -540,21 +630,24 @@ export function ThreadView() {
     const obs = new IntersectionObserver((entries) => {
       if (!entries[0]?.isIntersecting) return;
       setLoadingMore(true);
-      setTimeout(() => {
+      if (hasMoreMsgs) {
+        loadMoreMsgs().finally(() => setLoadingMore(false));
+      } else {
         setVisibleCount((c) => c + 5);
         setLoadingMore(false);
-      }, 350);
+      }
     }, { rootMargin: '120px' });
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loadingMore, visibleCount]);
+  }, [hasMore, hasMoreMsgs, loadMoreMsgs, loadingMore, visibleCount]);
 
-  if (!ths || !msgs) {
+  if (!ths) {
     return (
       <div className="stack">
-        <div className="tw-skeleton" style={{ height: 110 }} />
-        <div className="tw-skeleton" style={{ height: 84 }} />
-        <div className="tw-skeleton" style={{ height: 84, opacity: 0.7 }} />
+        <BackBtn to={roomId ? `/app/community/${roomId}` : '/app/community'} label="Back" />
+        <div className="channel-entry-status" role="status">
+          {threadError ? <><span>Couldn’t open this chat.</span><button type="button" className="btn small" onClick={reloadThread}>Try again</button></> : <><Spinner /><span>Opening chat…</span></>}
+        </div>
       </div>
     );
   }
@@ -564,7 +657,6 @@ export function ThreadView() {
   const channelKey = activeRoomId === 'general'
     ? Object.keys(channelPhotos).find((key) => key.toLowerCase() === String(thread.title || '').toLowerCase() || (key === 'Exclavator' && String(thread.title || '').toLowerCase() === 'excavator'))
     : null;
-  const channelPhoto = channelKey ? channelPhotos[channelKey] : null;
   const iAmOP = thread.author_id === profile.id;
   const muted = !!thread.replies_locked;
 
@@ -574,9 +666,16 @@ export function ThreadView() {
     const key = `p${Date.now()}`;
     setPending((p) => [...p, { key, text, parentId, state: 'sent' }]); // single tick: instantly visible to the sender
     setReplyTo(null);
-    const res = await db.callFn('post', { roomId: activeRoomId, threadId, parentId, text, tagged, autoTag: target?.author_id });
+    let res;
+    try {
+      res = await db.callFn('post', { roomId: activeRoomId, threadId, parentId, text, tagged, autoTag: target?.author_id });
+    } catch {
+      setPending((p) => p.filter((x) => x.key !== key));
+      return { ok: false };
+    }
     setTimeout(() => setPending((p) => p.filter((x) => x.key !== key)), 120);
     if (res.ok === false) return res;
+    reloadMsgs();
     if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
     else {
       if (tagged?.length > 0) {
@@ -791,14 +890,8 @@ export function ThreadView() {
           </div>
         )}
       </div>
-      {channelPhoto && (
-        <section className="community-thread-channel-simple" aria-label={`${channelKey} chat`}>
-          <div><strong>{channelKey}</strong><span>{channelPhoto.description}</span></div>
-          <span className="community-thread-channel-bubble" aria-hidden="true">
-            <img src="/images/community/chat-logo.png" alt="" />
-          </span>
-        </section>
-      )}
+      {channelKey && <ChannelHeading channel={channelKey} />}
+      {location.state?.messageHeld && !msgs && <p className="small" role="status">Message saved for review.</p>}
       <div className="row wrap-r between" style={{ gap: '.5rem', alignItems: 'center' }}>
         <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 600 }}>
           <span>Sort by:</span>
@@ -820,7 +913,13 @@ export function ThreadView() {
           style={{ width: 'auto', flex: 1, minWidth: 140, maxWidth: 220, minHeight: 34, height: 34, padding: '0 .8rem', fontSize: '.82rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff' }}
         />
       </div>
-      {(roots.length > 0 || rootPending.length > 0) && (
+      {messageError ? (
+        <div className="channel-entry-status" role="status">
+          <span>Couldn’t load messages.</span>
+          <button type="button" className="btn small" onClick={msgs ? loadMoreMsgs : reloadMsgs}>Try again</button>
+        </div>
+      ) : !msgs && <div className="channel-entry-status" role="status"><Spinner /><span>Loading messages…</span></div>}
+      {(roots.length > 0 || rootPending.length > 0 || (msgs && hasMore)) && (
         <div className="tw-feed">
           {(isPaginated ? roots.slice(0, visibleCount) : roots).map((m) => renderNode(m, 0))}
           {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}

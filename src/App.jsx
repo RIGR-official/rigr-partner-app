@@ -14,6 +14,7 @@ const EquipmentList = lazy(() => import('./pages/Equipment.jsx'));
 const EquipmentForm = lazy(() => import('./pages/Equipment.jsx').then((m) => ({ default: m.EquipmentForm })));
 const Community = lazy(() => import('./pages/Community.jsx'));
 const Room = lazy(() => import('./pages/Community.jsx').then((m) => ({ default: m.Room })));
+const ChannelEntry = lazy(() => import('./pages/Community.jsx').then((m) => ({ default: m.ChannelEntry })));
 const ThreadView = lazy(() => import('./pages/Community.jsx').then((m) => ({ default: m.ThreadView })));
 const Fixes = lazy(() => import('./pages/Community.jsx').then((m) => ({ default: m.Fixes })));
 const Orders = lazy(() => import('./pages/Orders.jsx'));
@@ -160,6 +161,7 @@ export default function App() {
         <Route path="community/fixes" element={<Fixes />} />
         <Route path="community/t/:threadId" element={<ThreadView />} />
         <Route path="community/:roomId/t/:threadId" element={<ThreadView />} />
+        <Route path="community/:roomId/channel/:channelTitle" element={<ChannelEntry />} />
         <Route path="community/:roomId" element={<Room />} />
         <Route path="orders" element={<Orders />} />
         <Route path="parking" element={<Parking />} />
