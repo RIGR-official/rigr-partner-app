@@ -96,6 +96,7 @@ export const supa = {
       return { enrolled: (f?.totp || []).some((x) => x.status === 'verified'), aal2: aal?.currentLevel === 'aal2', factors: f?.totp || [] };
     },
     async mfaEnroll() { return unwrap(await sb.auth.mfa.enroll({ factorType: 'totp' })); },
+    async mfaUnenroll(factorId) { return unwrap(await sb.auth.mfa.unenroll({ factorId })); },
     async mfaVerify(code, factorId) {
       const st = await this.mfaState();
       const id = factorId || st.factors.find((x) => x.status === 'verified')?.id || st.factors[0]?.id;

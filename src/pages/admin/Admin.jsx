@@ -308,7 +308,22 @@ function TwoStep({ mfa, refresh }) {
   const [enroll, setEnroll] = useState(null);
   const [code, setCode] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { if (mfa && !mfa.enrolled) db.auth.mfaEnroll().then(setEnroll).catch((e) => setErr(e.message)); }, [mfa]);
+  useEffect(() => {
+    if (!mfa || mfa.enrolled) return undefined;
+    let active = true;
+    const setup = async () => {
+      try {
+        const pending = (mfa.factors || []).find((factor) => factor.factor_type === 'totp' && factor.status !== 'verified');
+        if (pending) await db.auth.mfaUnenroll(pending.id);
+        const next = await db.auth.mfaEnroll();
+        if (active) setEnroll(next);
+      } catch (e) {
+        if (active) setErr(e.message || 'Could not create the authenticator setup code.');
+      }
+    };
+    setup();
+    return () => { active = false; };
+  }, [mfa]);
   const verify = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
