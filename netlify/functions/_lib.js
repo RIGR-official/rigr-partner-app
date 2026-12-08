@@ -74,7 +74,8 @@ export async function notifyUser(userId, text, kind = 'status', refId = null) {
 }
 
 export async function whatsappTemplate(to, template, params, { button = false, lang = 'en' } = {}) {
-  const res = await fetch(`https://graph.facebook.com/v21.0/${env('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
+  const apiVersion = env('WHATSAPP_API_VERSION', 'v27.0').replace(/^v?/, 'v');
+  const res = await fetch(`https://graph.facebook.com/${apiVersion}/${env('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
     method: 'POST',
     signal: AbortSignal.timeout(8000),
     headers: { authorization: `Bearer ${env('WHATSAPP_TOKEN')}`, 'content-type': 'application/json' },
