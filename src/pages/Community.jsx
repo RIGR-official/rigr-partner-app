@@ -7,6 +7,7 @@ import { useAuth, usePagedRows, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
+import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.js';
 import { hasPersonalInfo } from '../../shared/normalize.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import { sendMobileNotification } from '../lib/push.js';
@@ -100,14 +101,15 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const [err, setErr] = useState('');
   const [fbMsg, setFbMsg] = useState('');
   const [fbLeaving, setFbLeaving] = useState(false);
-  useEffect(() => { setErr(''); }, [text]);
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackError, setFeedbackError] = useState('');
   const stop = useRef(null);
   const taRef = useRef(null);
   const seq = useRef(0);
 
   useEffect(() => {
     if (!replyTo) return;
-    const mention = `@${replyTo} `;
+    const mention = `@${replyTo.alias} `;
     setText((prev) => (prev.toLowerCase().startsWith(mention.toLowerCase()) ? prev : `${mention}${prev}`));
     setTimeout(() => taRef.current?.focus(), 0);
   }, [replyTo]);
@@ -128,17 +130,10 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const typing = /@([\p{L}\p{N}_]*)$/u.exec(text);
   const suggestions = typing ? mentionList.filter((a) => a.id !== selfId && a.alias.toLowerCase().startsWith(typing[1].toLowerCase())).slice(0, 5) : [];
   const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
-  const replyName = replyTo ? `@${replyTo}` : '';
-  const keepsReplyContext = (value) => {
-    if (!replyName) return false;
-    const lower = value.toLowerCase();
-    const name = replyName.toLowerCase();
-    return lower === name || (lower.startsWith(name) && /\s/.test(value.slice(replyName.length, replyName.length + 1)));
-  };
   const handleTextChange = (e) => {
-    const next = e.target.value;
-    if (replyTo && !keepsReplyContext(next)) onCancel?.();
-    setText(next);
+    setFeedbackError('');
+    setErr('');
+    setText(e.target.value);
   };
 
   const personalInfo = useMemo(() => hasPersonalInfo(full), [full]);
@@ -165,12 +160,12 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
     const payload = { title: title.trim().slice(0, 25), text: text.trim(), tagged: manualTags.slice(0, 3).map((a) => a.id) };
     setTitle(''); setText(''); setCheck(null);
     const res = await onSend(payload);
-    if (res && res.ok === false) { setText(payload.text); setTitle(payload.title); setErr(BLOCK_TEXT[res.verdict?.c] || 'This message cannot be posted.'); }
+    if (res && res.ok === false) { setText((draft) => draft || payload.text); setTitle(payload.title); setErr(BLOCK_TEXT[res.verdict?.c] || res.error || 'This message cannot be posted.'); }
   };
 
   return (
     <form className="composer stack" onSubmit={send} noValidate style={{ borderRadius: 20, padding: '.5rem .6rem' }}>
-      {replyTo && keepsReplyContext(text) && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
+      {replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo.alias}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
       {withTitle && <input aria-label="Title" placeholder="Title (max 25 characters)" maxLength={25} value={title} onChange={(e) => setTitle(e.target.value)} />}
       <div className="row" style={{ alignItems: 'center', gap: '.4rem' }}>
         <textarea
@@ -200,17 +195,24 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           <button
             type="button"
             className="btn primary"
+            disabled={feedbackBusy}
+            aria-busy={feedbackBusy}
             onClick={async () => {
+              if (feedbackBusy) return;
+              setFeedbackBusy(true);
+              setFeedbackError('');
               try {
-                await db.from('reports').insert({ message_id: null, message_body: full, author_id: selfId, reporter_id: selfId, reason: 'blocked_word_feedback' });
-                setText('');
+                await db.rpc('submit_blocked_message_feedback', { p_text: full });
+                setText((draft) => draft === text ? '' : draft);
                 setErr('');
                 setFbLeaving(false);
                 setFbMsg('Sent to RIGR for review.');
                 setTimeout(() => setFbLeaving(true), 2700);
                 setTimeout(() => { setFbMsg(''); setFbLeaving(false); }, 3000);
               } catch (e) {
-                setErr(e?.message || 'Could not send feedback.');
+                setFeedbackError('Could not send feedback. Your draft is still here. Try again.');
+              } finally {
+                setFeedbackBusy(false);
               }
             }}
             aria-label="Report blocked message"
@@ -244,6 +246,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
         </div>
       )}
       {personalInfo && !blocked && <div className="field-error" role="alert">Personal details (phone numbers or emails) cannot be shared.</div>}
+      {feedbackError && <div className="field-error" role="alert">{feedbackError}</div>}
       {fbMsg && createPortal(
         <>
           <style>{'@keyframes rigrToastIn{from{opacity:0;transform:translate(-50%,10px) scale(.95)}to{opacity:1;transform:translate(-50%,0) scale(1)}}@keyframes rigrToastOut{from{opacity:1;transform:translate(-50%,0) scale(1)}to{opacity:0;transform:translate(-50%,10px) scale(.95)}}'}</style>
@@ -324,7 +327,7 @@ export function Room() {
 
   const post = async ({ title, text, tagged }) => {
     const res = await db.callFn('post', { roomId, title: String(title || '').trim().slice(0, 25), text, tagged });
-    if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for a quick check. It will show once approved.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
+    if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for review.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
     return res;
   };
   const isGeneralRoom = roomId === 'general' || room?.name?.toLowerCase() === 'general';
@@ -440,58 +443,52 @@ export function Room() {
 }
 
 // ------------------------------------------------------------------ one thread
-function buildTree(msgs, sort) {
-  const byId = new Map(msgs.map((m) => [m.id, m]));
-  const rootOf = (m) => {
-    let cur = m;
-    const seen = new Set();
-    while (cur.parent_id && byId.has(cur.parent_id) && !seen.has(cur.id)) {
-      seen.add(cur.id);
-      cur = byId.get(cur.parent_id);
-    }
-    return cur.id;
-  };
-  const kids = new Map();
-  msgs.forEach((m) => {
-    const k = m.parent_id && byId.has(m.parent_id) ? rootOf(m) : 'root';
-    if (!kids.has(k)) kids.set(k, []);
-    kids.get(k).push(m);
-  });
-  const cmp = sort === 'helpful'
-    ? (a, b) => ((b.helpful_count || 0) - (a.helpful_count || 0)) || String(a.created_at || '').localeCompare(String(b.created_at || ''))
-    : (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''));
-  kids.get('root')?.sort(cmp);
-  kids.forEach((v, k) => { if (k !== 'root') v.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))); });
-  return kids;
-}
-
 function MoreMenu({ children }) {
   const [pos, setPos] = useState(null);
   const btnRef = useRef(null);
+  const menuRef = useRef(null);
   const toggle = (e) => {
     e.stopPropagation();
     if (pos) { setPos(null); return; }
     const r = btnRef.current?.getBoundingClientRect();
     if (r) {
-      const openUp = r.bottom + 160 > window.innerHeight;
+      const below = window.innerHeight - r.bottom - 14;
+      const above = r.top - 14;
+      const openUp = below < 120 && above > below;
       setPos({
-        ...(openUp ? { bottom: Math.max(8, window.innerHeight - r.top + 6) } : { top: r.bottom + 6 }),
+        ...(openUp ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
         right: Math.max(8, window.innerWidth - r.right),
+        maxHeight: Math.max(0, openUp ? above : below),
       });
     }
   };
   useEffect(() => {
     if (!pos) return undefined;
     const close = () => setPos(null);
-    window.addEventListener('click', close);
-    window.addEventListener('scroll', close, true);
-    return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); };
+    const outside = (event) => {
+      if (!menuRef.current?.contains(event.target) && !btnRef.current?.contains(event.target)) close();
+    };
+    const scroll = (event) => { if (!(event.target instanceof Node) || !menuRef.current?.contains(event.target)) close(); };
+    const dismiss = (event) => {
+      if (event.key === 'Escape') { close(); btnRef.current?.focus(); }
+    };
+    menuRef.current?.querySelector('button')?.focus({ preventScroll: true });
+    document.addEventListener('pointerdown', outside);
+    window.addEventListener('scroll', scroll, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      window.removeEventListener('scroll', scroll, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', dismiss);
+    };
   }, [pos]);
   return (
     <>
-      <button ref={btnRef} type="button" className="linkbtn" aria-label="More actions" aria-expanded={!!pos} onClick={toggle} style={{ paddingInline: '.55rem', letterSpacing: '1px' }}>•••</button>
+      <button ref={btnRef} type="button" className="linkbtn tw-actions-more" aria-label="More actions" aria-expanded={!!pos} onClick={toggle}>•••</button>
       {pos && createPortal(
-        <div onClick={(e) => { e.stopPropagation(); setPos(null); }} style={{ position: 'fixed', ...(pos.top != null ? { top: pos.top } : { bottom: pos.bottom }), right: pos.right, zIndex: 1000, minWidth: 165, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 6, boxShadow: '0 10px 28px rgba(15,23,42,0.14)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div ref={menuRef} className="tw-menu" role="group" aria-label="Message actions" onClick={(e) => { e.stopPropagation(); if (e.target.closest('button')) setPos(null); }} style={pos}>
           {children}
         </div>,
         document.body
@@ -561,24 +558,64 @@ export function ChannelEntry() {
   );
 }
 
+function useThreadPullToRefresh(reloadThread, reloadMessages, messagesLoading) {
+  const [refreshing, setRefreshing] = useState(false);
+  const inProgress = useRef(false);
+
+  useEffect(() => {
+    const refresh = async (event) => {
+      event.preventDefault();
+      if (messagesLoading || inProgress.current) return;
+      inProgress.current = true;
+      setRefreshing(true);
+      try {
+        await Promise.allSettled([reloadThread(), reloadMessages()]);
+      } finally {
+        inProgress.current = false;
+        setRefreshing(false);
+      }
+    };
+    window.addEventListener('rigr:pull-refresh', refresh);
+    return () => window.removeEventListener('rigr:pull-refresh', refresh);
+  }, [reloadThread, reloadMessages, messagesLoading]);
+
+  return refreshing;
+}
+
 export function ThreadView() {
   useLang();
   const location = useLocation();
   const { roomId, threadId } = useParams();
   const tbl = getCommunityTables(roomId);
   const nav = useNavigate();
-  const { profile, isStaff, isAdmin } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const authors = useAuthors();
   const [sort, setSort] = useState('helpful');
   const [q, setQ] = useState('');
   const threadFilter = roomId ? { id: threadId, room_id: roomId } : { id: threadId };
   const { rows: ths, error: threadError, reload: reloadThread } = useRows(tbl.threads, { eq: threadFilter }, [roomId, threadId]);
-  const { rows: msgs, reload: reloadMsgs, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError } = usePagedRows(
+  const { rows: msgs, reload: reloadMsgs, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError, loading: messagesLoading } = usePagedRows(
     tbl.messages,
     { eq: { thread_id: threadId }, order: sort === 'helpful' ? ['helpful_count', false] : ['created_at', false] },
     25,
     [roomId, threadId, sort],
   );
+  const [parentPage, setParentPage] = useState(null);
+  useEffect(() => {
+    if (!msgs) return undefined;
+    let active = true;
+    loadReplyParents(msgs, (ids) => db.from(tbl.messages).select({ eq: { thread_id: threadId, id: ids } }))
+      .then((parents) => { if (active) setParentPage({ threadId, parents }); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [msgs, tbl.messages, threadId]);
+  const threadMessages = useMemo(() => {
+    const rows = new Map();
+    if (parentPage?.threadId === threadId) parentPage.parents.forEach((parent) => rows.set(parent.id, parent));
+    (msgs || []).forEach((message) => rows.set(message.id, message));
+    return [...rows.values()];
+  }, [msgs, parentPage, threadId]);
+  const refreshing = useThreadPullToRefresh(reloadThread, reloadMsgs, messagesLoading);
   const { rows: marks, reload: reloadMarks } = useRows('helpful_marks', { eq: { user_id: profile.id } });
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { thread_id: threadId } }, [threadId]);
@@ -595,7 +632,6 @@ export function ThreadView() {
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMoreRef = useRef(null);
   const [open, setOpen] = useState({});
-  const [menuId, setMenuId] = useState(null);
   const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
@@ -606,18 +642,18 @@ export function ThreadView() {
     db.from('notifications').update({ read: true }, { eq: { user_id: profile.id, ref_id: threadId, read: false } }).catch(() => {});
   }, [threadId, profile.id]);
 
-  const visible = useMemo(() => (msgs || [])
+  const visible = useMemo(() => threadMessages
     .filter((m) => !deletedIds.has(m.id) && !blocked.has(m.author_id) && (m.status === 'ok' || m.author_id === profile.id))
     .filter((m) => !q.trim() || String(m.body || '').toLowerCase().includes(q.trim().toLowerCase()))
     .map((m) => (editedMap[m.id] ? { ...m, ...editedMap[m.id] } : m)),
-  [msgs, deletedIds, blocked, profile.id, editedMap, q]);
-  const tree = useMemo(() => buildTree(visible, sort), [visible, sort]);
+  [threadMessages, deletedIds, blocked, profile.id, editedMap, q]);
+  const tree = useMemo(() => buildReplyTree(visible, sort), [visible, sort]);
   const participantIds = useMemo(() => {
     const ids = new Set();
     if (thread?.author_id) ids.add(thread.author_id);
-    (msgs || []).forEach((m) => { if (m?.author_id) ids.add(m.author_id); });
+    threadMessages.forEach((m) => { if (m?.author_id) ids.add(m.author_id); });
     return ids;
-  }, [thread, msgs]);
+  }, [thread, threadMessages]);
   useEffect(() => { setVisibleCount(5); }, [threadId, sort, q]);
 
   const isPaginated = visible.length > 100;
@@ -662,21 +698,21 @@ export function ThreadView() {
 
   const send = async ({ text, tagged }) => {
     const target = replyTo;
-    const parentId = target ? (target.depth >= 1 ? target.parent_id : target.id) : null;
+    const parentId = target?.id ?? null;
     const key = `p${Date.now()}`;
     setPending((p) => [...p, { key, text, parentId, state: 'sent' }]); // single tick: instantly visible to the sender
-    setReplyTo(null);
     let res;
     try {
       res = await db.callFn('post', { roomId: activeRoomId, threadId, parentId, text, tagged, autoTag: target?.author_id });
-    } catch {
+    } catch (e) {
       setPending((p) => p.filter((x) => x.key !== key));
-      return { ok: false };
+      return { ok: false, error: e.message };
     }
     setTimeout(() => setPending((p) => p.filter((x) => x.key !== key)), 120);
     if (res.ok === false) return res;
+    setReplyTo((selected) => selected === target ? null : selected);
     reloadMsgs();
-    if (res.verdict?.v === 'hold') setToast('Sent for a quick check. It will show once approved.');
+    if (res.verdict?.v === 'hold') setToast('Sent for review.');
     else {
       if (tagged?.length > 0) {
         sendMobileNotification('RIGR Community', `${profile.alias || 'Someone'} mentioned you in a chat`, { url: `/app/community/t/${threadId}` });
@@ -728,6 +764,7 @@ export function ThreadView() {
   };
   const solve = async (m) => { try { await db.rpc('mark_solved', { msg: m.id }); setToast('Marked as the fix.'); } catch (e) { setToast(e.message); } };
   const del = async (m) => {
+    if (m.author_id !== profile.id && !isAdmin) return;
     const ok = await confirm('Delete this message?', 'Remove this message permanently?', 'Delete');
     if (!ok) return;
     setDeletingIds((s) => new Set(s).add(m.id));
@@ -754,7 +791,15 @@ export function ThreadView() {
     }
   };
   const block = async (m) => { await db.from('blocks').insert({ blocker_id: profile.id, blocked_id: m.author_id }); setToast('Blocked. You will no longer see their messages.'); };
-  const report = async (m) => { await db.from('reports').insert({ message_id: m.id, message_body: m.body, author_id: m.author_id, reporter_id: profile.id, reason: 'reported' }); setToast('Thank you for reporting. RIGR will review it and if they found any abusive words then they got the strike.', 5000); };
+  const report = async (m) => {
+    if (m.author_id === profile.id) return;
+    try {
+      await db.rpc('report_community_message', { p_room: activeRoomId, p_message: m.id });
+      setToast('Message reported. RIGR will review it.');
+    } catch (e) {
+      setToast(e.message || 'Could not report this message.');
+    }
+  };
   const toggleMute = async () => {
     try {
       await db.from(tbl.threads).update({ replies_locked: !muted }, { eq: { id: thread.id } });
@@ -820,19 +865,8 @@ export function ThreadView() {
               {m.solved && <Chip kind="ok">Fix</Chip>}
               <span className="muted">· {ago(m.created_at)}{m.edited_at ? ' (edited)' : ''}</span>
               {mine && m.status !== 'ok' && <span className="ticks">Under review</span>}
-              {mine && (
-                <div className="tw-more" style={{ marginLeft: 'auto' }}>
-                  <button type="button" className="tw-dots-btn" aria-label="More actions" aria-expanded={menuId === m.id} onClick={() => setMenuId(menuId === m.id ? null : m.id)}>⋯</button>
-                  {menuId === m.id && (
-                    <div className="tw-menu" role="menu">
-                      <button type="button" role="menuitem" onClick={() => { setMenuId(null); startEdit(m); }}>Edit</button>
-                      {isStaff && <button type="button" role="menuitem" className="danger" onClick={() => { setMenuId(null); del(m); }}>{t('Delete')}</button>}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
-            {tagNames.length > 0 && <div className="tw-replying">Replying to <span>{tagNames.map((n) => `@${n}`).join(' ')}</span></div>}
+            {tagNames.length > 0 ? <div className="tw-replying">Replying to <span>{tagNames.map((n) => `@${n}`).join(' ')}</span></div> : m.parent_id && depth === 0 && <div className="tw-replying">Reply to an earlier message</div>}
             {editingId === m.id ? (
               <EditBox
                 initial={editDraft}
@@ -846,20 +880,19 @@ export function ThreadView() {
             )}
             <div className="tw-actions">
               <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
-              <button className="linkbtn" onClick={() => setReplyTo({ ...m, depth, alias: a?.alias || 'Member' })}>{t('Reply')}</button>
+              {depth < 3 && <button className="linkbtn" onClick={() => setReplyTo({ id: m.id, author_id: m.author_id, alias: a?.alias || 'Member' })}>{t('Reply')}</button>}
               <button className={`linkbtn ${tr[m.id]?.shown ? 'on' : ''}`} disabled={tr[m.id]?.busy} onClick={() => toggleTranslate(m.id, m.body)}>
                 {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
               </button>
-              {(mine || isStaff || !mine) && (
-                <MoreMenu>
-                  {(mine || isStaff) && <button type="button" className="btn block danger" onClick={() => del(m)}>{t('Delete')}</button>}
-                  {!mine && <button type="button" className="tw-report-btn" onClick={() => report(m)}>Report</button>}
-                </MoreMenu>
-              )}
+              <MoreMenu>
+                {mine && <button type="button" onClick={() => startEdit(m)}>Edit</button>}
+                {!mine && <button type="button" onClick={() => report(m)}>Report</button>}
+                {(mine || isAdmin) && <button type="button" className="danger" onClick={() => del(m)}>{t('Delete')}</button>}
+              </MoreMenu>
             </div>
             {hasChildren && (
               <div className="tw-children" style={depth >= 1 ? { paddingLeft: 0, marginLeft: 0, borderLeft: 'none' } : undefined}>
-                {shown.map((k) => renderNode(k, 1))}
+                {shown.map((k) => renderNode(k, depth + 1))}
                 {pend.map((p) => <PendingMsg key={p.key} p={p} />)}
                 {collapsed && <button className="linkbtn small" onClick={() => setOpen({ ...open, [key]: true })}>Show {kids.length - 2} more {kids.length - 2 === 1 ? 'reply' : 'replies'}</button>}
               </div>
@@ -883,6 +916,7 @@ export function ThreadView() {
           <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
           {activeRoomId !== 'general' && <h1 className="thread-heading-title" title={thread.title}>{thread.title}</h1>}
         </div>
+        {refreshing && <span className="small" role="status">Refreshing chat…</span>}
         {isAdmin && (
           <div className="row" style={{ gap: '.25rem' }}>
             <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>
@@ -936,7 +970,7 @@ export function ThreadView() {
             Replies are muted for this post.
           </div>
         ) : (
-          <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo?.alias} onCancel={() => setReplyTo(null)} />
+          <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo} onCancel={() => setReplyTo(null)} />
         )}
       </div>
     </div>

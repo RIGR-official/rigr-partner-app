@@ -875,7 +875,10 @@ export function EquipmentForm() {
 
           <section className="card stack">
             <h2>Proof of ownership</h2>
-            <p className="small muted">RC, or insurance plus purchase invoice.</p>
+            <p className="small muted" style={{ marginBottom: 0 }}>Upload either one RC, or both the insurance copy and purchase invoice. All three documents are not required.</p>
+            <div className="small" style={{ color: 'var(--navy)', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '.55rem .7rem' }}>
+              <strong>Accepted combinations:</strong> RC alone <span className="muted">or</span> Insurance + Invoice
+            </div>
             {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => {
               const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const pending = proofs.some((x) => x.kind === `${k}_pending`);
@@ -956,7 +959,7 @@ export function EquipmentForm() {
             <ul className="checklist">
               <li className={r.photos ? 'done' : ''}>At least 3 photos</li>
               <li className={r.rate ? 'done' : ''}>Monthly rate</li>
-              <li className={r.proof ? 'done' : ''}>Proof of ownership</li>
+              <li className={r.proof ? 'done' : ''}>Proof of ownership (RC, or insurance + invoice)</li>
             </ul>
             {m.status === 'pending' && <p className="small muted center" style={{ margin: 0 }}>RIGR is checking this machine. You will be told when it is live.</p>}
             {m.status === 'live' && <p className="small muted center" style={{ margin: 0 }}>Changes need a quick RIGR check.</p>}

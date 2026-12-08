@@ -42,7 +42,7 @@ export default function Admin() {
       <header className="topbar">
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
           <Brand to={null} />
-          <span className="chip" style={{ background: profile.role === 'super_admin' ? '#f97316' : 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
+          <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
             {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
           </span>
         </div>

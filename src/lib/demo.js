@@ -250,6 +250,21 @@ export const demo = {
   async rpc(name, args = {}) {
     const d = load();
     const me = sessionUser();
+    if (name === 'submit_blocked_message_feedback') {
+      const feedback = String(args.p_text || '').trim();
+      if (!d.profiles.some((p) => p.id === me && p.status === 'approved') || !feedback || feedback.length > 526) throw new Error('Could not send feedback.');
+      d.reports.push({ id: uid(), reporter_id: me, author_id: me, reason: 'blocked_word_feedback', message_body: feedback, created_at: nowIso() });
+      save(d); emit('reports');
+      return null;
+    }
+    if (name === 'report_community_message') {
+      const room = COMMUNITY_TABLES[args.p_room];
+      const target = room && d[room.messages]?.find((row) => row.id === args.p_message && row.status === 'ok');
+      if (!me || !target || target.author_id === me) throw new Error('Only other members’ visible messages can be reported.');
+      d.reports.push({ id: uid(), room_id: args.p_room, message_id: target.id, message_body: target.body, author_id: target.author_id, reporter_id: me, reason: 'reported', created_at: nowIso() });
+      save(d); emit('reports');
+      return null;
+    }
     const mine = () => d.alias_pool.filter((a) => a.held_by === me && a.status === 'held').sort((a, b) => (b.offered_at || '').localeCompare(a.offered_at || ''));
     const grab = (n = 5) => {
       const free = d.alias_pool.filter((a) => a.status === 'free').sort(() => Math.random() - 0.5).slice(0, n);

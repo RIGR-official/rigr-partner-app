@@ -65,7 +65,7 @@ export function useRows(tableName, opts, deps = []) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
   const reload = useCallback(() => {
-    db.from(tableName).select(opts).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
+    return db.from(tableName).select(opts).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
   }, [tableName, JSON.stringify(opts)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     reload();

@@ -482,7 +482,22 @@ export function Chat({ me }) {
   const { rows: allMsgs } = useRows('messages');
   const { rows: events } = useRows('moderation_events', { order: ['created_at', false], limit: 30 });
   const owners = useOwners();
-  const approve = async (table, x) => { await db.from(table).update({ status: 'ok' }, { eq: { id: x.id } }); await audit(me, 'approve_held', x.id); };
+  const [, setToast, toastEl] = useToast();
+  const approve = async (table, x) => {
+    try {
+      if (x.parent_id) {
+        const [parent] = await db.from(table).select({ eq: { id: x.parent_id }, limit: 1 });
+        if (parent?.status !== 'ok') {
+          setToast('Approve the parent message first.');
+          return;
+        }
+      }
+      await db.from(table).update({ status: 'ok' }, { eq: { id: x.id } });
+      await audit(me, 'approve_held', x.id);
+    } catch (e) {
+      setToast(e.message || 'Could not approve this message.');
+    }
+  };
   const remove = async (table, x, strike) => {
     await db.from(table).delete({ eq: { id: x.id } });
     if (strike) { const p = owners.get(x.author_id); const n = (p?.strikes || 0) + 1; await db.from('profiles').update({ strikes: n }, { eq: { id: x.author_id } }); notify(x.author_id, 'After reviewing your feedback, we got a strike for your account.'); }
@@ -491,7 +506,7 @@ export function Chat({ me }) {
   const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };
   const Row = ({ table, x, title }) => (
     <article className="card stack">
-      <div className="small muted">{who(owners, x.author_id)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
+      <div className="small muted">{who(owners, x.author_id)} · {fmtDate(x.created_at)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
       {title && <strong>{title}</strong>}<p>{x.body}</p>
       <div className="row wrap-r"><button className="btn primary small" onClick={() => approve(table, x)}>Approve</button><button className="btn small" onClick={() => remove(table, x, false)}>Delete</button><button className="btn small" onClick={() => remove(table, x, true)}>Delete and strike</button></div>
     </article>
@@ -499,14 +514,16 @@ export function Chat({ me }) {
   if (!held) return <Spinner />;
   const reviewable = held.filter((row) => !(row.room_id === 'general' && MACHINE_CHANNELS.includes(row.title) && row.body === `${row.title} discussion` && row.reply_count === 0));
   return (
-    <div className="stack"><h1>Flagged chat</h1>
+    <div className="stack">{toastEl}<h1>Flagged chat</h1>
       <p className="small muted">Abusive And Sexual Messages Are Blocked Before They Reach This Screen. Only Borderline Items Waiting For A Decision Are Shown Here.</p>
       <h2>Held for review</h2>
       {heldFailed && <p role="alert">Some Community queues couldn’t be loaded.</p>}
       {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
       <h2>Reported by owners</h2>
       {!reports || reports.length === 0 ? <Empty>No reports.</Empty> : reports.map((r) => {
-        const m = allMsgs?.find((x) => x.id === r.message_id);
+        const roomTable = r.room_id && COMMUNITY_TABLES[r.room_id]?.messages;
+        const m = roomTable && r.message_id ? { id: r.message_id, author_id: r.author_id, body: r.message_body, created_at: r.message_created_at } : allMsgs?.find((x) => x.id === r.message_id);
+        const messageTable = roomTable || 'messages';
         const authorId = m?.author_id || r.author_id;
         const body = m?.body || r.message_body || '(message deleted)';
         const isBlockedFeedback = r.reason === 'blocked_word_feedback';
@@ -520,7 +537,7 @@ export function Chat({ me }) {
                 </span>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: '.86rem', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
-                  <div style={{ fontSize: '.72rem', color: '#8e8e8e' }}>{fmtDate(r.created_at)}</div>
+                  <div style={{ fontSize: '.72rem', color: '#8e8e8e' }}>Reported {fmtDate(r.created_at)}{m?.created_at ? ` · Message ${fmtDate(m.created_at)}` : ''}</div>
                 </div>
               </div>
               <span style={{ fontSize: '.72rem', fontWeight: 600, color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
@@ -531,8 +548,8 @@ export function Chat({ me }) {
             </div>
             <div style={{ display: 'flex', borderTop: '1px solid #efefef' }}>
               <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Dismiss</button>
-              {m && <button type="button" onClick={async () => { await remove('messages', m, false); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Delete</button>}
-              <button type="button" onClick={async () => { if (m) { await remove('messages', m, true); } else if (authorId) { const p = owners.get(authorId); await db.from('profiles').update({ strikes: (p?.strikes || 0) + 1 }, { eq: { id: authorId } }); notify(authorId, 'After reviewing your feedback, we got a strike for your account.'); await audit(me, 'strike_feedback', authorId); } await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 700, color: '#ed4956', cursor: 'pointer' }}>Strike</button>
+              {m && <button type="button" onClick={async () => { await remove(messageTable, m, false); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Delete</button>}
+              <button type="button" onClick={async () => { if (m) { await remove(messageTable, m, true); } else if (authorId) { const p = owners.get(authorId); await db.from('profiles').update({ strikes: (p?.strikes || 0) + 1 }, { eq: { id: authorId } }); notify(authorId, 'After reviewing your feedback, we got a strike for your account.'); await audit(me, 'strike_feedback', authorId); } await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 700, color: '#ed4956', cursor: 'pointer' }}>Strike</button>
             </div>
           </article>
         );

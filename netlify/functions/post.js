@@ -30,6 +30,7 @@ export default async (req) => {
     const channel = b.channel;
     if (!text || text.length > 500) return fail(400, 'Messages can be up to 500 characters.');
     if (b.title !== undefined && b.title !== '' && (!title || title.length > 25)) return fail(400, 'Titles can be up to 25 characters.');
+    if (title && (b.threadId || b.parentId)) return fail(400, 'Replies cannot create a new post.');
     if (channel !== undefined && (b.roomId !== 'general' || !MACHINE_CHANNELS.includes(channel) || title || b.threadId || b.parentId)) return fail(400, 'Unknown channel.');
     if (b.roomId === 'general' && MACHINE_CHANNELS.includes(title) && text === `${title} discussion`) {
       return fail(409, 'Refresh the app before opening this machine chat.');
@@ -43,6 +44,7 @@ export default async (req) => {
 
     // Resolve the destination room or the specific thread being replied to.
     let thread = null; let parent = null; let room = null;
+    let heldAncestor = false;
     if (channel) {
       room = b.roomId;
       const { data, error } = await sb.from(tbl.threads).select('id, author_id, replies_locked').eq('room_id', room).eq('title', channel).eq('status', 'ok').order('created_at').limit(1).maybeSingle();
@@ -62,9 +64,16 @@ export default async (req) => {
       if (b.parentId) {
         if (!uuidRe.test(String(b.parentId))) return fail(400, 'Unknown reply target.');
         const { data: p } = await sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status').eq('id', b.parentId).maybeSingle();
-        if (!p || p.thread_id !== thread.id || p.status !== 'ok') return fail(400, 'That message is not available.');
+        if (!p || p.thread_id !== thread.id || (p.status !== 'ok' && !(p.status === 'held' && p.author_id === user.id))) return fail(400, 'That message is not available.');
         let depth = 0; let cur = p;
-        while (cur.parent_id && depth < 5) { depth++; const { data: up } = await sb.from(tbl.messages).select('id, parent_id').eq('id', cur.parent_id).maybeSingle(); if (!up) break; cur = up; }
+        heldAncestor = p.status === 'held';
+        while (cur.parent_id && depth < 5) {
+          depth++;
+          const { data: ancestor, error } = await sb.from(tbl.messages).select('id, parent_id, status').eq('id', cur.parent_id).eq('thread_id', thread.id).maybeSingle();
+          if (error || !ancestor) return fail(400, 'That reply chain is not available.');
+          heldAncestor ||= ancestor.status === 'held';
+          cur = ancestor;
+        }
         if (depth >= 3) return fail(400, 'Replies can go up to 3 levels.');
         parent = p;
       }
@@ -104,7 +113,7 @@ export default async (req) => {
       }
       return json({ ok: false, verdict: { v: 'block', c: verdict.c } });
     }
-    const status = verdict.v === 'hold' ? 'held' : 'ok';
+    const status = verdict.v === 'hold' || heldAncestor ? 'held' : 'ok';
 
     if (channel && !thread) {
       // A stable primary key makes simultaneous first sends share one channel.
@@ -138,6 +147,6 @@ export default async (req) => {
       const skip = new Set([...(blockers || []).map((x) => x.blocker_id), ...(muted || []).map((x) => x.user_id)]);
       await Promise.all(ids.filter((u) => !skip.has(u)).map((u) => notifyUser(u, tagged.includes(u) && u !== thread.author_id ? 'You were mentioned in a post.' : 'New reply to your post.', 'reply', thread.id)));
     }
-    return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), verdict: { v: verdict.v, c: verdict.c } });
+    return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
 };

@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect } from 'react';
+import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
 import { useLang } from './lib/i18n.js';
@@ -72,7 +72,7 @@ function Shell() {
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
           <Brand to="/app/equipment" />
           {isAdmin && (
-            <span className="chip" style={{ background: isSuperAdmin ? '#f97316' : 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
+            <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
               {isSuperAdmin ? 'Super Admin' : 'Admin'}
             </span>
           )}
@@ -140,12 +140,64 @@ function useTopbarScroll() {
   }, []);
 }
 
+function usePullToRefresh(routeKey) {
+  const [reloading, setReloading] = useState(false);
+
+  useEffect(() => {
+    let start = null;
+    let reloadTimer = null;
+    const atTop = (element) => {
+      for (let node = element; node; node = node.parentElement) {
+        if (node.scrollTop > 0) return false;
+      }
+      return (document.scrollingElement?.scrollTop || 0) <= 0;
+    };
+    const begin = (event) => {
+      start = null;
+      const target = event.target;
+      if (reloadTimer !== null || event.touches.length !== 1 || !(target instanceof Element) || !atTop(target)) return;
+      if (target.closest('button, a, input, select, textarea, [contenteditable], [role="dialog"], .tw-menu')) return;
+      const touch = event.touches[0];
+      start = { x: touch.clientX, y: touch.clientY, target };
+    };
+    const cancel = () => { start = null; };
+    const finish = (event) => {
+      if (!start) return;
+      const { x, y, target } = start;
+      cancel();
+      const touch = event.changedTouches[0];
+      if (!touch || event.touches.length || !atTop(target)) return;
+      const down = touch.clientY - y;
+      if (down < 70 || down <= Math.abs(touch.clientX - x) * 1.5) return;
+      // A mounted page can refresh its data in place by handling this event.
+      if (!window.dispatchEvent(new Event('rigr:pull-refresh', { cancelable: true }))) return;
+      setReloading(true);
+      reloadTimer = setTimeout(() => window.location.reload(), 180);
+    };
+
+    setReloading(false);
+    window.addEventListener('touchstart', begin, { passive: true });
+    window.addEventListener('touchend', finish, { passive: true });
+    window.addEventListener('touchcancel', cancel);
+    return () => {
+      clearTimeout(reloadTimer);
+      window.removeEventListener('touchstart', begin);
+      window.removeEventListener('touchend', finish);
+      window.removeEventListener('touchcancel', cancel);
+    };
+  }, [routeKey]);
+
+  return reloading;
+}
+
 export default function App() {
   const loc = useLocation();
+  const reloading = usePullToRefresh(loc.key);
   useLiquidScroll(loc.pathname);
   useTopbarScroll();
   return (
     <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">
+      {reloading && <div className="pull-refresh-status" role="status"><Spinner /> Refreshing…</div>}
       <Routes location={loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />

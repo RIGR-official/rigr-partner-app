@@ -1584,9 +1584,45 @@ th {
 }
 
 /* ---- app feel and the pieces the screens use ---- */
+.chip.navbar-super-admin {
+  display: inline-flex;
+  align-items: center;
+  padding: .08rem 0 .08rem .5rem;
+  border: 0;
+  border-inline-start: 2px solid #ff944d;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: .02em;
+  text-shadow: 0 1px 3px rgba(8, 24, 52, .8);
+  white-space: nowrap;
+}
+
 html,
 body {
   overscroll-behavior-y: none;
+}
+
+.pull-refresh-status {
+  position: fixed;
+  z-index: 1001;
+  inset-block-start: calc(env(safe-area-inset-top) + .75rem);
+  inset-inline: 0;
+  width: max-content;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .4rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--navy);
+  font-size: .8rem;
+  pointer-events: none;
 }
 
 body {
@@ -4928,11 +4964,11 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 .tw-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 20;
+  position: fixed;
+  z-index: 1000;
   min-width: 128px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
@@ -4985,22 +5021,31 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 .tw-actions {
-  flex-wrap: nowrap !important;
-  gap: .25rem !important;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tw-actions::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
+  gap: .25rem;
 }
 
 .tw-actions .linkbtn {
-  padding: .22rem .45rem !important;
-  min-height: 24px !important;
-  font-size: .7rem !important;
+  padding: .22rem .4rem;
+  min-height: 24px;
+  font-size: .7rem;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.tw-children .tw-actions {
+  gap: .18rem;
+}
+
+.tw-children .tw-actions .linkbtn {
+  padding-inline: .28rem;
+  font-size: .65rem;
+}
+
+.tw-actions .tw-actions-more {
+  justify-content: center;
+  min-width: 24px;
+  letter-spacing: .04em;
 }
 
 @keyframes twSlideIn {
