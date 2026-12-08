@@ -37,9 +37,20 @@ function ReverifyDialog({ onDone }) {
   );
 }
 async function openDoc(need, bucket, path) {
-  if (!(await need())) return;
-  const r = await db.callFn('doc-url', { bucket, path }); // short-lived link; every view is logged on the server
-  if (r.url) window.open(r.url, '_blank', 'noopener');
+  // Open synchronously from the click event so popup blockers do not reject
+  // the tab while MFA and the signed URL are being requested.
+  const tab = window.open('', '_blank');
+  if (tab) tab.opener = null;
+  try {
+    if (!(await need())) { tab?.close(); return; }
+    const r = await db.callFn('doc-url', { bucket, path }); // short-lived link; every view is logged on the server
+    if (r.url && tab) tab.location.href = r.url;
+    else if (r.url) window.open(r.url, '_blank', 'noopener');
+    else tab?.close();
+  } catch (error) {
+    tab?.close();
+    throw error;
+  }
 }
 function Img({ path }) {
   const [u, setU] = useState('');
@@ -252,7 +263,7 @@ export function Machines({ me }) {
         </div>
 
         {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button key={p.id} className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
+        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="Open document in a new tab" className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
         {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
           const baseKind = p.kind.replace('_pending', '');
           return (

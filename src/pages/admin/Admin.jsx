@@ -5,6 +5,7 @@ import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
+import { COMMUNITY_TABLES } from '../../../shared/communityTables.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users } from './Queues.jsx';
 
 const TABS = [
@@ -145,16 +146,28 @@ function useAdminCounts(enabled) {
     const run = async () => {
       const n = {};
       const c = async (key, table, eq, f) => { try { const r = await db.from(table).select({ eq, filter: f }); n[key] = r.length; } catch { n[key] = 0; } };
+      const moderationTables = [...new Set([
+        'threads',
+        'messages',
+        ...Object.values(COMMUNITY_TABLES).flatMap(({ threads, messages }) => [threads, messages]),
+      ])];
       await Promise.all([
         c('owners', 'profiles', { status: 'pending' }), c('machines', 'equipment', { status: 'pending' }),
         c('tech', 'technician_requests', { status: 'requested' }), c('operator', 'operator_requests', { status: 'requested' }),
-        c('parking', 'parking_requests', { status: 'requested' }), c('chat', 'threads', { status: 'held' }), c('photos', 'equipment_photos', { flagged: true }),
+        c('parking', 'parking_requests', { status: 'requested' }), c('reports', 'reports'), c('photos', 'equipment_photos', { flagged: true }),
       ]);
-      try { n.chat += (await db.from('messages').select({ eq: { status: 'held' } })).length; } catch { /* ignore */ }
+      const heldCounts = await Promise.all(moderationTables.map(async (table) => {
+        try { return (await db.from(table).select({ eq: { status: 'held' } })).length; } catch { return 0; }
+      }));
+      // Flagged Chat is the moderation queue: include reports and flagged images
+      // as well as held threads/messages, since each one needs staff action.
+      n.chat = heldCounts.reduce((sum, count) => sum + count, 0) + (n.reports || 0) + (n.photos || 0);
       if (on) setCounts(n);
     };
     run();
-    const off = db.subscribe(['profiles', 'equipment', 'technician_requests', 'operator_requests', 'parking_requests', 'threads', 'messages', 'equipment_photos'], run);
+    const off = db.subscribe(['profiles', 'equipment', 'technician_requests', 'operator_requests', 'parking_requests', 'reports', 'equipment_photos', ...new Set([
+      'threads', 'messages', ...Object.values(COMMUNITY_TABLES).flatMap(({ threads, messages }) => [threads, messages]),
+    ])], run);
     return () => { on = false; off(); };
   }, [enabled]);
   return counts;
