@@ -46,7 +46,7 @@ export default function Admin() {
             {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
           </span>
         </div>
-        <div className="row">
+        {profile.role !== 'super_admin' && <div className="row">
           <button
             type="button"
             onClick={handleOut}
@@ -59,7 +59,7 @@ export default function Admin() {
             </svg>
             Log out
           </button>
-        </div>
+        </div>}
       </header>
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
         {!tab ? (
