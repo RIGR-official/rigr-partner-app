@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { t, useLang } from '../lib/i18n.js';
-import { Brand, DemoFlag, LangSwitch, PolicyFooter, InstallBanner } from '../components/ui.jsx';
+import { Brand, DemoFlag, PolicyFooter, InstallBanner } from '../components/ui.jsx';
 
 // The logged-out teaser. It proves the app is alive and useful but never shows real owner data.
 // Locked areas are plain placeholders (not blurred real data), and every number shown is a real figure.
@@ -74,7 +74,7 @@ export default function Landing() {
   return (
     <div className="landing-page">
       <DemoFlag />
-      <header className={`topbar ${headerHidden ? 'topbar-hidden' : ''}`}><Brand /><div className="row"><LangSwitch /></div></header>
+      <header className={`topbar ${headerHidden ? 'topbar-hidden' : ''}`}><Brand /></header>
 
       <section className="lp-hero">
         <div className="lp-hero-inner">

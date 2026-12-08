@@ -5,7 +5,7 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { normMobile } from '../lib/validate.js';
 import { t, useLang } from '../lib/i18n.js';
-import { Brand, LangSwitch, Spinner } from '../components/ui.jsx';
+import { Brand, Spinner } from '../components/ui.jsx';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
@@ -37,7 +37,7 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
   const go = (n) => setStep(n);
   return (
     <div className="reg-page">
-      <header className="topbar"><Brand /><LangSwitch /></header>
+      <header className="topbar"><Brand /></header>
       <main className="wrap nobar stack">
         <section className="reg-stepper" aria-label={`Step ${current} of 4`}>
           <div className="reg-progress-track" aria-hidden="true">

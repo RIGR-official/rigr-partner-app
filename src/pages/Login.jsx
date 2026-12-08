@@ -5,7 +5,7 @@ import { DEMO } from '../lib/config.js';
 import { normMobile } from '../lib/validate.js';
 import { t, useLang } from '../lib/i18n.js';
 import { useAuth } from '../lib/auth.jsx';
-import { Brand, DemoFlag, LangSwitch } from '../components/ui.jsx';
+import { Brand, DemoFlag } from '../components/ui.jsx';
 
 export default function Login() {
   useLang();
@@ -54,7 +54,7 @@ export default function Login() {
   return (
     <div className="auth-page">
       <DemoFlag />
-      <header className="topbar"><Brand /><LangSwitch /></header>
+      <header className="topbar"><Brand /></header>
       <section className="auth-banner">
         <div className="auth-banner-inner">
           <div className="auth-banner-icon" aria-hidden="true">
