@@ -2169,6 +2169,15 @@ details summary {
   margin-top: .55rem;
 }
 
+/* Keep the parking setup form compact on small screens. */
+.staff-settings-section form.stack {
+  gap: .35rem;
+}
+
+.staff-settings-section form.stack > * + * {
+  margin-top: .35rem;
+}
+
 .staff-settings-section h2 {
   margin: 0;
   font-size: 1.05rem;

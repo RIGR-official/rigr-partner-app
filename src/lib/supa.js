@@ -58,7 +58,10 @@ async function callFn(name, body) {
     throw new Error(`The Add Admin server function is unavailable.${hint}`);
   }
   if (res.status === 404 && !json) {
-    throw new Error(`The ${name} server function is not deployed on this Vercel site. Redeploy the latest commit with api/${name}.js.`);
+    const hint = import.meta.env.DEV
+      ? ' Vite does not run the Node.js API functions; start the app with `npx vercel dev` to test chat locally.'
+      : ' Confirm this deployment includes api/[...route].js and server/routes/post.js, then redeploy the latest commit.';
+    throw new Error(`The ${name} API route could not be reached.${hint}`);
   }
   if (!json && res.ok) throw new Error(`The ${name} API route returned an unexpected response. Check the Vercel route and deployment logs.`);
   if (!res.ok && !json?.verdict) throw new Error(json?.error || `Request failed (${res.status})`);
