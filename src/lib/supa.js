@@ -45,18 +45,21 @@ async function authHeader() {
 }
 
 async function callFn(name, body) {
-  const res = await fetch(`${FN}/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(body || {}) });
+  const isPublicRead = name === 'teaser';
+  const res = await fetch(`${FN}/${name}`, isPublicRead
+    ? { method: 'GET' }
+    : { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(body || {}) });
   const raw = await res.text();
   let json = null;
-  try { json = raw ? JSON.parse(raw) : null; } catch { /* Netlify may return an HTML error page when a function is missing. */ }
+  try { json = raw ? JSON.parse(raw) : null; } catch { /* A missing API route may return an HTML page. */ }
   if (name === 'create-admin' && !json && (res.ok || res.status === 404)) {
-    const hint = import.meta.env.DEV ? ' Open the URL printed by Netlify Dev.' : ' Check the published Netlify deploy for create-admin.';
+    const hint = import.meta.env.DEV ? ' Run vercel dev to serve API routes locally.' : ' Check the Vercel deployment logs for create-admin.';
     throw new Error(`The Add Admin server function is unavailable.${hint}`);
   }
   if (res.status === 404 && !json) {
-    throw new Error(`The ${name} server function is not deployed on this Netlify site. Redeploy the latest commit with netlify/functions/${name}.js.`);
+    throw new Error(`The ${name} server function is not deployed on this Vercel site. Redeploy the latest commit with api/${name}.js.`);
   }
-  if (!json && res.ok) return {};
+  if (!json && res.ok) throw new Error(`The ${name} API route returned an unexpected response. Check the Vercel route and deployment logs.`);
   if (!res.ok && !json?.verdict) throw new Error(json?.error || `Request failed (${res.status})`);
   return json;
 }

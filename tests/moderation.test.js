@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digitView, digitsOnly, findLinks, isAllowedLink, normalize } from '../shared/normalize.js';
-import { maskText } from '../netlify/functions/_moderation.js';
+import { maskText } from '../server/_moderation.js';
 
 test('disguised numbers are exposed to the agent through the digit view', () => {
   assert.match(digitsOnly('nau aath saat paanch char teen do ek shunya nau'), /9875432101?9?/);

@@ -1,7 +1,7 @@
 // The only data a logged-out visitor can ever receive: real enquiry counts, and only for categories above 12.
-import { sbAdmin } from './_lib.js';
+import { sbAdmin } from '../server/_lib.js';
 
-export default async () => {
+export async function GET() {
   let enquiries = [];
   try {
     const sb = sbAdmin();
@@ -12,4 +12,4 @@ export default async () => {
     }
   } catch { /* show the "missing out" box instead */ }
   return new Response(JSON.stringify({ enquiries }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60, s-maxage=300' } });
-};
+}

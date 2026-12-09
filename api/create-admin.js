@@ -1,7 +1,7 @@
-import { audit, authed, fail, isStaffRole, json, readJson, sbAdmin, throttle } from './_lib.js';
-import { normMobile } from '../../src/lib/validate.js';
+import { audit, authed, fail, isStaffRole, json, readJson, sbAdmin, throttle } from '../server/_lib.js';
+import { normMobile } from '../src/lib/validate.js';
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const ctx = await authed(req, { reportBackendErrors: true });
@@ -63,7 +63,7 @@ export default async (req) => {
     console.error('Create admin request failed', { status: e.status, code: e.code, name: e.name });
     return fail(e.status || 500, e.status ? e.message : 'The server could not complete the request. Check the create-admin function logs.');
   }
-};
+}
 
 async function undoAccount(sb, userId, stage, error) {
   console.error('Admin database write failed', { stage, code: error.code });

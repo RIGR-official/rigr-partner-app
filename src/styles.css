@@ -4584,6 +4584,12 @@ label.row:has(input[type=checkbox]:not([role])) {
   padding: 1.75rem 1.25rem 2.5rem;
 }
 
+.password-field { position: relative; }
+.password-field input { padding-right: 4.5rem; width: 100%; }
+.password-toggle { position: absolute; right: .65rem; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: #64748b; cursor: pointer; padding: .35rem; display: inline-flex; align-items: center; justify-content: center; }
+.password-toggle:hover { color: #172554; }
+.password-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
 .auth-card {
   width: 100%;
   max-width: 24rem;

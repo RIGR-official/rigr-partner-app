@@ -1,8 +1,8 @@
-import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle, whatsappTemplate } from './_lib.js';
-import { normMobile } from '../../src/lib/validate.js';
+import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle, whatsappTemplate } from '../server/_lib.js';
+import { normMobile } from '../src/lib/validate.js';
 import crypto from 'node:crypto';
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const { mobile: raw } = await readJson(req, 500);
@@ -22,4 +22,4 @@ export default async (req) => {
     catch { return fail(502, 'Could not send the code on WhatsApp. Please try again.'); }
     return json({ ok: true }); // same answer whether or not an account exists
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
-};
+}

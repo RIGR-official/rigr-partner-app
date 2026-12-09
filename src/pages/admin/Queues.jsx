@@ -65,6 +65,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const { rows, reload } = useRows('profiles', { eq: { status: 'pending' } });
   const { rows: docs } = useRows('kyc_documents');
   const { rows: alias } = useRows('alias_pool');
+  const availableAliases = useMemo(() => (alias || []).filter((a) => !a.claimed_by).sort(() => Math.random() - 0.5).slice(0, 5), [alias]);
   const [need, dlg] = useReverify();
   const [rej, setRej] = useState({});
   const [adding, setAdding] = useState(registrationOnly);
@@ -84,6 +85,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     if (digits.length !== 10) { setAddErr('Enter a valid 10-digit mobile number.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
+    if (!f.alias_id) { setAddErr('Choose a community name for this user.'); return; }
     const gstin = f.gstin.trim().toUpperCase();
     if (gstin) {
       const gErr = validGstin(gstin, pan);
@@ -105,7 +107,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         lang: 'en',
       });
       if (row?.id) {
-        if (f.alias_id) await db.from('alias_pool').update({ claimed_by: row.id }, { eq: { id: f.alias_id } }).catch(() => {});
+        if (f.alias_id) await db.from('alias_pool').update({ claimed_by: row.id }, { eq: { id: f.alias_id, claimed_by: null } }).catch(() => {});
         for (const [kind, file] of Object.entries(kycFiles)) {
           if (!file) continue;
           const path = `${row.id}/${kind}-${Date.now()}-${file.name}`;
@@ -138,9 +140,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
           <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
         </div>
         <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-        <select aria-label="Community Name" value={f.alias_id} onChange={(e) => setF({ ...f, alias_id: e.target.value })}>
-          <option value="">Community Name (optional)</option>
-          {(alias || []).filter((a) => !a.claimed_by).map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
+        <select aria-label="Community Name" value={f.alias_id} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
+          <option value="">Choose Your User Name *</option>
+          {availableAliases.map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
         </select>
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>

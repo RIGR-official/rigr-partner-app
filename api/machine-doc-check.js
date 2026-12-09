@@ -1,4 +1,4 @@
-import { authed, env, fail, json, sbAdmin, throttle } from './_lib.js';
+import { authed, env, fail, json, sbAdmin, throttle } from '../server/_lib.js';
 
 const PROMPT = `You are an automated identity-document verification engine for a heavy-equipment listing.
 There are exactly two outcomes: ACCEPT or REJECT. There is no pending or maybe. Doubt = REJECT.
@@ -50,7 +50,7 @@ function parseMime(buf) {
 }
 const rejected = (reason) => ({ decision: 'REJECT', document_type: 'unknown', checks: {}, backend_verification_required: false, rejection_reasons: [reason], user_message: reason });
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const ctx = await authed(req);
@@ -118,4 +118,4 @@ export default async (req) => {
     if (!accepted) { await sb.storage.from('machine-photos').remove([proof.path]); await sb.from('equipment_proofs').delete().eq('id', proof.id); }
     return json({ ...result, decision, user_message: userMessage, rejection_reasons: accepted ? [] : (result?.rejection_reasons || ['verification_failed']) });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Document verification failed.'); }
-};
+}

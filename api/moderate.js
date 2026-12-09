@@ -1,8 +1,8 @@
 // Draft check while typing. Same agent as the final check; the result is advice for the screen only.
-import { authed, fail, json, readJson, sbAdmin, throttle } from './_lib.js';
-import { moderate } from './_moderation.js';
+import { authed, fail, json, readJson, sbAdmin, throttle } from '../server/_lib.js';
+import { moderate } from '../server/_moderation.js';
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const ctx = await authed(req);
@@ -14,4 +14,4 @@ export default async (req) => {
     const r = await moderate(text, (mine || []).map((m) => m.body).reverse());
     return json({ v: r.v, c: r.c });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
-};
+}

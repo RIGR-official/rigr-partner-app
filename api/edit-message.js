@@ -1,11 +1,11 @@
 // Moderated edit for a specific message owned by the caller.
-import { authed, fail, json, readJson, sbAdmin, throttle } from './_lib.js';
-import { maskText, moderate } from './_moderation.js';
-import { getCommunityTables } from '../../shared/communityTables.js';
+import { authed, fail, json, readJson, sbAdmin, throttle } from '../server/_lib.js';
+import { maskText, moderate } from '../server/_moderation.js';
+import { getCommunityTables } from '../shared/communityTables.js';
 
 const uuidRe = /^[0-9a-f-]{36}$/i;
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const ctx = await authed(req);
@@ -44,4 +44,4 @@ export default async (req) => {
   } catch (e) {
     return fail(e.status || 500, e.status ? e.message : 'Something went wrong.');
   }
-};
+}

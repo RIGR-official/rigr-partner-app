@@ -1,5 +1,5 @@
-import { authed, env, json, readJson, throttle } from './_lib.js';
-import { underCap } from './_moderation.js';
+import { authed, env, json, readJson, throttle } from '../server/_lib.js';
+import { underCap } from '../server/_moderation.js';
 
 const SYSTEM = `You translate short messages between English and everyday spoken Hindi for Indian heavy-equipment owners.
 Rules:
@@ -9,7 +9,7 @@ Rules:
 
 const trCache = new Map();
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const ctx = await authed(req);
   if (!ctx) return json({ error: 'Unauthorized' }, 401);
@@ -53,4 +53,4 @@ export default async (req) => {
   } catch {
     return json({ error: 'Translation failed' }, 502);
   }
-};
+}

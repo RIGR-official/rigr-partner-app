@@ -1,8 +1,8 @@
 // The ONLY way a thread or message is created. Moderation runs first; the browser can never insert directly.
-import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from './_lib.js';
-import { maskText, moderate } from './_moderation.js';
+import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from '../server/_lib.js';
+import { maskText, moderate } from '../server/_moderation.js';
 import { createHash } from 'node:crypto';
-import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
+import { getCommunityTables, MACHINE_CHANNELS } from '../shared/communityTables.js';
 
 const DAILY_CAP = 150;
 const uuidRe = /^[0-9a-f-]{36}$/i;
@@ -13,7 +13,7 @@ const COMMUNITY_LABELS = {
   'excavator-technical': 'Excavator / Poclain',
 };
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const ctx = await authed(req);
@@ -149,4 +149,4 @@ export default async (req) => {
     }
     return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
-};
+}

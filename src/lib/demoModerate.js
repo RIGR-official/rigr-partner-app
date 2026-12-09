@@ -1,5 +1,5 @@
 // DEMO ONLY. A rough stand-in so the screens can be tried without a backend.
-// In the real app every moderation decision is made by the AI agent (netlify/functions/_moderation.js).
+// In the real app every moderation decision is made by the server AI agent.
 import { digitsOnly, squashed, findLinks, isAllowedLink, normalize, hasSensitiveLocation } from '../../shared/normalize.js';
 
 const PROFANE = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'madarchod', 'behenchod', 'bhosdi', 'chutiya', 'gandu', 'harami'];

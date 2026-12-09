@@ -21,7 +21,7 @@ export const fail = (status, message) => json({ error: message }, status);
 
 export async function readJson(req, maxBytes = 20000) {
   const text = await req.text();
-  if (text.length > maxBytes) throw Object.assign(new Error('Too large'), { status: 413 });
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) throw Object.assign(new Error('Too large'), { status: 413 });
   try { return text ? JSON.parse(text) : {}; } catch { throw Object.assign(new Error('Bad request'), { status: 400 }); }
 }
 
@@ -50,7 +50,7 @@ export const isStaffRole = (ctx, roles) => !!ctx && roles.includes(ctx.profile.r
 
 export const hmac = (value) => {
   const pepper = env('OTP_PEPPER');
-  if (!pepper && (env('CONTEXT') === 'production' || env('NODE_ENV') === 'production')) {
+  if (!pepper && (env('VERCEL_ENV') === 'production' || env('NODE_ENV') === 'production')) {
     throw Object.assign(new Error('Server misconfiguration: OTP_PEPPER is required.'), { status: 500 });
   }
   return crypto.createHmac('sha256', pepper || 'dev-only-pepper').update(String(value)).digest('hex');
@@ -67,7 +67,13 @@ export function throttle(key, limit, windowMs) {
   if (hits.size > 5000) hits.clear();
   return true;
 }
-export const ipOf = (req) => req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+export const ipOf = (req) => req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+
+// Vercel Cron attaches this bearer token to production invocations.
+export const cronAuthorized = (req) => {
+  const secret = env('CRON_SECRET');
+  return !!secret && safeEqual(req.headers.get('authorization') || '', `Bearer ${secret}`);
+};
 
 export async function audit(actor_id, action, target) {
   try {

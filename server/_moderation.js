@@ -1,7 +1,7 @@
 // The AI agent that makes every moderation decision. There is no rule list deciding anything here.
 // It sees only message text and the sender's recent messages: never names, never phone numbers of the sender.
 import crypto from 'node:crypto';
-import { normalize, digitView, hasPersonalInfo, hasSensitiveLocation } from '../../shared/normalize.js';
+import { normalize, digitView, hasPersonalInfo, hasSensitiveLocation } from '../shared/normalize.js';
 import { env, sbAdmin } from './_lib.js';
 
 export const CATEGORIES = ['abuse', 'sexual', 'contact', 'location', 'link', 'rates', 'business', 'spam', 'other'];
@@ -24,7 +24,7 @@ const cache = new Map(); // verdicts reused when the same text is sent after the
 const key = (raw, recent) => crypto.createHash('sha256').update(raw + '\u0000' + recent.join('\u0001')).digest('hex');
 
 export async function underCap() {
-  const cap = Number(env('OPENAI_MONTHLY_CALL_CAP', env('ANTHROPIC_MONTHLY_CALL_CAP', '200000')));
+  const cap = Number(env('OPENAI_MONTHLY_CALL_CAP', '200000'));
   const month = new Date().toISOString().slice(0, 7);
   const { data: allowed, error } = await sbAdmin().rpc('increment_usage_counter', { p_month: month, p_cap: cap });
   if (!error && typeof allowed === 'boolean') return allowed;

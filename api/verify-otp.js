@@ -1,7 +1,7 @@
-import { fail, hmac, ipOf, json, readJson, safeEqual, sbAdmin, throttle } from './_lib.js';
-import { normMobile } from '../../src/lib/validate.js';
+import { fail, hmac, ipOf, json, readJson, safeEqual, sbAdmin, throttle } from '../server/_lib.js';
+import { normMobile } from '../src/lib/validate.js';
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const body = await readJson(req, 500);
@@ -56,4 +56,4 @@ export default async (req) => {
     if (!token_hash) return fail(500, 'Could not sign you in.');
     return json({ token_hash });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
-};
+}

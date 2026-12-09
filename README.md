@@ -7,9 +7,9 @@ A mobile-first, login-only web app (PWA) for verified heavy equipment owners in 
 ## Tech Stack
 
 - **Frontend:** React 19 + Vite 7 + React Router 7 (SPA / PWA)
-- **Serverless Backend:** Netlify Functions (Node 22)
+- **Serverless Backend:** Vercel Functions (Node.js, Web Request/Response API)
 - **Database, Auth & Storage:** Supabase (Postgres with Row-Level Security, Auth, private Storage buckets, Realtime)
-- **AI Moderation:** Anthropic API (Claude Haiku) — all moderation decisions are made server-side before messages or photos are published
+- **AI Moderation:** OpenAI API — moderation and document/photo checks run server-side
 - **Notifications:** WhatsApp Business (Meta Cloud API) + Web Push (`web-push`)
 
 ---
@@ -44,7 +44,8 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
 ## Project Structure
 
 ```text
-├── netlify/functions/   # Serverless endpoints (post, edit-message, moderate, send-otp, verify-otp, doc-url, photo-check, teaser, notify, digest, health-alert)
+├── api/                 # Vercel Node.js endpoints and cron jobs
+├── server/              # Shared server-only auth, moderation, notification helpers
 ├── shared/              # Shared logic used by browser & server (communityTables.js, nicknames.js, health.js, etc.)
 ├── src/
 │   ├── components/      # Shared UI components (TabBar, BackBtn, Sheet, InstallBanner, etc.)
@@ -70,13 +71,18 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
      insert into profiles (id, business_name, role, status)
      values ('<user-id>', 'RIGR Admin', 'admin', 'approved');
      ```
-2. **Netlify:**
-   - Connect this repository and configure environment variables from `.env.example` in **Site settings > Environment variables**. Never commit real keys.
-   - `VITE_*` variables are public by design; all other keys are server-only.
-3. **Anthropic:** Create an API key, set a monthly spending limit, and set `ANTHROPIC_MODEL`.
+2. **Vercel:**
+   - Import this repository with the project root as Root Directory. The Vite build publishes `dist`; `api/*.js` becomes Node.js Functions at `/api/*`. `vercel.json` handles SPA deep links, security headers, and cron schedules.
+   - Configure environment variables from `.env.example` in **Project Settings > Environment Variables** for Production. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the browser, and `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for the server. The URLs should point to the same Supabase project. Never commit real keys.
+   - Set a strong, random `OTP_PEPPER` and `CRON_SECRET`. Vercel sends `Authorization: Bearer <CRON_SECRET>` for cron requests; jobs refuse requests if the secret is absent or wrong.
+   - Add the other integrations you use (OpenAI, WhatsApp, Web Push, optional GST API) from `.env.example`. `VITE_*` values are embedded into the public build; keep service keys unprefixed. Redeploy after changing a build-time variable.
+   - The two schedules run in UTC: health alert daily at 03:30 UTC (09:00 IST) and digest Mondays at 04:00 UTC (09:30 IST). Cron runs on production deployments.
+3. **OpenAI:** Create an API key, set a monthly spending limit, and set `OPENAI_MODEL` and `OPENAI_MONTHLY_CALL_CAP`.
 4. **WhatsApp Business (Meta Cloud API):** Configure approved templates for OTP (`WHATSAPP_OTP_TEMPLATE`) and weekly digests.
 5. **Web Push:** Run `npx web-push generate-vapid-keys` and set `VITE_VAPID_PUBLIC_KEY`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
 6. **Legal:** Replace the draft wording in `src/pages/Legal.jsx` with counsel-approved terms before launch.
+
+For local testing with the real API routes, run `npx vercel dev` after linking a Vercel project or supplying the environment variables. `npm run dev` runs Vite alone, which is suitable for Demo Mode.
 
 ---
 

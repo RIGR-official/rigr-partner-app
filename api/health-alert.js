@@ -1,14 +1,10 @@
 // Daily check (9:00 IST). If anything is amber or red, RIGR's admin is told on WhatsApp so nothing runs out unnoticed.
 // Needs ADMIN_ALERT_MOBILE and an approved template WHATSAPP_ALERT_TEMPLATE with one text variable. Skipped until configured.
-import { claimRun, env, sbAdmin, whatsappTemplate } from './_lib.js';
-import { evaluateHealth } from '../../shared/health.js';
+import { claimRun, cronAuthorized, env, sbAdmin, whatsappTemplate } from '../server/_lib.js';
+import { evaluateHealth } from '../shared/health.js';
 
-export const config = { schedule: '30 3 * * *' };
-
-export default async (req) => {
-  const secret = env('CRON_SECRET');
-  if (!secret && env('CONTEXT') === 'production') return new Response('forbidden', { status: 403 });
-  if (secret && req?.headers?.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 });
+export async function GET(req) {
+  if (!cronAuthorized(req)) return new Response('forbidden', { status: 403 });
   if (!(await claimRun('health-alert', 20))) return new Response('already ran recently');
   const sb = sbAdmin();
   const month = new Date().toISOString().slice(0, 7);
@@ -37,4 +33,4 @@ export default async (req) => {
   const text = alerts.slice(0, 4).map((a) => a.title).join('; ');
   await whatsappTemplate(env('ADMIN_ALERT_MOBILE'), env('WHATSAPP_ALERT_TEMPLATE'), [text]).catch(() => {});
   return new Response(`alerted: ${alerts.length}`);
-};
+}

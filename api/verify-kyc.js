@@ -1,5 +1,5 @@
-import { audit, authed, env, fail, json, sbAdmin, throttle } from './_lib.js';
-import { validGstin, validPan } from '../../src/lib/validate.js';
+import { audit, authed, env, fail, json, sbAdmin, throttle } from '../server/_lib.js';
+import { validGstin, validPan } from '../src/lib/validate.js';
 
 const SYSTEM = `You are a strict KYC verification agent for RIGR (an Indian heavy-equipment rental platform).
 Open and inspect the applicant's business_name, pan, gstin, city, AND the actual uploaded document images/PDFs.
@@ -20,7 +20,7 @@ function detectMime(buf) {
   return null;
 }
 
-export default async (req) => {
+export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const ctx = await authed(req);
@@ -164,4 +164,4 @@ export default async (req) => {
   } catch (e) {
     return fail(e.status || 500, e.message || 'Verification failed.');
   }
-};
+}
