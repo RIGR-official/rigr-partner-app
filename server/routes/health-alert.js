@@ -1,7 +1,7 @@
 // Daily check (9:00 IST). If anything is amber or red, RIGR's admin is told on WhatsApp so nothing runs out unnoticed.
 // Needs ADMIN_ALERT_MOBILE and an approved template WHATSAPP_ALERT_TEMPLATE with one text variable. Skipped until configured.
-import { claimRun, cronAuthorized, env, sbAdmin, whatsappTemplate } from '../server/_lib.js';
-import { evaluateHealth } from '../shared/health.js';
+import { claimRun, cronAuthorized, env, sbAdmin, whatsappTemplate } from '../_lib.js';
+import { evaluateHealth } from '../../shared/health.js';
 
 export async function GET(req) {
   if (!cronAuthorized(req)) return new Response('forbidden', { status: 403 });

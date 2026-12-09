@@ -1,5 +1,5 @@
-import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle, whatsappTemplate } from '../server/_lib.js';
-import { normMobile } from '../src/lib/validate.js';
+import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle, whatsappTemplate } from '../_lib.js';
+import { normMobile } from '../../src/lib/validate.js';
 import crypto from 'node:crypto';
 
 export async function POST(req) {

@@ -1,5 +1,5 @@
-import { audit, authed, fail, isStaffRole, json, readJson, sbAdmin, throttle } from '../server/_lib.js';
-import { normMobile } from '../src/lib/validate.js';
+import { audit, authed, fail, isStaffRole, json, readJson, sbAdmin, throttle } from '../_lib.js';
+import { normMobile } from '../../src/lib/validate.js';
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');

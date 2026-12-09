@@ -1,4 +1,4 @@
-import { authed, env, fail, json, sbAdmin, throttle } from '../server/_lib.js';
+import { authed, env, fail, json, sbAdmin, throttle } from '../_lib.js';
 
 const PROMPT = `You are an automated identity-document verification engine for a heavy-equipment listing.
 There are exactly two outcomes: ACCEPT or REJECT. There is no pending or maybe. Doubt = REJECT.

@@ -1,5 +1,5 @@
 // Weekly WhatsApp digest (Monday, 9:30 IST) for owners who opted in. Needs an approved template; skipped until configured.
-import { claimRun, cronAuthorized, env, sbAdmin, whatsappTemplate } from '../server/_lib.js';
+import { claimRun, cronAuthorized, env, sbAdmin, whatsappTemplate } from '../_lib.js';
 
 export async function GET(req) {
   if (!cronAuthorized(req)) return new Response('forbidden', { status: 403 });

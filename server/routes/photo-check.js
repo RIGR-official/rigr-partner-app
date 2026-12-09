@@ -1,6 +1,6 @@
 // Looks at a freshly uploaded machine photo. Nude or abusive pictures are removed at once and never shown to staff.
 // A visible phone number or contact text is flagged for staff to look at. If the check cannot run, the photo is flagged (fail closed).
-import { authed, env, fail, json, readJson, sbAdmin, throttle } from '../server/_lib.js';
+import { authed, env, fail, json, readJson, sbAdmin, throttle } from '../_lib.js';
 
 function detectImageMime(buf) {
   if (buf.length < 4) return null;

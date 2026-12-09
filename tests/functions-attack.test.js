@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 process.env.SUPABASE_URL = 'http://127.0.0.1:9';           // nothing listens here: any attempt to reach the database fails
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test';
 const call = async (name, { method = 'POST', headers = {}, body } = {}) => {
-  const mod = await import(`../api/${name}.js`);
-  const handler = mod[method];
+  const { default: routeMap } = await import('../server/routes/index.js');
+  const handler = routeMap[name]?.[method];
   const res = handler
     ? await handler(new Request('http://localhost/x', { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }))
     : new Response(null, { status: 405 });
@@ -28,19 +28,19 @@ test('verify-otp: malformed code refused', async () => {
 });
 test('verify-otp: bad JSON refused', async () => assert.equal((await call('verify-otp', { body: '{not json' })).status, 400));
 test('teaser: public, and never returns more than category and total', async () => {
-  const mod = await import('../api/teaser.js'); const res = await mod.GET(); const j = await res.json();
+  const { default: routeMap } = await import('../server/routes/index.js'); const res = await routeMap.teaser.GET(); const j = await res.json();
   assert.deepEqual(Object.keys(j), ['enquiries']); assert.ok(Array.isArray(j.enquiries));
 });
 
 test('every Vercel API route imports and exposes the expected Web handler', async () => {
   const routes = ['create-admin', 'doc-url', 'edit-message', 'machine-doc-check', 'moderate', 'notify', 'photo-check', 'post', 'send-otp', 'translate', 'verify-kyc', 'verify-otp'];
   for (const route of routes) {
-    const mod = await import(`../api/${route}.js`);
-    assert.equal(typeof mod.POST, 'function', route);
+    const { default: routeMap } = await import('../server/routes/index.js');
+    assert.equal(typeof routeMap[route].POST, 'function', route);
   }
   for (const route of ['teaser', 'digest', 'health-alert']) {
-    const mod = await import(`../api/${route}.js`);
-    assert.equal(typeof mod.GET, 'function', route);
+    const { default: routeMap } = await import('../server/routes/index.js');
+    assert.equal(typeof routeMap[route].GET, 'function', route);
   }
 });
 
@@ -49,8 +49,8 @@ test('scheduled routes reject requests without a cron bearer secret', async () =
   delete process.env.CRON_SECRET;
   try {
     for (const route of ['digest', 'health-alert']) {
-      const mod = await import(`../api/${route}.js`);
-      const res = await mod.GET(new Request(`http://localhost/api/${route}`));
+      const { default: routeMap } = await import('../server/routes/index.js');
+      const res = await routeMap[route].GET(new Request(`http://localhost/api/${route}`));
       assert.equal(res.status, 403, route);
     }
   } finally {

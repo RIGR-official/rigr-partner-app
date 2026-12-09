@@ -1,8 +1,8 @@
 // The ONLY way a thread or message is created. Moderation runs first; the browser can never insert directly.
-import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from '../server/_lib.js';
-import { maskText, moderate } from '../server/_moderation.js';
+import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from '../_lib.js';
+import { maskText, moderate } from '../_moderation.js';
 import { createHash } from 'node:crypto';
-import { getCommunityTables, MACHINE_CHANNELS } from '../shared/communityTables.js';
+import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 
 const DAILY_CAP = 150;
 const uuidRe = /^[0-9a-f-]{36}$/i;

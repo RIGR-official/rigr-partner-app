@@ -1,5 +1,5 @@
-import { authed, env, json, readJson, throttle } from '../server/_lib.js';
-import { underCap } from '../server/_moderation.js';
+import { authed, env, json, readJson, throttle } from '../_lib.js';
+import { underCap } from '../_moderation.js';
 
 const SYSTEM = `You translate short messages between English and everyday spoken Hindi for Indian heavy-equipment owners.
 Rules:

@@ -1,5 +1,5 @@
 // The only data a logged-out visitor can ever receive: real enquiry counts, and only for categories above 12.
-import { sbAdmin } from '../server/_lib.js';
+import { sbAdmin } from '../_lib.js';
 
 export async function GET() {
   let enquiries = [];

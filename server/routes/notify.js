@@ -1,5 +1,5 @@
 // Staff-triggered notification with generic wording. Also sends the phone push when the owner has turned it on.
-import { authed, fail, isStaffRole, json, notifyUser, readJson } from '../server/_lib.js';
+import { authed, fail, isStaffRole, json, notifyUser, readJson } from '../_lib.js';
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');

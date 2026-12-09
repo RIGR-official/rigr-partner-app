@@ -1,6 +1,6 @@
 // Draft check while typing. Same agent as the final check; the result is advice for the screen only.
-import { authed, fail, json, readJson, sbAdmin, throttle } from '../server/_lib.js';
-import { moderate } from '../server/_moderation.js';
+import { authed, fail, json, readJson, sbAdmin, throttle } from '../_lib.js';
+import { moderate } from '../_moderation.js';
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
