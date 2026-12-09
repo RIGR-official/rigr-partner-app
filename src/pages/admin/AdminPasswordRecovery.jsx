@@ -115,24 +115,27 @@ export function AdminPasswordRecovery({ initialEmail, onBack }) {
 
   return (
     <AdminAuthFrame title="Reset admin password" subtitle={stepTitle}>
-      <div key={step} className="auth-card stack admin-auth-step">
+      <div key={step} className="auth-card stack admin-auth-step admin-password-recovery">
         {step === 'email' && (
           <form className="stack" onSubmit={verifyEmail}>
-            <div>
+            <div className="admin-recovery-email">
               <label htmlFor="recovery-email">Registered email</label>
-              <input ref={emailInput} id="recovery-email" type="email" autoComplete="email" value={email} required autoFocus disabled={busy} onChange={(event) => {
-                setEmail(event.target.value);
-                setSent(false);
-                setCode('');
-                setError('');
-              }} />
+              <div className="admin-recovery-email-field">
+                <input ref={emailInput} id="recovery-email" type="email" autoComplete="email" value={email} required autoFocus disabled={busy} onChange={(event) => {
+                  setEmail(event.target.value);
+                  setSent(false);
+                  setCode('');
+                  setError('');
+                }} />
+                <button type="button" className="btn admin-recovery-send" disabled={busy} onClick={sendCode}>
+                  {!sent && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5 22 12 3 3.5 3 10l12 2-12 2z" /></svg>}
+                  <span>{sent ? 'Resend' : 'Send'}</span>
+                </button>
+              </div>
             </div>
             <div>
               <label htmlFor="recovery-code">Enter the OTP sent to your Gmail</label>
-              <div className="admin-recovery-code-row">
-                <input id="recovery-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} disabled={!sent || busy} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
-                <button type="button" className="btn small" disabled={busy} onClick={sendCode}>{sent ? 'Resend OTP' : 'Send OTP'}</button>
-              </div>
+              <input id="recovery-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} disabled={!sent || busy} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
             </div>
             {sent && <p className="alert-ok small" role="status">If this email is registered, check your inbox or spam folder for the reset code.</p>}
             {error && <div className="field-error" role="alert">{error}</div>}
@@ -163,7 +166,7 @@ export function AdminPasswordRecovery({ initialEmail, onBack }) {
             <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
           </form>
         )}
-        <button type="button" className="linkbtn" disabled={busy} onClick={() => onBack()}>Back to admin login</button>
+        <button type="button" className="btn small recovery-nav-button recovery-nav-back" disabled={busy} onClick={() => onBack()}>Back to admin login</button>
       </div>
     </AdminAuthFrame>
   );

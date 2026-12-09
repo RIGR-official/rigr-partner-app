@@ -289,7 +289,7 @@ function StaffLogin({ notStaff }) {
                   <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" placeholder="admin@rigr.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
                   <div><label htmlFor="ap">Password</label><div className="password-field"><input id="ap" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.2 0 8.7 4 10 8a12.7 12.7 0 0 1-2.3 4.1M6.2 6.2C4.4 7.4 3.2 9.2 2 12c1.3 4 4.8 8 10 8 1.4 0 2.7-.3 3.9-.8" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>}</button></div></div>
                   {err && <div className="field-error" role="alert">{err}</div>}
-                  <button type="button" className="linkbtn" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button>
+                  <button type="button" className="btn small recovery-nav-button recovery-nav-forgot" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button>
                   <button className="btn primary block" disabled={busy}>{busy ? '...' : 'Continue'}</button>
                 </form>
               )}

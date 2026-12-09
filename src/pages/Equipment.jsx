@@ -510,6 +510,12 @@ export function EquipmentForm() {
   const isNew = !id || id === 'new';
   const nav = useNavigate();
   const { profile, isAdmin } = useAuth();
+  const { rows: profiles } = useRows('profiles', { limit: 2000 });
+  const { rows: aliases } = useRows('alias_pool');
+  const [ownerSearch, setOwnerSearch] = useState('');
+  const [assignedOwnerId, setAssignedOwnerId] = useState('');
+  const [ownerPickerOpen, setOwnerPickerOpen] = useState(false);
+  const ownerPickerRef = useRef(null);
   const [m, setM] = useState(null);
   const [make, setMake] = useState(EQUIPMENT_BRANDS[0]);
   const [customMake, setCustomMake] = useState('');
@@ -525,7 +531,13 @@ export function EquipmentForm() {
   const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: null, capacity_unit: 't', year: MODEL_YEARS[0], city: 'Delhi', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
 
   const reload = async () => {
-    if (isNew) { setM(blank); setMake(EQUIPMENT_BRANDS[0]); setCustomMake(''); return; }
+    if (isNew) {
+      setM(blank);
+      setMake(EQUIPMENT_BRANDS[0]);
+      setCustomMake('');
+      setAssignedOwnerId(profile.id);
+      return;
+    }
     const [row] = await db.from('equipment').select({ eq: { id } });
     if (!row) { nav('/app/equipment', { replace: true }); return; }
     setM(row);
@@ -542,10 +554,42 @@ export function EquipmentForm() {
       photosSection.current?.scrollIntoView({ block: 'start' });
     }
   }, [id, m?.id, location.hash]);
+  useEffect(() => {
+    if (!ownerPickerOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!ownerPickerRef.current?.contains(event.target)) setOwnerPickerOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setOwnerPickerOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [ownerPickerOpen]);
   if (!m) return <Spinner />;
 
   const set = (k) => (e) => setM({ ...m, [k]: e.target.value });
   const brandVehicles = BRAND_VEHICLES[make] || BRAND_VEHICLES.Other;
+  const machineOwners = (profiles || []).filter((owner) =>
+    ['owner', 'vendor'].includes(owner.role) && owner.status === 'approved',
+  ).map((owner) => ({
+    ...owner,
+    username: aliases?.find((alias) => alias.id === owner.alias_id)?.alias || '',
+  }));
+  const query = ownerSearch.trim().toLowerCase().replace(/^@/, '');
+  const filteredMachineOwners = machineOwners.filter((owner) =>
+    !query || owner.username.toLowerCase().includes(query) ||
+      String(owner.business_name || '').toLowerCase().includes(query),
+  );
+  const machineOwner = machineOwners.find((owner) => owner.id === assignedOwnerId);
+  const selectMachineOwner = (owner) => {
+    setAssignedOwnerId(owner.id);
+    setOwnerSearch('');
+    setOwnerPickerOpen(false);
+  };
   const brandName = () => (make === 'Other' ? customMake.trim() : make);
   const hasReplacements = Object.keys(proofFiles).length > 0;
   const staffApprovesProofs = isAdmin && m.added_by_admin;
@@ -568,6 +612,7 @@ export function EquipmentForm() {
   };
   const valid = () => {
     if (!brandName()) return 'Select or enter the machine make.';
+    if (isNew && isAdmin && !machineOwner) return 'Choose an approved customer to assign this machine to.';
     if (requireDetails && !String(m.type || '').trim()) return 'Select the vehicle type.';
     if (!m.year) return 'Select the model year.';
     if (requireDetails && !String(m.city || '').trim()) return 'Select the city.';
@@ -585,7 +630,7 @@ export function EquipmentForm() {
     const reg = normalizeIdentifier(m.reg_number);
     const serial = normalizeIdentifier(m.serial_number);
     if (!reg && !serial) return '';
-    const existing = await db.from('equipment').select({ eq: { owner_id: profile.id } });
+    const existing = await db.from('equipment').select({ eq: { owner_id: isNew && isAdmin ? assignedOwnerId : profile.id } });
     const duplicate = (existing || []).find((row) => row.id !== id && (
       (reg && normalizeIdentifier(row.reg_number) === reg) ||
       (serial && normalizeIdentifier(row.serial_number) === serial)
@@ -622,7 +667,7 @@ export function EquipmentForm() {
       }
       let row;
       if (isNew) {
-        [row] = await db.from('equipment').insert({ owner_id: profile.id, status: isAdmin ? 'live' : 'draft', available: true, added_by_admin: isAdmin, ...clean() });
+        [row] = await db.from('equipment').insert({ owner_id: isAdmin ? assignedOwnerId : profile.id, status: 'draft', available: true, added_by_admin: isAdmin, ...clean() });
         nav(`/app/equipment/${row.id}#machine-photos`, { replace: true });
       }
       else {
@@ -631,7 +676,7 @@ export function EquipmentForm() {
         const replacements = Object.entries(proofFiles);
         for (const [kind, file] of replacements) {
           const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
-          const path = await db.upload('machine-photos', `${profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
+          const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
           const pendingKind = `${kind}_pending`;
           await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
           const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
@@ -661,7 +706,7 @@ export function EquipmentForm() {
     try {
       for (const f of list) {
         const blob = await compressImage(f, 1600, 0.8);
-        const path = await db.upload('machine-photos', `${profile.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
+        const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
         const [row] = await db.from('equipment_photos').insert({ equipment_id: id, path });
         const chk = await db.callFn('photo-check', { photoId: row.id }).catch(() => ({}));
         if (chk.rejected) setErr('One photo was removed. Upload a normal machine photo.');
@@ -725,17 +770,38 @@ export function EquipmentForm() {
     setProofFiles((current) => { const next = { ...current }; delete next[kind]; return next; });
   };
   const submit = async () => {
-    const ok = await confirm('Send machine for review?', `Publish ${m.make_model.trim()} to RIGR for approval?`, 'Send for review');
+    const staffApproval = isAdmin && m.added_by_admin;
+    const ok = await confirm(
+      staffApproval ? 'Approve this machine?' : 'Send machine for review?',
+      staffApproval
+        ? `Approve ${m.make_model.trim()} and make it live for its assigned customer?`
+        : `Publish ${m.make_model.trim()} to RIGR for approval?`,
+      staffApproval ? 'Approve and go live' : 'Send for review',
+    );
     if (!ok) return;
     const row = await save(null, true); if (isNew || !row) return;
     setBusy('submit');
-    try { await db.from('equipment').update({ status: 'pending' }, { eq: { id } }); setMsg('Sent to RIGR for review.'); await reload(); }
+    try {
+      await db.from('equipment').update({ status: staffApproval ? 'live' : 'pending' }, { eq: { id } });
+      if (staffApproval) {
+        await db.callFn('notify', {
+          userId: m.owner_id,
+          text: 'A machine was added to your account and approved by RIGR.',
+          kind: 'status',
+          refId: id,
+        }).catch(() => {});
+        setMsg('Approved. This machine is now live in the assigned customer’s Equipment section.');
+      } else {
+        setMsg('Sent to RIGR for review.');
+      }
+      await reload();
+    }
     catch (x) { setErr(x.message); }
     setBusy('');
   };
 
   const removeMachine = async () => {
-    const canDelete = !isNew && String(m.status || '').toLowerCase() === 'draft' && !m.added_by_admin;
+    const canDelete = !isNew && m.status === 'draft' && (!m.added_by_admin || isAdmin);
     if (!canDelete) {
       setErr('This machine is already listed or approved and cannot be deleted.');
       return;
@@ -752,24 +818,6 @@ export function EquipmentForm() {
       nav('/app/equipment', { replace: true });
     } catch (x) {
       setErr(x.message);
-      setBusy('');
-    }
-  };
-
-  const removeAdminMachine = async () => {
-    if (!isAdmin || isNew) return;
-    const ok = await confirm(
-      'Delete machinery permanently?',
-      `Remove ${m.make_model.trim() || 'this machine'} and its owner-visible listing? This cannot be undone.`,
-      'Delete machinery',
-    );
-    if (!ok) return;
-    setBusy('admin-delete'); setErr('');
-    try {
-      await db.from('equipment').delete({ eq: { id } });
-      nav('/app/equipment', { replace: true });
-    } catch (x) {
-      setErr(x.message || 'Could not delete this machine.');
       setBusy('');
     }
   };
@@ -797,6 +845,59 @@ export function EquipmentForm() {
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
       <form id="eq-form" onSubmit={save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
         {requireDetails && <p className="hint" style={{ margin: 0 }}>All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.</p>}
+        {isNew && isAdmin && <div className="stack" style={{ gap: '.4rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#1a2b4a' }}>Assign to customer</h2>
+          <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 700 }}>Customer username</label>
+          <div ref={ownerPickerRef} className="machine-owner-picker">
+            <button
+              id="machine-owner"
+              type="button"
+              className="machine-owner-trigger"
+              aria-haspopup="listbox"
+              aria-expanded={ownerPickerOpen}
+              aria-required="true"
+              onClick={() => setOwnerPickerOpen((open) => !open)}
+            >
+              <span className={machineOwner ? '' : 'machine-owner-placeholder'}>
+                {machineOwner
+                  ? `${machineOwner.username ? `@${machineOwner.username}` : '@username not chosen'} · ${machineOwner.business_name || 'Customer'}`
+                  : 'Select customer'}
+              </span>
+              <svg className={ownerPickerOpen ? 'machine-owner-chevron is-open' : 'machine-owner-chevron'} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            {ownerPickerOpen && <div className="machine-owner-menu" role="listbox" aria-label="Approved customers">
+              <div className="machine-owner-search-wrap">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
+                <input
+                  type="search"
+                  aria-label="Search customers by username or business name"
+                  placeholder="Search @username or business name"
+                  value={ownerSearch}
+                  autoFocus
+                  onChange={(event) => setOwnerSearch(event.target.value)}
+                />
+              </div>
+              <div className="machine-owner-options">
+                {filteredMachineOwners.length ? filteredMachineOwners.map((owner) => <button
+                  key={owner.id}
+                  type="button"
+                  role="option"
+                  aria-selected={owner.id === assignedOwnerId}
+                  className="machine-owner-option"
+                  onClick={() => selectMachineOwner(owner)}
+                >
+                  <span className="machine-owner-avatar">{(owner.username || owner.business_name || 'C').slice(0, 1).toUpperCase()}</span>
+                  <span className="machine-owner-option-copy">
+                    <strong>{owner.username ? `@${owner.username}` : '@username not chosen'}</strong>
+                    <span>{owner.business_name || 'Customer'}</span>
+                  </span>
+                  {owner.id === assignedOwnerId && <span className="machine-owner-selected" aria-label="Selected">✓</span>}
+                </button>) : <p className="machine-owner-empty">No matching approved customers.</p>}
+              </div>
+            </div>}
+          </div>
+          {machineOwner && <p className="hint" style={{ margin: 0 }}>This machine will be approved and added to @{machineOwner.username || machineOwner.business_name || 'customer'}’s Equipment section.</p>}
+        </div>}
         <div className="stack" style={{ gap: '.75rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#ea580c' }}>Machine Details</h2>
           <div className="grid2">
@@ -981,7 +1082,7 @@ export function EquipmentForm() {
             </ul>
             {m.status === 'pending' && <p className="small muted center" style={{ margin: 0 }}>RIGR is checking this machine. You will be told when it is live.</p>}
             {m.status === 'live' && <p className="small muted center" style={{ margin: 0 }}>Changes need a quick RIGR check.</p>}
-            {canSubmit && <button className="btn primary block" disabled={!!busy} onClick={submit}>Send for review</button>}
+            {canSubmit && <button className="btn primary block" disabled={!!busy} onClick={submit}>{isAdmin && m.added_by_admin ? 'Approve and go live' : 'Send for review'}</button>}
             {!r.ready && m.status !== 'live' && <p className="small muted">Finish the checklist to send this machine for review.</p>}
           </section>
         </>
@@ -989,16 +1090,26 @@ export function EquipmentForm() {
       <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
         {busy === 'save' ? '...' : isNew ? 'Save and add photos' : hasReplacements ? 'Save & send for review' : t('Save')}
       </button>
-      {!isNew && m.status !== 'live' && (
+      {!isNew && m.status === 'draft' && (
         <button type="button" className="btn danger block" disabled={!!busy} onClick={removeMachine}>
           {busy === 'delete' ? '...' : 'Delete machinery'}
         </button>
       )}
-      {!isNew && m.status === 'live' && !isAdmin && !m.disabled_by_admin && (
+      {!isNew && m.status === 'draft' && (
+        <button type="button" className="btn block" disabled>
+          Disable machine · Available after approval
+        </button>
+      )}
+      {!isNew && m.status === 'pending' && (
+        <button type="button" className="btn block" disabled>
+          Disable machine · Under review
+        </button>
+      )}
+      {!isNew && m.status === 'live' && !isAdmin && (
         <button
           type="button"
-          className="btn block"
-          disabled={!!busy}
+          className={`btn block ${m.disabled_by_admin ? 'danger' : ''}`}
+          disabled={!!busy || !!m.disabled_by_admin}
           onClick={async () => {
             const next = !!m.disabled_by_owner;
             const ok = await confirm(
@@ -1045,9 +1156,6 @@ export function EquipmentForm() {
           }}
         >
           {busy === 'disable' ? '...' : (m.disabled_by_admin ? 'Enable Machine' : 'Disable Machine')}
-        </button>
-        <button type="button" className="btn danger block" disabled={!!busy} onClick={removeAdminMachine}>
-          {busy === 'admin-delete' ? '...' : 'Delete machinery'}
         </button>
         </>
       )}
