@@ -228,6 +228,15 @@ export const demo = {
       window.dispatchEvent(new Event('rigr-auth'));
       return { user: { id: p.id } };
     },
+    async resetPasswordForEmail(email) {
+      const d = load();
+      if (!d.profiles.some((p) => p.email === email && ['admin', 'super_admin'].includes(p.role))) throw new Error('No admin account was found for that email.');
+      return { ok: true, demo: true };
+    },
+    async updatePassword(password) {
+      if (String(password || '').length < 8) throw new Error('Password must be at least 8 characters.');
+      return { user: { id: sessionUser() } };
+    },
     async trustDevice() { localStorage.setItem('rigr_demo_trusted', String(Date.now() + 30 * 86400000)); return true; },
     async mfaState() {
       // In dev/demo mode, MFA / 2-step OTP is automatically bypassed

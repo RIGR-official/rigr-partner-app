@@ -95,6 +95,12 @@ export const supa = {
       try { localStorage.setItem(STAFF_KEY, '1'); } catch { /* ignore */ }
       return unwrap(await sb.auth.signInWithPassword({ email, password })).session;
     },
+    async resetPasswordForEmail(email, redirectTo) {
+      return unwrap(await sb.auth.resetPasswordForEmail(email, { redirectTo }));
+    },
+    async updatePassword(password) {
+      return unwrap(await sb.auth.updateUser({ password }));
+    },
     // Staff sessions remain scoped to sessionStorage so high-privilege tokens never persist in localStorage.
     async trustDevice() {
       return false;
