@@ -148,5 +148,13 @@ export async function POST(req) {
       await Promise.all(ids.filter((u) => !skip.has(u)).map((u) => notifyUser(u, tagged.includes(u) && u !== thread.author_id ? 'You were mentioned in a post.' : 'New reply to your post.', 'reply', thread.id)));
     }
     return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
-  } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
+  } catch (e) {
+    console.error('Community post handler failed', {
+      name: e?.name,
+      message: e?.message,
+      code: e?.code,
+      status: e?.status,
+    });
+    return fail(e.status || 500, e.status ? e.message : 'Something went wrong.');
+  }
 }
