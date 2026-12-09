@@ -82,7 +82,7 @@ export const supa = {
   mode: 'supabase',
   auth: {
     async getSession() { const { data } = await sb.auth.getSession(); return data.session; },
-    onChange(cb) { const { data } = sb.auth.onAuthStateChange((_e, s) => cb(s)); return () => data.subscription.unsubscribe(); },
+    onChange(cb) { const { data } = sb.auth.onAuthStateChange((event, s) => cb(s, event)); return () => data.subscription.unsubscribe(); },
     async sendOtp(mobile) { return callFn('send-otp', { mobile }); },
     async verifyOtp(mobile, code, { join = false } = {}) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }

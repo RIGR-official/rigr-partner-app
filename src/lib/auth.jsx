@@ -40,7 +40,12 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     load();
-    const off1 = db.authOnChange(() => load());
+    const off1 = db.authOnChange((_session, event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        try { localStorage.setItem('rigr_password_recovery', '1'); } catch { /* ignore */ }
+      }
+      load();
+    });
     const off2 = db.subscribe(['profiles'], () => load());
     return () => { off1(); off2(); };
   }, [load]);
