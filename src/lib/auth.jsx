@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from './db.js';
+import { STAFF_ROLES } from './staffRoles.js';
 
 const Ctx = createContext(null);
 export const useAuth = () => useContext(Ctx);
-const STAFF = ['super_admin', 'admin', 'kyc', 'moderator', 'expert'];
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ loading: true, session: null, profile: null, alias: null, mfa: null });
@@ -16,7 +16,7 @@ export function AuthProvider({ children }) {
       return;
     }
     const [profile] = await db.from('profiles').select({ eq: { id: session.user.id } }).catch(() => []);
-    const isStaffRole = !!profile && STAFF.includes(profile.role);
+    const isStaffRole = !!profile && STAFF_ROLES.includes(profile.role);
     const maxAgeMs = isStaffRole ? 24 * 3600 * 1000 : 3 * 24 * 3600 * 1000;
     try {
       const loginAt = Number(sessionStorage.getItem('rigr_login_at') || 0);
@@ -34,18 +34,13 @@ export function AuthProvider({ children }) {
       const [a] = await db.from('alias_pool').select({ eq: { id: profile.alias_id } }).catch(() => []);
       alias = a?.alias || null;
     }
-    const mfa = profile && STAFF.includes(profile.role) ? await db.auth.mfaState().catch(() => null) : null;
+    const mfa = isStaffRole ? await db.auth.mfaState().catch(() => null) : null;
     setState({ loading: false, session, profile: profile || null, alias, mfa });
   }, []);
 
   useEffect(() => {
     load();
-    const off1 = db.authOnChange((_session, event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        try { localStorage.setItem('rigr_password_recovery', '1'); } catch { /* ignore */ }
-      }
-      load();
-    });
+    const off1 = db.authOnChange(() => { load(); });
     const off2 = db.subscribe(['profiles'], () => load());
     return () => { off1(); off2(); };
   }, [load]);
@@ -56,7 +51,7 @@ export function AuthProvider({ children }) {
       ...state,
       refresh: load,
       role,
-      isStaff: !!state.profile && STAFF.includes(role),
+      isStaff: !!state.profile && STAFF_ROLES.includes(role),
       isAdmin: role === 'admin' || role === 'super_admin',
       isSuperAdmin: role === 'super_admin',
       isVendor: role === 'owner' || role === 'vendor',

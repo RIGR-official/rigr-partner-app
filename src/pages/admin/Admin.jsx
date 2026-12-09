@@ -6,6 +6,7 @@ import { useAuth } from '../../lib/auth.jsx';
 import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
+import { AdminAuthFrame, AdminPasswordRecovery } from './AdminPasswordRecovery.jsx';
 
 const TABS = [
   ['owners', 'Owner approvals', Owners, ['super_admin', 'admin', 'kyc']],
@@ -23,12 +24,6 @@ export default function Admin() {
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
   const [registrationOpen, setRegistrationOpen] = useState(false);
-  const recoveryLink = window.location.hash.includes('type=recovery') || new URLSearchParams(window.location.search).get('type') === 'recovery';
-  useEffect(() => {
-    if (recoveryLink) {
-      try { localStorage.setItem('rigr_password_recovery', '1'); } catch { /* ignore */ }
-    }
-  }, [recoveryLink]);
   useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
   const [confirm, confirmEl] = useConfirm();
   const handleOut = async () => {
@@ -42,16 +37,8 @@ export default function Admin() {
   const counts = { ...otherCounts, chat: heldQueue.failed ? null : heldQueue.rows?.length };
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile || !isStaff) {
-    if (!recoveryLink) {
-      try { sessionStorage.removeItem('rigr_password_recovery'); localStorage.removeItem('rigr_password_recovery'); } catch { /* ignore */ }
-    }
     return <StaffLogin notStaff={!!session && !!profile && !isStaff} />;
   }
-  let recovery = recoveryLink;
-  try {
-    recovery = recovery || sessionStorage.getItem('rigr_password_recovery') === '1' || localStorage.getItem('rigr_password_recovery') === '1';
-  } catch { /* ignore */ }
-  if (recovery) return <PasswordRecovery mfa={mfa} refresh={refresh} />;
   if (!mfa?.aal2) return <TwoStep mfa={mfa} refresh={refresh} />;
   const allowed = TABS.filter((x) => x[3].includes(profile.role));
   const current = allowed.find((x) => x[0] === tab) || allowed[0];
@@ -227,6 +214,7 @@ function StaffLogin({ notStaff }) {
   const [f, setF] = useState({ email: '', password: '', mobile: '', code: '', sent: false, trust: false });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [resetComplete, setResetComplete] = useState(false);
 
   const submitEmail = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
@@ -234,17 +222,6 @@ function StaffLogin({ notStaff }) {
       await db.auth.staffLogin(f.email.trim(), f.password);
       try { sessionStorage.setItem('rigr_trust_pending', f.trust ? '1' : ''); } catch { /* ignore */ }
     } catch (x) { setErr(/invalid/i.test(x.message) ? 'Email or password is not right.' : x.message); }
-    setBusy(false);
-  };
-
-  const requestReset = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
-    try {
-      if (!f.email.trim()) throw new Error('Enter your admin email first.');
-      if (DEMO) throw new Error('Password reset email is unavailable in Demo Mode.');
-      await db.auth.resetPasswordForEmail(f.email.trim(), window.location.origin + '/admin');
-      setErr('Please check your Gmail. A password reset link was sent there.');
-    } catch (x) { setErr(x.message || 'Could not send the reset email.'); }
     setBusy(false);
   };
 
@@ -279,25 +256,24 @@ function StaffLogin({ notStaff }) {
     setBusy(false);
   };
 
+  if (forgot) {
+    return <AdminPasswordRecovery
+      initialEmail={f.email}
+      onBack={(resetEmail) => {
+        if (resetEmail) {
+          setF((current) => ({ ...current, email: resetEmail, password: '' }));
+          setResetComplete(true);
+        }
+        setForgot(false);
+      }}
+    />;
+  }
+
   return (
-    <div className="auth-page">
-      <DemoFlag />
-      <header className="topbar"><Brand admin /></header>
-      <section className="auth-banner">
-        <div className="auth-banner-inner">
-          <div className="auth-banner-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z" />
-              <path d="M9 12l2 2 4-4" />
-            </svg>
-          </div>
-          <h1 style={{ whiteSpace: 'nowrap' }}>Admin Login</h1>
-          <span className="auth-wa-pill">{mode === 'email' ? 'Operations Console' : (!f.sent ? 'WhatsApp Verification' : `Code sent to +91${f.mobile.replace(/\D/g, '').slice(-10)}`)}</span>
-        </div>
-      </section>
-      <main className="auth-main">
-        <div className="auth-card stack">
+    <AdminAuthFrame title="Admin Login" subtitle={mode === 'email' ? 'Operations Console' : (!f.sent ? 'WhatsApp Verification' : `Code sent to +91${f.mobile.replace(/\D/g, '').slice(-10)}`)}>
+        <div className="auth-card stack admin-auth-step">
           {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
+          {resetComplete && <div className="alert-ok small" role="status">Password updated. Sign in with your new password.</div>}
           {true && (
             <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: 12 }}>
               <div aria-hidden="true" style={{ position: 'absolute', top: 4, bottom: 4, left: 4, width: 'calc(50% - 4px)', borderRadius: 9, background: '#fff', boxShadow: '0 1px 3px rgba(15,23,42,0.08)', transform: mode === 'email' ? 'translateX(0%)' : 'translateX(100%)', transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)' }} />
@@ -312,8 +288,8 @@ function StaffLogin({ notStaff }) {
                 <form onSubmit={submitEmail} className="stack" style={{ width: '50%', flexShrink: 0, paddingRight: 2 }}>
                   <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" placeholder="admin@rigr.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
                   <div><label htmlFor="ap">Password</label><div className="password-field"><input id="ap" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.2 0 8.7 4 10 8a12.7 12.7 0 0 1-2.3 4.1M6.2 6.2C4.4 7.4 3.2 9.2 2 12c1.3 4 4.8 8 10 8 1.4 0 2.7-.3 3.9-.8" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>}</button></div></div>
-                  {err && <div className={err.startsWith('Please check your Gmail') ? 'alert-ok small' : 'field-error'} role="alert">{err}</div>}
-                  <button type="button" className="linkbtn" onClick={() => { setForgot(true); setErr(''); }}>Forgot password?</button>
+                  {err && <div className="field-error" role="alert">{err}</div>}
+                  <button type="button" className="linkbtn" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button>
                   <button className="btn primary block" disabled={busy}>{busy ? '...' : 'Continue'}</button>
                 </form>
               )}
@@ -331,17 +307,11 @@ function StaffLogin({ notStaff }) {
               </form>
             </div>
           </div>
-          {forgot && <form onSubmit={requestReset} className="stack" style={{ borderTop: '1px solid #f1f5f9', paddingTop: '.8rem' }}>
-            <strong>Reset admin password</strong>
-            <p className="small muted" style={{ margin: 0 }}>We will email a secure reset link. After opening it, verify your authenticator app code before setting a new password.</p>
-            <button className="btn small" disabled={busy}>{busy ? 'Sending...' : 'Send reset email'}</button>
-          </form>}
           <div className="auth-foot" style={{ display: 'flex', justifyContent: 'center', paddingTop: '.5rem', borderTop: '1px solid #f1f5f9' }}>
             <Link to="/login" style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', padding: '.45rem .95rem', borderRadius: 999, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '.82rem', fontWeight: 600, textDecoration: 'none' }}>Login</Link>
           </div>
         </div>
-      </main>
-    </div>
+    </AdminAuthFrame>
   );
 }
 
@@ -377,7 +347,7 @@ function TwoStep({ mfa, refresh }) {
     setBusy(false);
   };
   return (
-    <main className="wrap nobar stack" style={{ maxWidth: 420, margin: '0 auto', paddingTop: '2rem' }}>
+    <main className="wrap nobar stack admin-auth-step" style={{ maxWidth: 420, margin: '0 auto', paddingTop: '2rem' }}>
       <DemoFlag />
       <h1>Two-step verification</h1>
       {enroll ? (
@@ -395,50 +365,4 @@ function TwoStep({ mfa, refresh }) {
       <button className="linkbtn" onClick={() => db.auth.signOut()}>Use a different account</button>
     </main>
   );
-}
-
-function PasswordRecovery({ mfa, refresh }) {
-  const [code, setCode] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [verified, setVerified] = useState(false);
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const verify = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
-    try {
-      await db.auth.mfaVerify(code.trim(), mfa?.factors?.find((f) => f.status === 'verified')?.id);
-      setVerified(true);
-    } catch { setErr('That authenticator code is not valid.'); }
-    setBusy(false);
-  };
-  const save = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
-    try {
-      if (password.length < 8) throw new Error('Password must be at least 8 characters.');
-      if (password !== confirm) throw new Error('Passwords do not match.');
-      await db.auth.updatePassword(password);
-      sessionStorage.removeItem('rigr_password_recovery');
-      localStorage.removeItem('rigr_password_recovery');
-      await refresh();
-    } catch (x) { setErr(x.message || 'Could not update the password.'); }
-    setBusy(false);
-  };
-  return <main className="wrap nobar stack" style={{ maxWidth: 420, margin: '0 auto', paddingTop: '2rem' }}>
-    <DemoFlag />
-    <h1>Reset admin password</h1>
-    {!verified ? <form onSubmit={verify} className="stack">
-      <p>Enter the current 6-digit code from your authenticator app to continue.</p>
-      <input aria-label="Authenticator app code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
-      {err && <div className="field-error" role="alert">{err}</div>}
-      <button className="btn primary block" disabled={busy || code.length < 6}>{busy ? 'Verifying...' : 'Verify code'}</button>
-    </form> : <form onSubmit={save} className="stack">
-      <p>Your authenticator code was verified. Choose a new password.</p>
-      <input type="password" autoComplete="new-password" placeholder="New password" value={password} onChange={(e) => setPassword(e.target.value)} />
-      <input type="password" autoComplete="new-password" placeholder="Confirm new password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-      {err && <div className="field-error" role="alert">{err}</div>}
-      <button className="btn primary block" disabled={busy}>{busy ? 'Saving...' : 'Save new password'}</button>
-    </form>}
-    <button className="linkbtn" onClick={() => db.auth.signOut()}>Cancel</button>
-  </main>;
 }

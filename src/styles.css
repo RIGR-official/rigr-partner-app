@@ -4599,6 +4599,19 @@ label.row:has(input[type=checkbox]:not([role])) {
   max-width: 24rem;
 }
 
+.admin-recovery-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .65rem;
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .admin-auth-step {
+    animation: authFadeUp .24s ease-out both;
+  }
+}
+
 .auth-wa-pill {
   display: inline-block;
   font-size: .74rem;

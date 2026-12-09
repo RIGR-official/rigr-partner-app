@@ -1,6 +1,7 @@
 // REAL data layer, used when VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set.
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, FN } from './config.js';
+import { adminPasswordRecovery } from './adminPasswordRecovery.js';
 
 // Authentication is scoped to the current browser tab. Shared demo/content data may remain
 // in localStorage, but an auth session must never unlock another tab.
@@ -95,11 +96,17 @@ export const supa = {
       try { localStorage.setItem(STAFF_KEY, '1'); } catch { /* ignore */ }
       return unwrap(await sb.auth.signInWithPassword({ email, password })).session;
     },
-    async resetPasswordForEmail(email, redirectTo) {
-      return unwrap(await sb.auth.resetPasswordForEmail(email, { redirectTo }));
-    },
-    async updatePassword(password) {
-      return unwrap(await sb.auth.updateUser({ password }));
+    createPasswordRecovery() {
+      // A recovery code creates a session. Keep it out of the app's sign-in storage.
+      const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          storageKey: 'rigr-admin-password-recovery',
+        },
+      });
+      return adminPasswordRecovery(client);
     },
     // Staff sessions remain scoped to sessionStorage so high-privilege tokens never persist in localStorage.
     async trustDevice() {

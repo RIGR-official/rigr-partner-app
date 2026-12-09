@@ -1,0 +1,170 @@
+import { useEffect, useRef, useState } from 'react';
+import { Brand, DemoFlag } from '../../components/ui.jsx';
+import { db } from '../../lib/db.js';
+
+export function AdminAuthFrame({ title, subtitle, children }) {
+  return (
+    <div className="auth-page">
+      <DemoFlag />
+      <header className="topbar"><Brand admin /></header>
+      <section className="auth-banner">
+        <div className="auth-banner-inner">
+          <div className="auth-banner-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          </div>
+          <h1>{title}</h1>
+          <span className="auth-wa-pill">{subtitle}</span>
+        </div>
+      </section>
+      <main className="auth-main">{children}</main>
+    </div>
+  );
+}
+
+export function AdminPasswordRecovery({ initialEmail, onBack }) {
+  const [step, setStep] = useState('email');
+  const [email, setEmail] = useState(initialEmail);
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const emailInput = useRef(null);
+  const recovery = useRef(null);
+  const operation = useRef(null);
+
+  useEffect(() => () => {
+    const client = recovery.current;
+    if (client) {
+      Promise.resolve(operation.current).finally(() => client.then((flow) => flow.close())).catch(() => {});
+    }
+  }, []);
+
+  async function run(action, getError = (err) => err.message) {
+    if (operation.current) return;
+    setBusy(true);
+    setError('');
+    const task = (async () => {
+      try {
+        recovery.current ??= db.auth.createPasswordRecovery();
+        await action(await recovery.current);
+      } catch (err) {
+        setError(getError(err) || 'Something went wrong. Please try again.');
+      }
+    })();
+    operation.current = task;
+    await task;
+    operation.current = null;
+    setBusy(false);
+  }
+
+  function sendCode() {
+    if (!emailInput.current.reportValidity()) return;
+    return run(async (flow) => {
+      await flow.sendCode(email.trim());
+      setCode('');
+      setSent(true);
+    });
+  }
+
+  function verifyEmail(event) {
+    event.preventDefault();
+    if (!sent || code.length < 6) return;
+    return run(async (flow) => {
+      await flow.verifyEmailCode(email.trim(), code);
+      setCode('');
+      setStep('authenticator');
+    }, (err) => err.code === 'otp_expired'
+      ? 'That email code is invalid or expired. Check the code or request a new one.'
+      : err.message);
+  }
+
+  function verifyAuthenticator(event) {
+    event.preventDefault();
+    if (code.length !== 6) return;
+    return run(async (flow) => {
+      await flow.verifyAuthenticatorCode(code);
+      setCode('');
+      setStep('password');
+    }, (err) => err.code === 'mfa_verification_failed'
+      ? 'That authenticator code did not work. Try the newest code in your app.'
+      : err.message);
+  }
+
+  function savePassword(event) {
+    event.preventDefault();
+    if (password !== confirmation) {
+      setError('Passwords do not match.');
+      return;
+    }
+    return run(async (flow) => {
+      await flow.updatePassword(password);
+      onBack(email.trim());
+    });
+  }
+
+  const stepTitle = {
+    email: 'Verify your email',
+    authenticator: 'Verify your authenticator',
+    password: 'Set a new password',
+  }[step];
+
+  return (
+    <AdminAuthFrame title="Reset admin password" subtitle={stepTitle}>
+      <div key={step} className="auth-card stack admin-auth-step">
+        {step === 'email' && (
+          <form className="stack" onSubmit={verifyEmail}>
+            <div>
+              <label htmlFor="recovery-email">Registered email</label>
+              <input ref={emailInput} id="recovery-email" type="email" autoComplete="email" value={email} required autoFocus disabled={busy} onChange={(event) => {
+                setEmail(event.target.value);
+                setSent(false);
+                setCode('');
+                setError('');
+              }} />
+            </div>
+            <div>
+              <label htmlFor="recovery-code">Enter the OTP sent to your Gmail</label>
+              <div className="admin-recovery-code-row">
+                <input id="recovery-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} disabled={!sent || busy} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
+                <button type="button" className="btn small" disabled={busy} onClick={sendCode}>{sent ? 'Resend OTP' : 'Send OTP'}</button>
+              </div>
+            </div>
+            {sent && <p className="alert-ok small" role="status">If this email is registered, check your inbox or spam folder for the reset code.</p>}
+            {error && <div className="field-error" role="alert">{error}</div>}
+            <button className="btn primary block" disabled={!sent || busy || code.length < 6}>{busy ? 'Please wait…' : 'Submit'}</button>
+          </form>
+        )}
+        {step === 'authenticator' && (
+          <form className="stack" onSubmit={verifyAuthenticator}>
+            <div>
+              <label htmlFor="recovery-authenticator">Authenticator app code</label>
+              <input id="recovery-authenticator" className="auth-otp-input" inputMode="numeric" maxLength={6} value={code} autoFocus disabled={busy} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
+            </div>
+            {error && <div className="field-error" role="alert">{error}</div>}
+            <button className="btn primary block" disabled={busy || code.length !== 6}>{busy ? 'Verifying…' : 'Verify authenticator code'}</button>
+          </form>
+        )}
+        {step === 'password' && (
+          <form className="stack" onSubmit={savePassword}>
+            <div>
+              <label htmlFor="recovery-password">New password</label>
+              <input id="recovery-password" type="password" autoComplete="new-password" minLength={8} required value={password} autoFocus disabled={busy} onChange={(event) => setPassword(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="recovery-confirm">Confirm new password</label>
+              <input id="recovery-confirm" type="password" autoComplete="new-password" minLength={8} required value={confirmation} disabled={busy} onChange={(event) => setConfirmation(event.target.value)} />
+            </div>
+            {error && <div className="field-error" role="alert">{error}</div>}
+            <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
+          </form>
+        )}
+        <button type="button" className="linkbtn" disabled={busy} onClick={() => onBack()}>Back to admin login</button>
+      </div>
+    </AdminAuthFrame>
+  );
+}
