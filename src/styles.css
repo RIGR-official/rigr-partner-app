@@ -4955,11 +4955,11 @@ label.row:has(input[type=checkbox]:not([role])) {
 
 @media (min-width: 900px) {
   .tw-composer-dock {
-    /* Center the fixed composer in the content area, not in the full viewport. */
-    left: max(calc(200px + 1rem), calc(100px + 50vw - 22rem));
+    /* Keep the composer centered on desktop instead of offsetting it by the sidebar. */
+    left: 50%;
     right: auto;
-    width: min(44rem, calc(100vw - 200px - 2rem));
-    max-width: none;
+    width: min(44rem, calc(100vw - 2rem));
+    transform: translateX(-50%);
   }
 }
 
