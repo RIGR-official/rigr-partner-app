@@ -756,6 +756,24 @@ export function EquipmentForm() {
     }
   };
 
+  const removeAdminMachine = async () => {
+    if (!isAdmin || isNew) return;
+    const ok = await confirm(
+      'Delete machinery permanently?',
+      `Remove ${m.make_model.trim() || 'this machine'} and its owner-visible listing? This cannot be undone.`,
+      'Delete machinery',
+    );
+    if (!ok) return;
+    setBusy('admin-delete'); setErr('');
+    try {
+      await db.from('equipment').delete({ eq: { id } });
+      nav('/app/equipment', { replace: true });
+    } catch (x) {
+      setErr(x.message || 'Could not delete this machine.');
+      setBusy('');
+    }
+  };
+
   // A newly selected replacement is not in `proofs` until Save finishes, but it
   // is already the user's proof choice. Reflect that state in the checklist so
   // the UI does not incorrectly show ownership as incomplete while the upload
@@ -1005,6 +1023,7 @@ export function EquipmentForm() {
         </button>
       )}
       {!isNew && m.status === 'live' && isAdmin && (
+        <>
         <button
           type="button"
           className={`btn block ${m.disabled_by_admin ? '' : 'danger'}`}
@@ -1027,6 +1046,10 @@ export function EquipmentForm() {
         >
           {busy === 'disable' ? '...' : (m.disabled_by_admin ? 'Enable Machine' : 'Disable Machine')}
         </button>
+        <button type="button" className="btn danger block" disabled={!!busy} onClick={removeAdminMachine}>
+          {busy === 'admin-delete' ? '...' : 'Delete machinery'}
+        </button>
+        </>
       )}
     </div>
   );
