@@ -4894,7 +4894,13 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 @media (min-width: 900px) {
-  .community-policy-dock { left: 216px; right: 1rem; bottom: 1rem; }
+  .community-policy-dock {
+    left: calc(200px + 1rem);
+    right: 1rem;
+    max-width: none;
+    margin: 0;
+    bottom: 1rem;
+  }
 }
 
 /* === Reddit-Style Community Thread (.rd-*) === */

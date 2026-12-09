@@ -196,6 +196,7 @@ export function Machines({ me }) {
   const { rows: photos } = useRows('equipment_photos');
   const { rows: proofs } = useRows('equipment_proofs', { order: ['created_at', false] });
   const owners = useOwners();
+  const { rows: aliases } = useRows('alias_pool');
   const [need, dlg] = useReverify();
   const [why, setWhy] = useState({});
   const [whyErr, setWhyErr] = useState({});
@@ -314,7 +315,7 @@ export function Machines({ me }) {
       {pending.length === 0 ? <Empty /> : pending.map((m) => <Card key={m.id} m={m} review />)}
       <h2>Other machines</h2>
       {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <Card key={m.id} m={m} />)}
-      {adding && <AddMachine me={me} owners={[...owners.values()].filter((p) => p.role === 'owner' && p.status === 'approved')} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machinery was registered and approved.'); }} />}
+      {adding && <AddMachine me={me} owners={[...owners.values()].filter((p) => ['owner', 'vendor'].includes(p.role) && p.status === 'approved')} aliases={aliases || []} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machinery was registered and approved.'); }} />}
     </div>
   );
 }
@@ -329,10 +330,20 @@ function FileAdder({ m, me }) {
     </div>
   );
 }
-function AddMachine({ me, owners, onClose, onAdded }) {
+function AddMachine({ me, owners, aliases, onClose, onAdded }) {
   const [f, setF] = useState({ owner_id: owners[0]?.id || '', type: EQUIPMENT_TYPES[0], make_model: '', city: 'Delhi', monthly_rate: '', year: '' });
   const [err, setErr] = useState('');
+  const [ownerSearch, setOwnerSearch] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const username = (owner) => {
+    const alias = aliases.find((a) => a.id === owner?.alias_id)?.alias;
+    return alias ? `@${alias}` : '@username not chosen';
+  };
+  const matches = owners.filter((o) => {
+    const q = ownerSearch.trim().toLowerCase().replace(/^@/, '');
+    if (!q) return true;
+    return username(o).toLowerCase().includes(q) || String(o.business_name || '').toLowerCase().includes(q);
+  });
   const save = async (e) => {
     e.preventDefault(); if (!f.owner_id || !f.make_model.trim()) { setErr('Choose an owner and enter the make and model.'); return; }
     try { const [row] = await db.from('equipment').insert({ ...f, make_model: f.make_model.trim(), monthly_rate: f.monthly_rate ? Number(f.monthly_rate) : null, year: f.year ? Number(f.year) : null, status: 'live', available: true, added_by_admin: true }); await audit(me, 'admin_add_machine', row.id); onAdded(); } catch (x) { setErr(x.message); }
@@ -341,7 +352,15 @@ function AddMachine({ me, owners, onClose, onAdded }) {
     <Sheet title="Add machine for an owner" onClose={onClose}>
       <form onSubmit={save} className="stack">
         <p className="small muted">It will be registered as approved and show in the owner's app straight away, tagged “Added by RIGR”. You can add photos and proof from the machine card.</p>
-        <div><label htmlFor="ao">Owner</label><select id="ao" value={f.owner_id} onChange={set('owner_id')}>{owners.map((o) => <option key={o.id} value={o.id}>{o.business_name} (+{o.mobile})</option>)}</select></div>
+        <div>
+          <label htmlFor="ao-search">Assign to owner username</label>
+          <input id="ao-search" value={ownerSearch} onChange={(e) => setOwnerSearch(e.target.value)} placeholder="Search by @username or business name" />
+          <select id="ao" value={f.owner_id} onChange={set('owner_id')} style={{ marginTop: '.45rem' }}>
+            {matches.length === 0 && <option value="">No matching users</option>}
+            {matches.map((o) => <option key={o.id} value={o.id}>{username(o)} · {o.business_name || 'Owner'}{o.mobile ? ` (+${o.mobile})` : ''}</option>)}
+          </select>
+          {f.owner_id && <div className="small muted" style={{ marginTop: '.35rem' }}>Machine will be assigned to {username(owners.find((o) => o.id === f.owner_id))} and appear in that owner's Equipment section.</div>}
+        </div>
         <div><label htmlFor="at">Type</label><select id="at" value={f.type} onChange={set('type')}>{EQUIPMENT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div><label htmlFor="am">Make and model</label><input id="am" value={f.make_model} onChange={set('make_model')} /></div>
         <div className="grid2"><div><label htmlFor="ac">City</label><select id="ac" value={f.city} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select></div><div><label htmlFor="ar">Monthly rate (₹)</label><input id="ar" type="number" value={f.monthly_rate} onChange={set('monthly_rate')} /></div></div>
