@@ -61,13 +61,13 @@ const useOwners = () => { const { rows } = useRows('profiles'); return useMemo((
 const who = (owners, id) => { const p = owners.get(id); return p ? `${p.business_name || 'Owner'}${p.mobile ? ` (+${p.mobile})` : ''}` : 'Owner'; };
 
 // ------------------------------------------------------------------ owners
-export function Owners({ me }) {
+export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const { rows, reload } = useRows('profiles', { eq: { status: 'pending' } });
   const { rows: docs } = useRows('kyc_documents');
   const { rows: alias } = useRows('alias_pool');
   const [need, dlg] = useReverify();
   const [rej, setRej] = useState({});
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(registrationOnly);
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
@@ -117,6 +117,7 @@ export function Owners({ me }) {
       setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
+      onRegistrationClose?.();
       setAddOk('Vendor is successfully added.');
       setTimeout(() => setAddOk(''), 4000);
       reload?.();
@@ -126,6 +127,38 @@ export function Owners({ me }) {
     }
     setAddBusy(false);
   };
+  const registrationSheet = adding && createPortal(
+    <Sheet title="Add New Registration" onClose={() => { setAdding(false); onRegistrationClose?.(); }}>
+      <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }}>
+        <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
+        <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="10-digit mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
+        <input aria-label="Email" type="email" placeholder="Email (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+        <div className="grid2">
+          <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
+          <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
+        </div>
+        <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <select aria-label="Community Name" value={f.alias_id} onChange={(e) => setF({ ...f, alias_id: e.target.value })}>
+          <option value="">Community Name (optional)</option>
+          {(alias || []).filter((a) => !a.claimed_by).map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
+        </select>
+        <div className="stack" style={{ gap: '.35rem' }}>
+          <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
+          {Object.entries(KYC_LABEL).map(([k, lbl]) => (
+            <label key={k} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
+              <span>{kycFiles[k] ? `✓ ${kycFiles[k].name}` : lbl}</span>
+              <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setKycFiles((s) => ({ ...s, [k]: e.target.files?.[0] || null }))} />
+              <span className="small muted">Upload</span>
+            </label>
+          ))}
+        </div>
+        <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
+        {addErr && <div className="field-error" role="alert">{addErr}</div>}
+        <button className="btn primary block" disabled={addBusy}>{addBusy ? 'Adding...' : 'Add Vendor'}</button>
+      </form>
+    </Sheet>, document.body
+  );
+  if (registrationOnly) return registrationSheet;
   if (!rows) return <Spinner />;
   return (
     <div className="stack">{dlg}{toastEl}
@@ -136,42 +169,7 @@ export function Owners({ me }) {
         )}
       </div>
       {addOk && <div className="alert-ok small">{addOk}</div>}
-      {adding && createPortal(
-        <Sheet title="Add New Registration" onClose={() => setAdding(false)}>
-          <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }}>
-            <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
-            <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="10-digit mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
-            <input aria-label="Email" type="email" placeholder="Email (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-            <div className="grid2">
-              <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
-              <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
-            </div>
-            <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>
-              {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select aria-label="Community Name" value={f.alias_id} onChange={(e) => setF({ ...f, alias_id: e.target.value })}>
-              <option value="">Community Name (optional)</option>
-              {(alias || []).filter((a) => !a.claimed_by).map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
-            </select>
-            <div className="stack" style={{ gap: '.35rem' }}>
-              <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
-              {Object.entries(KYC_LABEL).map(([k, lbl]) => (
-                <label key={k} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
-                  <span>{kycFiles[k] ? `✓ ${kycFiles[k].name}` : lbl}</span>
-                  <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setKycFiles((s) => ({ ...s, [k]: e.target.files?.[0] || null }))} />
-                  <span className="small muted">Upload</span>
-                </label>
-              ))}
-            </div>
-            <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}>
-              <input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update
-            </label>
-            {addErr && <div className="field-error" role="alert">{addErr}</div>}
-            <button className="btn primary block" disabled={addBusy}>{addBusy ? 'Adding...' : 'Add Vendor'}</button>
-          </form>
-        </Sheet>,
-        document.body
-      )}
+      {registrationSheet}
       {rows.length === 0 ? <Empty /> : rows.map((p) => {
         const pan = validPan(p.pan); const g = validGstin(p.gstin || '', p.pan || '');
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
@@ -753,17 +751,17 @@ export function Settings({ me, onlyParking = true }) {
   };
   const setRole = async (p, role) => { if (!(await need())) return; await db.from('profiles').update({ role }, { eq: { id: p.id } }); await audit(me, `role_${role}`, p.id); };
   return (
-    <div className="stack">{dlg}{onlyParking && <h1>Settings</h1>}
+    <div className="stack staff-settings-forms">{dlg}{onlyParking && <h1>Settings</h1>}
       {!onlyParking && (
-        <section className="card stack"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
+        <section className="card stack staff-settings-section"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
           <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
       )}
-      <section className="card stack"><h2>Parking locations</h2>
+      <section className="card stack staff-settings-section"><h2>Parking locations</h2>
         {(locs || []).map((l) => <div key={l.id} className="row between"><span>{l.name} <span className="small muted">{l.address}</span></span><button className="btn small" onClick={() => db.from('parking_locations').update({ active: !l.active }, { eq: { id: l.id } })}>{l.active ? 'Close' : 'Open'}</button></div>)}
         <form onSubmit={addLoc} className="stack"><input aria-label="Yard name" placeholder="Yard name" value={loc.name} onChange={(x) => setLoc({ ...loc, name: x.target.value })} /><input aria-label="Address" placeholder="Address" value={loc.address} onChange={(x) => setLoc({ ...loc, address: x.target.value })} /><input aria-label="Map link" placeholder="Map link (optional)" value={loc.map_url} onChange={(x) => setLoc({ ...loc, map_url: x.target.value })} />
           <div className="grid2"><input aria-label="Slots" type="number" value={loc.slots} onChange={(x) => setLoc({ ...loc, slots: x.target.value })} /><input aria-label="Max days" type="number" value={loc.max_days} onChange={(x) => setLoc({ ...loc, max_days: x.target.value })} /></div><button className="btn small">Add yard</button></form></section>
       {!onlyParking && me.role === 'super_admin' && (
-        <section className="card stack"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email and password.</p>
+        <section className="card stack staff-settings-section"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email and password.</p>
           <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
             <div className="grid2">
               <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
@@ -881,8 +879,8 @@ export function Users({ me }) {
       )}
       <div className="staff-page-heading">
         <div><h1>{showSettings ? 'Staff Settings' : 'Staff'}</h1></div>
-        <button type="button" className={`btn small ${showSettings ? 'primary' : ''}`} onClick={() => setShowSettings((s) => !s)}>
-          {showSettings ? 'Back to Staff' : <><span className="staff-settings-icon">⚙</span> Settings</>}
+        <button type="button" className={`btn small ${showSettings ? 'staff-back-button' : ''}`} onClick={() => setShowSettings((s) => !s)}>
+          {showSettings ? <><span aria-hidden="true">←</span> Back to Staff</> : <><span className="staff-settings-icon">⚙</span> Settings</>}
         </button>
       </div>
       {!showSettings && <div className="staff-stats" aria-label="Staff totals">

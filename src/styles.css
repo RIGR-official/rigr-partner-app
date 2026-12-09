@@ -2123,6 +2123,27 @@ details summary {
   font-size: .64rem;
 }
 
+.staff-page-heading > .btn.staff-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 32px;
+  padding: .35rem .7rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--navy);
+  font-size: .68rem;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(13, 27, 46, .06);
+}
+
+.staff-page-heading > .btn.staff-back-button:hover {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+
 .staff-settings-icon {
   color: var(--orange);
   font-weight: 900;
@@ -2133,6 +2154,36 @@ details summary {
   margin: .1rem 0 0;
   color: var(--muted);
   font-size: .7rem;
+}
+
+.staff-settings-forms {
+  gap: .65rem;
+}
+
+.staff-settings-forms > .staff-settings-section {
+  gap: .55rem;
+  padding: .75rem;
+}
+
+.staff-settings-section > * + * {
+  margin-top: .55rem;
+}
+
+.staff-settings-section h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.staff-settings-section input,
+.staff-settings-section select,
+.staff-settings-section textarea {
+  min-height: 36px;
+  padding: .35rem .6rem;
+}
+
+.staff-settings-section .btn {
+  min-height: 34px;
+  padding: .3rem .7rem;
 }
 
 .staff-stats {

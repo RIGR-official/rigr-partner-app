@@ -22,6 +22,7 @@ export default function Admin() {
   const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh } = useAuth();
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
+  const [registrationOpen, setRegistrationOpen] = useState(false);
   useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
   const [confirm, confirmEl] = useConfirm();
   const handleOut = async () => {
@@ -67,7 +68,10 @@ export default function Admin() {
       </header>
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
         {!tab ? (
-          <AdminDashboard counts={counts} setTab={setTab} />
+          <>
+            <AdminDashboard counts={counts} setTab={setTab} onNewRegistration={() => setRegistrationOpen(true)} />
+            {registrationOpen && <Owners me={profile} registrationOnly onRegistrationClose={() => setRegistrationOpen(false)} />}
+          </>
         ) : current[0] === 'users' ? (
           <div key="users" className="admin-panel"><View me={profile} /></div>
         ) : (
@@ -79,7 +83,7 @@ export default function Admin() {
   );
 }
 
-function AdminDashboard({ counts, setTab }) {
+function AdminDashboard({ counts, setTab, onNewRegistration }) {
   const items = [
     ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
     ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
@@ -92,7 +96,7 @@ function AdminDashboard({ counts, setTab }) {
       <div className="admin-request-grid">
         {items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === 'owners' ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}
       </div>
-      <div className="admin-owner-heading"><h2>Owner Approvals</h2><button type="button" className="btn small primary" onClick={() => setTab('owners')}>+ New Registration</button></div>
+      <div className="admin-owner-heading"><h2>Owner Approvals</h2><button type="button" className="btn small primary" onClick={onNewRegistration}>+ New Registration</button></div>
       <div className="admin-owner-empty">{counts.owners ? <><strong>{counts.owners} owner approval{counts.owners === 1 ? '' : 's'} waiting.</strong><span>Open Owner Approvals to review the pending registrations.</span></> : <><strong>Nothing waiting.</strong><span>All owner registration approvals are up to date.</span></>}</div>
     </section>
   );
