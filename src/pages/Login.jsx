@@ -57,11 +57,15 @@ export default function Login() {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      const session = await db.auth.vendorLogin(email, password);
+      const session = await (method === 'staff' ? db.auth.staffLogin(email, password) : db.auth.vendorLogin(email, password));
       const [vendorProfile] = await db.from('profiles').select({ eq: { id: session.user.id } });
       if (!vendorProfile) {
         await db.auth.signOut();
         throw new Error('Your vendor profile could not be found. Please contact RIGR support.');
+      }
+      if (method === 'staff' && !['admin', 'super_admin'].includes(vendorProfile.role)) {
+        await db.auth.signOut();
+        throw new Error('Staff login is only for Admin and Super Admin accounts.');
       }
       if (vendorProfile.role !== 'admin' && vendorProfile.role !== 'super_admin' && vendorProfile.status !== 'approved') {
         await db.auth.signOut();

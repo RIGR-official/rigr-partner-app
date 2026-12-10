@@ -109,21 +109,23 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         digest_opt_in: !!f.digest_opt_in,
       });
       const row = { id: created.id };
-      for (const [kind, file] of Object.entries(kycFiles)) {
-        if (!file) continue;
+      const selectedDocs = Object.entries(kycFiles).filter(([, file]) => file);
+      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file]) => {
         const path = `${row.id}/${kind}-${Date.now()}-${file.name}`;
         await db.upload('owner-docs', path, file);
         await db.from('kyc_documents').insert({ owner_id: row.id, kind, path });
-      }
-      await audit(me, 'add_vendor_direct', row.id);
+      }));
+      const failedDocs = docResults.filter((result) => result.status === 'rejected').length;
       setF({ business_name: '', mobile: '', email: '', password: '', confirmPassword: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
       onRegistrationClose?.();
-      setAddOk('Vendor is successfully added.');
+      setAddOk(failedDocs
+        ? `Vendor login and profile are saved. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be uploaded; add them from the owner record.`
+        : 'Vendor login and profile are successfully saved.');
       setTimeout(() => setAddOk(''), 4000);
       reload?.();
-      setToast('Vendor successfully added.');
+      setToast(failedDocs ? 'Vendor saved; some documents need uploading.' : 'Vendor successfully added.');
     } catch (err) {
       setAddErr(err.message || 'Could not add vendor.');
     }
