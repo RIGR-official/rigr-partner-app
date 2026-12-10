@@ -4,7 +4,7 @@ import { audit, authed, fail, isStaffRole, json, readJson, sbAdmin, throttle } f
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
-    const ctx = await authed(req, { reportBackendErrors: true });
+    const ctx = await authed(req);
     if (!isStaffRole(ctx, ['admin', 'super_admin', 'kyc'])) return fail(403, 'Staff two-step verification is required to open this document.');
     if (!throttle(`doc:${ctx.user.id}`, 60, 60e3)) return fail(429, 'Slow down.');
     const { bucket, path } = await readJson(req, 1000);

@@ -91,7 +91,7 @@ export default function Parking() {
                 <div key={l.id} className="mp-yard-card mp-yard-info">
                   <div className="mp-yard-meta">
                     <span className="mp-pill-tag">Up to {l.max_days} days</span>
-                    <span className="mp-pill-tag ok">{l.slots || 10} days available</span>
+                    <span className="mp-pill-tag ok">{l.slots} {l.slots === 1 ? 'parking slot' : 'parking slots'}</span>
                   </div>
                   <h3>{l.name}</h3>
                   <p className="small muted" style={{ margin: 0 }}>{l.address}</p>

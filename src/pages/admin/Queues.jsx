@@ -568,14 +568,27 @@ export function Operator({ me }) {
 export function Parking({ me }) {
   const { rows } = useRows('parking_requests', { eq: { status: 'requested' } });
   const { rows: assigned } = useRows('parking_requests', { eq: { status: 'approved' }, order: ['created_at', false] });
-  const { rows: locs } = useRows('parking_locations');
+  const { rows: locs, reload: reloadLocations, error: locationError } = useRows('parking_locations');
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
   const [note, setNote] = useState({});
+  const [showAddLocation, setShowAddLocation] = useState(false);
+  const [, setToast, toastEl] = useToast();
   const set = async (r, status) => { await db.from('parking_requests').update({ status, admin_note: note[r.id] || null, ...(status === 'approved' ? { assigned_at: new Date().toISOString() } : {}) }, { eq: { id: r.id } }); await audit(me, `parking_${status}`, r.id); notify(r.owner_id, status === 'approved' ? 'Your parking request is approved.' : 'Your parking request was declined.'); };
   if (!rows) return <Spinner />;
   return (
-    <div className="stack"><h1>Parking requests</h1>
+    <div className="stack">{toastEl}
+      <div className="row between wrap-r">
+        <h1>Parking requests</h1>
+        <button type="button" className="btn primary small" onClick={() => setShowAddLocation(true)}>+ Add parking location</button>
+      </div>
+      {showAddLocation && <Sheet title="Add free parking location" onClose={() => setShowAddLocation(false)}>
+        <ParkingLocationForm onSaved={() => {
+          setShowAddLocation(false);
+          reloadLocations();
+          setToast('Parking location added to the Free Parking list.');
+        }} />
+      </Sheet>}
       {rows.length === 0 ? <Empty /> : rows.map((r) => (
         <article key={r.id} className="card stack">
           <strong>{locs?.find((l) => l.id === r.location_id)?.name}</strong>
@@ -596,8 +609,90 @@ export function Parking({ me }) {
           </div>
         </article>
       ))}
+      <section className="card stack">
+        <h2>Free parking locations</h2>
+        <ParkingLocationList rows={locs} error={locationError} reload={reloadLocations} />
+      </section>
     </div>
   );
+}
+
+function ParkingLocationForm({ onSaved }) {
+  const [location, setLocation] = useState({ name: '', address: '', map_url: '', slots: 10, max_days: 7 });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const change = (field) => (event) => setLocation((current) => ({ ...current, [field]: event.target.value }));
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const { name, address, map_url } = Object.fromEntries(
+      ['name', 'address', 'map_url'].map((key) => [key, location[key].trim()])
+    );
+    const slots = Number(location.slots);
+    const max_days = Number(location.max_days);
+    if (!name || !address || !Number.isInteger(slots) || slots < 1 || !Number.isInteger(max_days) || max_days < 1) {
+      setError('Enter a yard name, address, and positive whole numbers for slots and days.');
+      return;
+    }
+    if (map_url && !/^https?:\/\//i.test(map_url)) {
+      setError('Enter a map link starting with https:// or http://.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const [saved] = await db.from('parking_locations').insert({ name, address, map_url: map_url || null, slots, max_days, active: true });
+      if (!saved?.id) throw new Error('Could not confirm the parking location was saved.');
+      setLocation({ ...location, name: '', address: '', map_url: '' });
+      onSaved?.();
+    } catch (err) {
+      setError(err.message || 'Could not save the parking location.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <form onSubmit={save} className="stack">
+    <input aria-label="Yard name" placeholder="Yard name" value={location.name} onChange={change('name')} required />
+    <input aria-label="Address" placeholder="Address" value={location.address} onChange={change('address')} required />
+    <input aria-label="Map link" type="url" placeholder="Map link (optional)" value={location.map_url} onChange={change('map_url')} />
+    <div className="grid2">
+      <label>Parking slots<input type="number" min={1} max={2147483647} value={location.slots} onChange={change('slots')} required /></label>
+      <label>Maximum stay (days)<input type="number" min={1} max={2147483647} value={location.max_days} onChange={change('max_days')} required /></label>
+    </div>
+    {error && <div className="field-error" role="alert">{error}</div>}
+    <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Add yard'}</button>
+  </form>;
+}
+
+function ParkingLocationList({ rows, error, reload }) {
+  const [busyId, setBusyId] = useState(null);
+  const [actionError, setActionError] = useState('');
+  const toggle = async (location) => {
+    setBusyId(location.id);
+    setActionError('');
+    try {
+      const [saved] = await db.from('parking_locations').update({ active: !location.active }, { eq: { id: location.id } });
+      if (!saved?.id) throw new Error('Could not confirm the parking location was updated.');
+      await reload();
+    } catch (err) {
+      setActionError(err.message || 'Could not update the parking location.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+  return <>
+    {(error || actionError) && <div className="field-error" role="alert">{actionError || error}</div>}
+    {!rows && !error && <Spinner />}
+    {rows?.length === 0 && <p className="small muted">No parking locations yet.</p>}
+    {rows?.map((location) => <div key={location.id} className="row between wrap-r">
+      <div><strong>{location.name}</strong><div className="small muted">{location.address} · {location.slots} slots · {location.active ? 'Open' : 'Closed'}</div></div>
+      <button type="button" className="btn small" disabled={busyId !== null} onClick={() => toggle(location)}>
+        {busyId === location.id ? 'Saving…' : location.active ? 'Close yard' : 'Reopen yard'}
+      </button>
+    </div>)}
+  </>;
 }
 
 // ------------------------------------------------------------------ flagged chat
@@ -834,7 +929,7 @@ function AddOrder({ me, owners, machines, onClose }) {
 
 // ------------------------------------------------------------------ settings
 export function Settings({ me, onlyParking = true }) {
-  const { rows: locs } = useRows('parking_locations');
+  const { rows: locs, reload: reloadLocations, error: locationError } = useRows('parking_locations');
   const { rows: enq } = useRows('enquiry_weekly', { order: ['week_start', false], limit: 30 });
   const { rows: pool } = useRows('alias_pool');
   const { rows: staff } = useRows('profiles');
@@ -842,7 +937,7 @@ export function Settings({ me, onlyParking = true }) {
   const { rows: lim } = useRows('app_settings');
   const saveLimit = async (k, v) => { const n = String(Math.max(0, Number(v) || 0)); await db.from('app_settings').delete({ eq: { key: k } }); await db.from('app_settings').insert({ key: k, value: n }); await audit(me, 'set_limit', `${k}=${n}`); };
   const [msg, setMsg] = useState('');
-  const [loc, setLoc] = useState({ name: '', address: '', map_url: '', slots: 10, max_days: 7 });
+  const [locationMessage, setLocationMessage] = useState('');
   const [e, setE] = useState({ category: EQUIPMENT_TYPES[0], week_start: new Date().toISOString().slice(0, 10), total: '' });
 
   // Two columns: every word in column A is joined to every word in column B (200 x 200 = 40,000 names).
@@ -867,7 +962,6 @@ export function Settings({ me, onlyParking = true }) {
     await audit(me, 'import_aliases', `${rows.length}`);
     setMsg(`${a.size && b.size ? `${a.size} x ${b.size} words. ` : ''}Added ${rows.length} new names. Skipped ${skipped} that already exist or are invalid. Names already taken by owners were not touched.`);
   };
-  const addLoc = async (ev) => { ev.preventDefault(); if (!loc.name.trim()) return; await db.from('parking_locations').insert({ ...loc, slots: Number(loc.slots), max_days: Number(loc.max_days), active: true }); setLoc({ ...loc, name: '', address: '', map_url: '' }); };
   const saveEnq = async (ev) => { ev.preventDefault(); if (e.total === '') return; await db.from('enquiry_weekly').delete({ eq: { category: e.category, week_start: e.week_start } }); await db.from('enquiry_weekly').insert({ category: e.category, week_start: e.week_start, total: Number(e.total) }); await audit(me, 'set_enquiries', e.category); setE({ ...e, total: '' }); };
   const [newAdm, setNewAdm] = useState({ email: '', password: '', mobile: '', role: 'admin' });
   const [admMsg, setAdmMsg] = useState('');
@@ -900,9 +994,13 @@ export function Settings({ me, onlyParking = true }) {
           <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
       )}
       <section className="card stack staff-settings-section"><h2>Parking locations</h2>
-        {(locs || []).map((l) => <div key={l.id} className="row between"><span>{l.name} <span className="small muted">{l.address}</span></span><button className="btn small" onClick={() => db.from('parking_locations').update({ active: !l.active }, { eq: { id: l.id } })}>{l.active ? 'Close' : 'Open'}</button></div>)}
-        <form onSubmit={addLoc} className="stack"><input aria-label="Yard name" placeholder="Yard name" value={loc.name} onChange={(x) => setLoc({ ...loc, name: x.target.value })} /><input aria-label="Address" placeholder="Address" value={loc.address} onChange={(x) => setLoc({ ...loc, address: x.target.value })} /><input aria-label="Map link" placeholder="Map link (optional)" value={loc.map_url} onChange={(x) => setLoc({ ...loc, map_url: x.target.value })} />
-          <div className="grid2"><input aria-label="Slots" type="number" value={loc.slots} onChange={(x) => setLoc({ ...loc, slots: x.target.value })} /><input aria-label="Max days" type="number" value={loc.max_days} onChange={(x) => setLoc({ ...loc, max_days: x.target.value })} /></div><button className="btn small">Add yard</button></form></section>
+        <ParkingLocationList rows={locs} error={locationError} reload={reloadLocations} />
+        <ParkingLocationForm onSaved={() => {
+          reloadLocations();
+          setLocationMessage('Parking location added to the Free Parking list.');
+        }} />
+        {locationMessage && <div className="alert-ok" role="status">{locationMessage}</div>}
+      </section>
       {!onlyParking && me.role === 'super_admin' && (
         <section className="card stack staff-settings-section"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email and password.</p>
           <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
