@@ -17,6 +17,7 @@ export function ForgotVendorPassword() {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
+  const canVerifyCode = code.length >= 4 && code.length <= 10;
   useEffect(() => () => {
     recovery.current?.then((client) => client.close()).catch(() => {});
   }, []);
@@ -35,6 +36,7 @@ export function ForgotVendorPassword() {
       return;
     }
     const resend = event.nativeEvent.submitter?.value === 'resend';
+    if (step === 'code' && !resend && !canVerifyCode) return;
     setBusy(true);
     try {
       recovery.current ??= db.auth.createVendorPasswordRecovery();
@@ -59,13 +61,13 @@ export function ForgotVendorPassword() {
   return <RecoveryFrame title={step === 'password' ? 'Set a new password' : 'Forgot password?'} subtitle={subtitle}>
     <form className="stack" onSubmit={submit}>
       {step === 'email' && <div><label htmlFor="forgot-vendor-email">Registered email</label><input id="forgot-vendor-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>}
-      {step === 'code' && <div><label htmlFor="vendor-recovery-code">Email code</label><input id="vendor-recovery-code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} maxLength={6} /></div>}
+      {step === 'code' && <div><label htmlFor="vendor-recovery-code">Email code</label><input id="vendor-recovery-code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 10))} /></div>}
       {step === 'password' && <>
         <div><label htmlFor="forgot-vendor-password">New password</label><input id="forgot-vendor-password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} /></div>
         <div><label htmlFor="forgot-vendor-confirm">Confirm new password</label><input id="forgot-vendor-confirm" type="password" autoComplete="new-password" required minLength={8} value={confirmation} onChange={(e) => setConfirmation(e.target.value)} /></div>
       </>}
       {error && <div className="field-error" role="alert">{error}</div>}
-      <button className="btn primary block" disabled={busy || (step === 'code' && code.length !== 6)}>{busy ? 'Please wait…' : { email: 'Send OTP', code: 'Verify OTP', password: 'Update password' }[step]}</button>
+      <button className="btn primary block" disabled={busy || (step === 'code' && !canVerifyCode)}>{busy ? 'Please wait…' : { email: 'Send OTP', code: 'Verify OTP', password: 'Update password' }[step]}</button>
       {step === 'code' && <div className="row wrap-r">
         <button type="submit" value="resend" className="btn small" disabled={busy}>Resend OTP</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => { setStep('email'); setError(''); }}>Change email</button>
