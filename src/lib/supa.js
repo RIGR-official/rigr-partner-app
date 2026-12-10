@@ -59,12 +59,17 @@ async function callFn(name, body) {
   }
   if (res.status === 404 && !json) {
     const hint = import.meta.env.DEV
-      ? ' Vite does not run the Node.js API functions; start the app with `npx vercel dev` to test chat locally.'
+      ? ' Restart `npm run dev` to load the local Node.js API handler.'
       : ' Confirm this deployment includes api/[...route].js and server/routes/post.js, then redeploy the latest commit.';
     throw new Error(`The ${name} API route could not be reached.${hint}`);
   }
   if (!json && res.ok) throw new Error(`The ${name} API route returned an unexpected response. Check the Vercel route and deployment logs.`);
-  if (!res.ok && !json?.verdict) throw new Error(json?.error || `Request failed (${res.status})`);
+  if (!res.ok && !json?.verdict) {
+    const message = json?.error || (res.status >= 500
+      ? `The ${name} server function failed (${res.status}). Check the Vercel Function logs for this request.`
+      : `Request failed (${res.status})`);
+    throw new Error(message);
+  }
   return json;
 }
 
@@ -104,16 +109,10 @@ export const supa = {
       return unwrap(await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })).session;
     },
     async vendorSignUp(email, password, registration) {
-      const { data, error } = await sb.auth.signUp({
-        email: email.trim().toLowerCase(),
-        password,
-        options: {
-          emailRedirectTo: `${window.location.origin}/register?email-signup=1`,
-          data: { rigr_vendor_email_login: true, rigr_registration: registration },
-        },
-      });
-      if (error) throw new Error(error.message);
-      return data;
+      const normalizedEmail = email.trim().toLowerCase();
+      try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
+      await callFn('register-vendor', { email: normalizedEmail, password, registration });
+      return unwrap(await sb.auth.signInWithPassword({ email: normalizedEmail, password }));
     },
     async setVendorCredentials(email, password) {
       const { data, error } = await sb.auth.updateUser(

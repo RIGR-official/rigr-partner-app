@@ -39,7 +39,11 @@ export async function POST(req) {
     // about one message per 3 seconds, and a daily cap
     if (!throttle(`post:${user.id}`, 1, 2500)) return fail(429, 'Please wait a moment between messages.');
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
-    const { count } = await sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since);
+    const { count, error: logReadError } = await sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since);
+    if (logReadError) {
+      console.error('Community post limit lookup failed', { code: logReadError.code, message: logReadError.message });
+      return fail(503, 'Chat storage is not ready. Check the post_log table in Supabase.');
+    }
     if ((count || 0) >= DAILY_CAP) return fail(429, 'You have reached today\'s message limit.');
 
     // Resolve the destination room or the specific thread being replied to.
@@ -100,7 +104,11 @@ export async function POST(req) {
     const communityId = room || thread?.room_id || String(b.roomId || '');
     const communityLabel = COMMUNITY_LABELS[communityId] || 'Community';
     const verdict = await moderate(title ? `${title}\n${text}` : text, (mine || []).map((m) => m.body).reverse(), `Community section: ${communityLabel}. General city/region discussion is allowed here; exact personal locations are not.`);
-    await sb.from('moderation_events').insert({ author_id: user.id, masked_text: verdict.v === 'allow' ? null : maskText(text), verdict: verdict.v, category: verdict.c });
+    const { error: moderationLogError } = await sb.from('moderation_events').insert({ author_id: user.id, masked_text: verdict.v === 'allow' ? null : maskText(text), verdict: verdict.v, category: verdict.c });
+    if (moderationLogError) {
+      console.error('Community moderation event write failed', { code: moderationLogError.code, message: moderationLogError.message });
+      return fail(503, 'Chat moderation storage is not ready. Check the moderation_events table in Supabase.');
+    }
     if (verdict.v === 'block') {
       if (verdict.c === 'abuse' || verdict.c === 'sexual') {
         const strikes = (profile.strikes || 0) + 1;
@@ -119,7 +127,10 @@ export async function POST(req) {
       // A stable primary key makes simultaneous first sends share one channel.
       const channelId = createHash('sha256').update(`rigr-channel:${room}:${channel}`).digest('hex').slice(0, 32);
       const { error } = await sb.from(tbl.threads).upsert({ id: channelId, room_id: room, title: channel, body: `${channel} discussion`, kind: 'post', status: 'ok' }, { onConflict: 'id', ignoreDuplicates: true });
-      if (error) return fail(500, 'Could not start the chat.');
+      if (error) {
+        console.error('Community channel creation failed', { table: tbl.threads, code: error.code, message: error.message });
+        return fail(503, 'Could not open this chat. Check that the community tables are installed in Supabase.');
+      }
       const { data } = await sb.from(tbl.threads).select('id, author_id, replies_locked').eq('id', channelId).eq('status', 'ok').maybeSingle();
       if (!data || data.replies_locked) return fail(403, 'Replies are locked or this chat is unavailable.');
       thread = data;
@@ -128,14 +139,24 @@ export async function POST(req) {
     let id;
     if (title) {
       const { data, error } = await sb.from(tbl.threads).insert({ room_id: room, author_id: user.id, title, body: text, kind: 'post', status }).select('id').single();
-      if (error) return fail(500, 'Could not post.');
+      if (error) {
+        console.error('Community thread insert failed', { table: tbl.threads, code: error.code, message: error.message });
+        return fail(503, 'Could not save the post. Check the community database tables in Supabase.');
+      }
       id = data.id;
     } else {
       const { data, error } = await sb.from(tbl.messages).insert({ thread_id: thread.id, parent_id: parent?.id || null, author_id: user.id, body: text, status, tagged }).select('id').single();
-      if (error) return fail(500, 'Could not post.');
+      if (error) {
+        console.error('Community message insert failed', { table: tbl.messages, code: error.code, message: error.message });
+        return fail(503, 'Could not save the message. Check the community database tables in Supabase.');
+      }
       id = data.id;
     }
-    await sb.from('post_log').insert({ user_id: user.id });
+    const { error: logWriteError } = await sb.from('post_log').insert({ user_id: user.id });
+    if (logWriteError) {
+      console.error('Community post limit write failed', { code: logWriteError.code, message: logWriteError.message });
+      return fail(503, 'Chat message saved, but the message limit could not be recorded. Check the post_log table in Supabase.');
+    }
 
     if (status === 'ok' && thread) {
       const want = new Set([...tagged, thread.author_id, parent?.author_id].filter((x) => x && x !== user.id));
@@ -155,6 +176,6 @@ export async function POST(req) {
       code: e?.code,
       status: e?.status,
     });
-    return fail(e.status || 500, e.status ? e.message : 'Something went wrong.');
+    return fail(e.status || 500, e.status ? e.message : 'Chat could not be completed. Check the Vercel Function logs for “Community post handler failed”.');
   }
 }

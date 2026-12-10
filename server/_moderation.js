@@ -28,6 +28,7 @@ export async function underCap() {
   const month = new Date().toISOString().slice(0, 7);
   const { data: allowed, error } = await sbAdmin().rpc('increment_usage_counter', { p_month: month, p_cap: cap });
   if (!error && typeof allowed === 'boolean') return allowed;
+  if (error) console.error('Moderation usage RPC failed', { code: error.code, message: error.message });
   const { data } = await sbAdmin().from('usage_counter').select('calls').eq('month', month).maybeSingle();
   if ((data?.calls || 0) >= cap) return false;
   await sbAdmin().from('usage_counter').upsert({ month, calls: (data?.calls || 0) + 1 });

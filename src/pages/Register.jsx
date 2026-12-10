@@ -44,9 +44,10 @@ export default function Register() {
     return () => window.removeEventListener('popstate', onBack);
   }, [profile?.status]);
   if (loading) return <div className="wrap"><Spinner /></div>;
-  if (registrationFinishing) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={() => setRegistrationFinishing(false)} />;
+  const finishInitialRegistration = () => { setStep(2); setRegistrationFinishing(false); };
+  if (registrationFinishing) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={finishInitialRegistration} />;
   if (session && !profile && session.user?.user_metadata?.rigr_registration) return <ProvisionEmailSignup session={session} refresh={refresh} />;
-  if (!session || !profile) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={() => setRegistrationFinishing(false)} />;
+  if (!session || !profile) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={finishInitialRegistration} />;
   const emailLoginReady = !!session?.user?.user_metadata?.rigr_vendor_email_login;
   if (profile?.status === 'approved' && emailLoginReady) return <Navigate to="/app/equipment" replace />;
   if (profile?.status === 'approved') return <VendorEmailSetup profile={profile} refresh={refresh} nav={nav} />;
@@ -80,7 +81,6 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
-  const [emailConfirmationSent, setEmailConfirmationSent] = useState(false);
   const [verifiedId, setVerifiedId] = useState('');
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -142,29 +142,30 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
         gstin: details.gstin.trim().toUpperCase(), mobile: null,
       });
       const id = signup?.user?.id || signup?.session?.user?.id;
-      if (signup?.session && id) {
-        await persistSignupProfile(id, email, {
-          mobile: null, business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
-          gstin: details.gstin.trim().toUpperCase(),
-        });
-        await refresh(); onComplete();
-      } else {
-        setEmailConfirmationSent(true);
-        onFinishing(false);
-      }
+      if (!signup?.session || !id) throw new Error('The account was created but could not be signed in. Please try logging in.');
+      await persistSignupProfile(id, email, {
+        mobile: null, business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
+        gstin: details.gstin.trim().toUpperCase(),
+      });
+      await refresh(); onComplete();
     } catch (err) {
       setError(err.message || 'Could not create your account.');
       onFinishing(false);
     } finally { setBusy(false); }
   };
   const updateDetail = (key) => (event) => setDetails((current) => ({ ...current, [key]: event.target.value }));
+  const updateMobile = (event) => {
+    let digits = event.target.value.replace(/\D/g, '');
+    if (digits.startsWith('91') && digits.length > 10) digits = digits.slice(2);
+    else if (digits.startsWith('0') && digits.length > 10) digits = digits.slice(1);
+    setDetails((current) => ({ ...current, mobile: digits.slice(0, 10) }));
+  };
   const validPhone = !!normMobile(details.mobile);
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><form className="auth-card stack" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
-    {emailConfirmationSent && <div className="alert-ok" role="status">Check your email to confirm your account. After confirming, you’ll return here to continue registration.</div>}
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
     <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN</label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
-    <div><label htmlFor="register-mobile">Mobile number <span className="muted small">(optional)</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateDetail('mobile')} /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Leave blank to register with email only.</p></div>
+    <div><label htmlFor="register-mobile">Mobile number <span className="muted small">(optional)</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Leave blank to register with email only.</p></div>
     {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /></div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
     <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
@@ -172,9 +173,10 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     <div><label htmlFor="register-confirm-password">Confirm password</label><input id="register-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></div>
     <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} style={{ marginTop: 4 }} /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
     {error && <div className="field-error" role="alert">{error}</div>}
+    {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
     {sent && !verifiedId && <button className="btn primary block" disabled={busy || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
     {verifiedId && <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Continue registration'}</button>}
-    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy || emailConfirmationSent} onClick={registerByEmail}>{busy ? 'Creating account…' : emailConfirmationSent ? 'Confirmation email sent' : 'Register with email only'}</button>}
+    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy} onClick={registerByEmail}>{busy ? 'Creating account…' : 'Register with email only'}</button>}
     <Link className="login-back-link" to="/login">Back to login</Link>
   </form></main></div>;
 }
