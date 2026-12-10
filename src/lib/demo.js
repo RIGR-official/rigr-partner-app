@@ -272,7 +272,12 @@ export const demo = {
       save(d); emit('profiles');
       return { id };
     },
-    async requestVendorPasswordReset() { throw new Error('Password reset email requires Supabase Auth and SMTP. Use WhatsApp OTP in Demo Mode.'); },
+    async createVendorPasswordRecovery() {
+      return {
+        async sendCode() { throw new Error('Email recovery requires Supabase Auth and SMTP. Use WhatsApp OTP in Demo Mode.'); },
+        async close() {},
+      };
+    },
     async updateVendorPassword(password) {
       const d = load();
       const id = sessionUser();

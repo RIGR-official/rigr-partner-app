@@ -146,10 +146,33 @@ export const supa = {
       if (error) throw new Error(error.message);
       return data.user;
     },
-    async requestVendorPasswordReset(email) {
-      return unwrap(await sb.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-        redirectTo: `${window.location.origin}/reset-password`,
-      }));
+    createVendorPasswordRecovery() {
+      const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'rigr-vendor-password-recovery' },
+      });
+      let verified = false;
+      return {
+        async sendCode(email) {
+          unwrap(await client.auth.resetPasswordForEmail(email));
+        },
+        async verifyCode(email, token) {
+          verified = false;
+          const { user, session } = unwrap(await client.auth.verifyOtp({ email, token, type: 'recovery' }));
+          if (!user || !session) throw new Error('Request a new email code.');
+          const profile = unwrap(await client.from('profiles').select('role').eq('id', user.id).maybeSingle());
+          if (!['owner', 'vendor'].includes(profile?.role)) throw new Error('Use the recovery screen for your account type.');
+          verified = true;
+        },
+        async updatePassword(password) {
+          if (!verified) throw new Error('Verify your email code first.');
+          unwrap(await client.auth.updateUser({ password }));
+          verified = false;
+        },
+        async close() {
+          try { await client.auth.signOut({ scope: 'local' }); }
+          finally { await client.auth.dispose(); }
+        },
+      };
     },
     async updateVendorPassword(password) {
       return unwrap(await sb.auth.updateUser({ password }));
