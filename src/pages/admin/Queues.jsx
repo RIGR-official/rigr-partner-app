@@ -36,21 +36,43 @@ function ReverifyDialog({ onDone }) {
     </Sheet>
   );
 }
-async function openDoc(need, bucket, path) {
-  // Open synchronously from the click event so popup blockers do not reject
-  // the tab while MFA and the signed URL are being requested.
-  const tab = window.open('', '_blank');
-  if (tab) tab.opener = null;
-  try {
-    if (!(await need())) { tab?.close(); return; }
-    const r = await db.callFn('doc-url', { bucket, path }); // short-lived link; every view is logged on the server
-    if (r.url && tab) tab.location.href = r.url;
-    else if (r.url) window.open(r.url, '_blank', 'noopener');
-    else tab?.close();
-  } catch (error) {
-    tab?.close();
-    throw error;
-  }
+function useDocumentPreview({ openDirectly = false } = {}) {
+  const [need, verifyDialog] = useReverify();
+  const [preview, setPreview] = useState(null);
+  const busy = useRef(false);
+  const open = async (bucket, path) => {
+    if (busy.current) return;
+    busy.current = true;
+    let tab;
+    try {
+      if (openDirectly) {
+        tab = window.open('about:blank', '_blank');
+        if (tab) {
+          tab.opener = null;
+          tab.document.title = 'Opening document';
+          tab.document.body.textContent = 'Preparing document…';
+        }
+      } else if (!(await need())) return;
+      setPreview(tab ? null : { loading: true });
+      const result = await db.callFn('doc-url', { bucket, path });
+      if (!result?.url) throw new Error('The server did not return a document link.');
+      if (tab && !tab.closed) tab.location.replace(result.url);
+      else setPreview({ url: result.url });
+    } catch (error) {
+      tab?.close();
+      setPreview({ error: error.message || 'Could not open the document.' });
+    } finally {
+      busy.current = false;
+    }
+  };
+  const dialog = verifyDialog || (preview && <Sheet title="Uploaded document"
+    closeDisabled={preview.loading} onClose={() => setPreview(null)}>
+    {preview.loading && <p role="status">Preparing document…</p>}
+    {preview.error && <div className="field-error" role="alert">{preview.error}</div>}
+    {preview.url && <a className="btn primary block" href={preview.url} target="_blank" rel="noopener noreferrer"
+      onClick={() => setPreview(null)}>Open document in new tab</a>}
+  </Sheet>);
+  return [open, dialog];
 }
 function Img({ path }) {
   const [u, setU] = useState('');
@@ -66,7 +88,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const { rows: docs } = useRows('kyc_documents');
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
   const [availableAliases, setAvailableAliases] = useState([]);
-  const [need, dlg] = useReverify();
+  const [openDoc, dlg] = useDocumentPreview();
   const [rej, setRej] = useState({});
   const [adding, setAdding] = useState(registrationOnly);
   useEffect(() => {
@@ -222,7 +244,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
           <article key={p.id} className="card stack">
             <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin}</span><Chip kind={g ? 'bad' : 'ok'}>{g ? 'check failed' : 'check ok'}</Chip>{p.email && <span>{p.email}</span>}</div>
-            <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc(need, 'owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
+            <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
             <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < 4} onClick={() => approve(p)}>Approve</button>
               <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
               <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>
@@ -239,8 +261,7 @@ export function Machines({ me }) {
   const { rows: photos } = useRows('equipment_photos');
   const { rows: proofs } = useRows('equipment_proofs', { order: ['created_at', false] });
   const owners = useOwners();
-  const { rows: aliases } = useRows('alias_pool');
-  const [need, dlg] = useReverify();
+  const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [why, setWhy] = useState({});
   const [whyErr, setWhyErr] = useState({});
   const [busyId, setBusyId] = useState('');
@@ -307,7 +328,7 @@ export function Machines({ me }) {
         </div>
 
         {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="Open document in a new tab" className="btn small" onClick={() => openDoc(need, 'machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
+        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="View uploaded document" className="btn small" onClick={() => openDoc('machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
         {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
           const baseKind = p.kind.replace('_pending', '');
           return (
@@ -358,7 +379,7 @@ export function Machines({ me }) {
       {pending.length === 0 ? <Empty /> : pending.map((m) => <Card key={m.id} m={m} review />)}
       <h2>Other machines</h2>
       {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <Card key={m.id} m={m} />)}
-      {adding && <AddMachine me={me} owners={[...owners.values()].filter((p) => ['owner', 'vendor'].includes(p.role) && p.status === 'approved')} aliases={aliases || []} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machinery was registered and approved.'); }} />}
+      {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machinery was registered and approved.'); }} />}
     </div>
   );
 }
@@ -373,7 +394,7 @@ function FileAdder({ m, me }) {
     </div>
   );
 }
-function AddMachine({ me, owners, aliases, onClose, onAdded }) {
+function AddMachine({ me, onClose, onAdded }) {
   const [f, setF] = useState({ owner_id: '', type: EQUIPMENT_TYPES[0], make_model: '', city: 'Delhi', monthly_rate: '', year: '' });
   const [err, setErr] = useState('');
   const [ownerSearch, setOwnerSearch] = useState('');
@@ -381,13 +402,30 @@ function AddMachine({ me, owners, aliases, onClose, onAdded }) {
   const pickerRef = useRef(null);
   const triggerRef = useRef(null);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const vendors = useMemo(() => {
-    const usernames = new Map(aliases.map((entry) => [entry.id, entry.alias]));
-    return owners.flatMap((owner) => {
-      const username = usernames.get(owner.alias_id)?.trim().replace(/^@+/, '');
-      return username ? [{ id: owner.id, username }] : [];
-    }).sort((a, b) => a.username.localeCompare(b.username));
-  }, [owners, aliases]);
+  const [vendors, setVendors] = useState([]);
+  const [vendorLoad, setVendorLoad] = useState('loading');
+  const [vendorRetry, setVendorRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const options = [];
+        for (let offset = 0; active; offset += 500) {
+          const page = await db.rpc('machine_vendor_usernames', { page_offset: offset });
+          options.push(...page);
+          if (page.length < 500) break;
+        }
+        if (active) {
+          setVendors(options);
+          setVendorLoad('ready');
+        }
+      } catch {
+        if (active) setVendorLoad('error');
+      }
+    };
+    load();
+    return () => { active = false; };
+  }, [vendorRetry]);
   const selectedVendor = vendors.find((vendor) => vendor.id === f.owner_id);
   const query = ownerSearch.trim().toLowerCase().replace(/^@+/, '');
   const matches = vendors.filter((vendor) => vendor.username.toLowerCase().includes(query));
@@ -428,7 +466,13 @@ function AddMachine({ me, owners, aliases, onClose, onAdded }) {
                 onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
             </div>
             <div className="machine-owner-options" role="group" aria-label="Assigned vendor usernames">
-              {matches.length ? matches.map((vendor) => (
+              {vendorLoad === 'loading' ? <p className="machine-owner-empty" role="status">Loading assigned usernames…</p>
+                : vendorLoad === 'error' ? <div className="machine-owner-empty" role="alert">
+                  Could not load assigned usernames. <button type="button" className="btn small" onClick={() => {
+                    setVendorLoad('loading');
+                    setVendorRetry((attempt) => attempt + 1);
+                  }}>Retry</button>
+                </div> : matches.length ? matches.map((vendor) => (
                 <button key={vendor.id} type="button" className="machine-owner-option" aria-pressed={vendor.id === f.owner_id}
                   onClick={() => {
                     setF((current) => ({ ...current, owner_id: vendor.id }));

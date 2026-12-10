@@ -311,6 +311,15 @@ export const demo = {
   async rpc(name, args = {}) {
     const d = load();
     const me = sessionUser();
+    if (name === 'machine_vendor_usernames') {
+      if (!d.profiles.some((profile) => profile.id === me && ['admin', 'super_admin'].includes(profile.role))) return [];
+      const offset = args.page_offset || 0;
+      return d.profiles.flatMap((profile) => {
+        if (!['owner', 'vendor'].includes(profile.role) || profile.status !== 'approved') return [];
+        const username = d.alias_pool.find((entry) => entry.id === profile.alias_id)?.alias?.trim().replace(/^@+/, '');
+        return username ? [{ id: profile.id, username }] : [];
+      }).sort((a, b) => a.username.localeCompare(b.username)).slice(offset, offset + 500);
+    }
     if (name === 'submit_blocked_message_feedback') {
       const feedback = String(args.p_text || '').trim();
       if (!d.profiles.some((p) => p.id === me && p.status === 'approved') || !feedback || feedback.length > 526) throw new Error('Could not send feedback.');
