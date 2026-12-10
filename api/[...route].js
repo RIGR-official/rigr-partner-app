@@ -6,10 +6,13 @@ import { randomUUID } from 'node:crypto';
 import routeMap from '../server/routes/index.js';
 
 export default async function handler(request) {
-  const pathname = new URL(request.url).pathname;
-  const name = pathname.replace(/^\/api\//, '').replace(/\/$/, '');
+  let name = 'unknown';
   const requestId = randomUUID();
   try {
+    // Vercel may provide a relative URL such as `/api/post?route=post`.
+    // A fixed base is sufficient because routing only uses the pathname.
+    const pathname = new URL(request.url, 'https://rigr.invalid').pathname;
+    name = pathname.replace(/^\/api\//, '').replace(/\/$/, '') || 'unknown';
     const route = routeMap[name];
     if (!route) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'content-type': 'application/json' } });
     const method = request.method.toUpperCase();
