@@ -5,7 +5,17 @@
 import { randomUUID } from 'node:crypto';
 import routeMap from '../server/routes/index.js';
 
-export default async function handler(request) {
+export default async function handler(request, response) {
+  const isNode = typeof response?.setHeader === 'function' && typeof response?.end === 'function';
+  const result = await dispatch(request);
+  if (!isNode) return result;
+
+  response.statusCode = result.status;
+  result.headers.forEach((value, key) => response.setHeader(key, value));
+  response.end(Buffer.from(await result.arrayBuffer()));
+}
+
+async function dispatch(request) {
   let name = 'unknown';
   const requestId = randomUUID();
   try {
@@ -13,12 +23,29 @@ export default async function handler(request) {
     // A fixed base is sufficient because routing only uses the pathname.
     const pathname = new URL(request.url, 'https://rigr.invalid').pathname;
     name = pathname.replace(/^\/api\//, '').replace(/\/$/, '') || 'unknown';
-    const route = routeMap[name];
+    const route = Object.hasOwn(routeMap, name) ? routeMap[name] : null;
     if (!route) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'content-type': 'application/json' } });
     const method = request.method.toUpperCase();
-    const fn = route[method];
+    const fn = Object.hasOwn(route, method) ? route[method] : null;
     if (!fn) return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: { 'content-type': 'application/json' } });
-    return await fn(request);
+    if (typeof request.text === 'function' && typeof request.headers?.get === 'function') {
+      return await fn(request);
+    }
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(request.headers || {})) {
+      if (value != null) headers.set(key, Array.isArray(value) ? value.join(', ') : value);
+    }
+    const init = { method, headers };
+    if (!['GET', 'HEAD'].includes(method)) {
+      const body = request.body;
+      if (body != null) {
+        init.body = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+      } else if (typeof request[Symbol.asyncIterator] === 'function' && !request.readableEnded) {
+        init.body = request;
+        init.duplex = 'half';
+      }
+    }
+    return await fn(new Request(new URL(request.url, 'https://rigr.invalid'), init));
   } catch (error) {
     console.error('Vercel API router failed', {
       requestId,

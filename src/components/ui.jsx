@@ -13,27 +13,27 @@ export function useToast() {
   return [msg, setMsg, <Toast key="t" msg={msg} onDone={() => setMsg('')} />];
 }
 
-export function Sheet({ title, onClose, children }) {
+export function Sheet({ title, onClose, closeDisabled = false, children }) {
   const ref = useRef(null);
   const [closing, setClosing] = useState(false);
   const handleClose = () => {
-    if (closing) return;
+    if (closing || closeDisabled) return;
     setClosing(true);
     setTimeout(() => onClose(), 210);
   };
+  useEffect(() => { ref.current?.focus(); }, []);
   useEffect(() => {
-    ref.current?.focus();
     const h = (e) => e.key === 'Escape' && handleClose();
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [closing, closeDisabled, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={`sheet-back ${closing ? 'closing' : ''}`} onClick={handleClose}>
       <div className={`sheet ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" aria-hidden="true" />
         <div className="row between" style={{ marginBottom: '.4rem' }}>
           <h2 style={{ margin: 0 }}>{title}</h2>
-          <button type="button" className="linkbtn" onClick={handleClose} aria-label="Close" style={{ textDecoration: 'none', fontSize: '1.1rem', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+          <button type="button" className="linkbtn" onClick={handleClose} disabled={closeDisabled} aria-label="Close" style={{ textDecoration: 'none', fontSize: '1.1rem', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
         </div>
         {children}
       </div>

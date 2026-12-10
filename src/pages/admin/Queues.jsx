@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
 import { compressImage } from '../../lib/img.js';
-import { validGstin, validPan } from '../../lib/validate.js';
+import { normMobile, validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
@@ -64,7 +64,7 @@ const who = (owners, id) => { const p = owners.get(id); return p ? `${p.business
 export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const { rows, reload } = useRows('profiles', { eq: { status: 'pending' } });
   const { rows: docs } = useRows('kyc_documents');
-  const { rows: alias } = useRows('alias_pool');
+  const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
   const availableAliases = useMemo(() => (alias || []).filter((a) => a.status === 'free'), [alias]);
   const [need, dlg] = useReverify();
   const [rej, setRej] = useState({});
@@ -73,16 +73,17 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
-  const [addBusy, setAddBusy] = useState(false);
-  const [, setToast, toastEl] = useToast();
+  const [addStage, setAddStage] = useState('');
+  const addingVendor = useRef(false);
   const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
   const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   const addVendor = async (e) => {
     e.preventDefault();
+    if (addingVendor.current) return;
     setAddErr('');
-    const digits = f.mobile.replace(/\D/g, '').slice(-10);
+    const mobile = normMobile(f.mobile);
     if (!f.business_name.trim()) { setAddErr('Enter business name.'); return; }
-    if (f.mobile && digits.length !== 10) { setAddErr('Enter a valid 10-digit mobile number, or leave it blank.'); return; }
+    if (f.mobile.trim() && !mobile) { setAddErr('Enter a valid 10-digit mobile number, or leave it blank.'); return; }
     const email = f.email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
     if (f.password.length < 8) { setAddErr('Password must be at least 8 characters.'); return; }
@@ -95,11 +96,12 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       const gErr = validGstin(gstin, pan);
       if (gErr) { setAddErr(gErr); return; }
     }
-    setAddBusy(true);
+    addingVendor.current = true;
+    setAddStage('Creating vendor…');
     try {
       const created = await db.callFn('create-vendor', {
         business_name: f.business_name.trim(),
-        mobile: f.mobile ? `+91${digits}` : '',
+        mobile,
         email,
         password: f.password,
         pan,
@@ -108,32 +110,44 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         alias_id: f.alias_id,
         digest_opt_in: !!f.digest_opt_in,
       });
-      const row = { id: created.id };
       const selectedDocs = Object.entries(kycFiles).filter(([, file]) => file);
+      if (selectedDocs.length) setAddStage('Uploading documents…');
       const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file]) => {
-        const path = `${row.id}/${kind}-${Date.now()}-${file.name}`;
-        await db.upload('owner-docs', path, file);
-        await db.from('kyc_documents').insert({ owner_id: row.id, kind, path });
+        const path = `${created.id}/${kind}-${Date.now()}-${file.name}`;
+        await db.upload('owner-docs', path, file, { upsert: false });
+        return { owner_id: created.id, kind, path };
       }));
-      const failedDocs = docResults.filter((result) => result.status === 'rejected').length;
+      const uploadedDocs = docResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+      let savedDocs = 0;
+      if (uploadedDocs.length) {
+        try {
+          await db.from('kyc_documents').insert(uploadedDocs);
+          savedDocs = uploadedDocs.length;
+        } catch { /* Vendor account creation already succeeded. */ }
+      }
+      const failedDocs = selectedDocs.length - savedDocs;
+      const message = failedDocs
+        ? `Vendor can sign in. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
+        : 'Vendor added and ready to sign in.';
       setF({ business_name: '', mobile: '', email: '', password: '', confirmPassword: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
-      onRegistrationClose?.();
-      setAddOk(failedDocs
-        ? `Vendor login and profile are saved. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be uploaded; add them from the owner record.`
-        : 'Vendor login and profile are successfully saved.');
+      onRegistrationClose?.(message);
+      setAddOk(message);
       setTimeout(() => setAddOk(''), 4000);
       reload?.();
-      setToast(failedDocs ? 'Vendor saved; some documents need uploading.' : 'Vendor successfully added.');
     } catch (err) {
       setAddErr(err.message || 'Could not add vendor.');
+      reloadAliases();
+    } finally {
+      addingVendor.current = false;
+      setAddStage('');
     }
-    setAddBusy(false);
   };
   const registrationSheet = adding && createPortal(
-    <Sheet title="Add New Registration" onClose={() => { setAdding(false); onRegistrationClose?.(); }}>
-      <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }}>
+    <Sheet title="Add New Registration" closeDisabled={!!addStage} onClose={() => { setAdding(false); onRegistrationClose?.(); }}>
+      <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }} aria-busy={!!addStage}>
+        <fieldset disabled={!!addStage} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
         <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
         <input aria-label="Email" type="email" placeholder="Email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
         <div className="grid2">
@@ -147,9 +161,10 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         </div>
         <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <select aria-label="Community Name" value={f.alias_id} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
-          <option value="">Choose Your User Name *</option>
+          <option value="">{!alias && !aliasError ? 'Loading usernames…' : 'Choose Your User Name *'}</option>
           {availableAliases.map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
         </select>
+        {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
           {Object.entries(KYC_LABEL).map(([k, lbl]) => (
@@ -161,18 +176,19 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
           ))}
         </div>
         <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
+        </fieldset>
         {addErr && <div className="field-error" role="alert">{addErr}</div>}
-        <button className="btn primary block" disabled={addBusy}>{addBusy ? 'Adding...' : 'Add Vendor'}</button>
+        <button className="btn primary block" disabled={!!addStage || !availableAliases.length}>{addStage || 'Add Vendor'}</button>
       </form>
     </Sheet>, document.body
   );
   if (registrationOnly) return registrationSheet;
   if (!rows) return <Spinner />;
   return (
-    <div className="stack">{dlg}{toastEl}
+    <div className="stack">{dlg}
       <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
         <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>Owner approvals</h1>
-        {me.role === 'super_admin' && (
+        {['admin', 'super_admin'].includes(me.role) && (
           <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ New Registration</button>
         )}
       </div>

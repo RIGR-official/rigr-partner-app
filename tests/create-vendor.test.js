@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import { createClient } from '@supabase/supabase-js';
+import handler from '../api/[...route].js';
+
+const staffId = 'a0000000-0000-0000-0000-000000000001';
+const vendorId = 'a0000000-0000-0000-0000-000000000002';
+const aliasId = 'a0000000-0000-0000-0000-000000000003';
+const url = 'https://registration.invalid';
+const registration = { email: 'vendor@example.com', password: 'a-test-password', business_name: 'Example Rentals', pan: 'AAAPA1234A', city: 'Delhi', alias_id: aliasId };
+const jwt = (sub, aal) => `e30.${Buffer.from(JSON.stringify({ sub, aal })).toString('base64url')}.signature`;
+const json = (value, status = 200) => Response.json(value, { status });
+
+async function submit({ parsed = false, aal = 'aal2' } = {}) {
+  const request = Object.assign(Readable.from(parsed ? [] : [Buffer.from(JSON.stringify(registration))]), {
+    method: 'POST',
+    url: '/api/create-vendor?route=create-vendor',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt(staffId, aal)}` },
+    ...(parsed ? { body: registration } : {}),
+  });
+  const headers = new Headers();
+  let output;
+  const response = {
+    setHeader(name, value) { headers.set(name, value); },
+    end(body) { output = JSON.parse(body.toString()); },
+  };
+  await handler(request, response);
+  assert.equal(headers.get('content-type'), 'application/json');
+  return { status: response.statusCode, output };
+}
+
+test('Vercel Node registration saves approved vendor credentials for verified staff', async (t) => {
+  process.env.SUPABASE_URL = url;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+  let role = 'admin';
+  let aliasTaken = false;
+  let profile;
+  let authUser;
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const { pathname } = new URL(input);
+    const method = init.method || 'GET';
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (pathname === '/auth/v1/user') return json({ id: staffId });
+    if (pathname === '/auth/v1/admin/users' && method === 'POST') {
+      if (authUser) return json({ code: 'email_exists', message: 'Email exists' }, 422);
+      assert.equal(body.email_confirm, true);
+      authUser = { ...body, id: vendorId };
+      return json({ id: vendorId, email: body.email });
+    }
+    if (pathname === `/auth/v1/admin/users/${vendorId}` && method === 'GET') {
+      return json({ id: vendorId, email: authUser.email });
+    }
+    if (pathname === `/auth/v1/admin/users/${vendorId}` && method === 'DELETE') {
+      authUser = undefined;
+      profile = undefined;
+      return json({});
+    }
+    if (pathname === '/rest/v1/profiles' && method === 'GET') return json([{ id: staffId, role, status: 'approved' }]);
+    if (pathname === '/rest/v1/profiles' && method === 'POST') {
+      assert.equal(body.status, 'draft');
+      assert.equal(body.role, 'vendor');
+      assert.equal(body.id, authUser.id);
+      assert.equal(Object.hasOwn(body, 'password'), false);
+      profile = body;
+      return new Response(null, { status: 201 });
+    }
+    if (pathname === '/rest/v1/alias_pool' && method === 'PATCH') {
+      assert.equal(body.taken_by, profile.id);
+      assert.equal(new URL(input).searchParams.get('status'), 'eq.free');
+      return json(aliasTaken ? [] : [{ id: aliasId }]);
+    }
+    if (pathname === '/rest/v1/profiles' && method === 'PATCH') {
+      profile = { ...profile, ...body };
+      return json([profile]);
+    }
+    if (pathname === '/rest/v1/audit_log') return new Response(null, { status: 201 });
+    if (pathname === '/auth/v1/token') {
+      assert.equal(body.email, authUser.email);
+      assert.equal(body.password, authUser.password);
+      return json({ access_token: jwt(vendorId, 'aal1'), refresh_token: 'test-refresh', expires_in: 3600, user: { id: vendorId, email: authUser.email } });
+    }
+    throw new Error(`Unexpected mock request: ${method} ${pathname}`);
+  });
+
+  for (const staffRole of ['admin', 'super_admin']) {
+    role = staffRole;
+    const result = await submit({ parsed: staffRole === 'super_admin' });
+    assert.equal(result.status, 200);
+    assert.equal(result.output.id, vendorId);
+    assert.equal(profile.status, 'approved');
+    assert.equal(profile.alias_id, aliasId);
+    const client = createClient(url, 'test-key', { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data, error } = await client.auth.signInWithPassword({ email: registration.email, password: registration.password });
+    assert.equal(error, null);
+    assert.equal(data.user.id, profile.id);
+    assert.equal((await submit()).status, 409);
+    authUser = undefined;
+    profile = undefined;
+  }
+  role = 'vendor';
+  assert.equal((await submit()).status, 403);
+  role = 'admin';
+  assert.equal((await submit({ aal: 'aal1' })).status, 403);
+  aliasTaken = true;
+  assert.equal((await submit()).status, 409);
+  assert.equal(authUser, undefined);
+  assert.equal(profile, undefined);
+});

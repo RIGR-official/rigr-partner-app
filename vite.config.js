@@ -14,7 +14,7 @@ function localApi(env) {
     name: 'rigr-local-node-api',
     configureServer(server) {
       for (const key of SERVER_ENV_KEYS) if (env[key] && !process.env[key]) process.env[key] = env[key];
-      const routes = import('./server/routes/index.js').then((module) => module.default);
+      const apiHandler = import('./api/[...route].js').then((module) => module.default);
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.originalUrl || req.url || '/', `http://${req.headers.host || 'localhost'}`);
         if (!url.pathname.startsWith('/api/')) return next();
@@ -25,27 +25,7 @@ function localApi(env) {
           return;
         }
         try {
-          const routeName = url.pathname.slice('/api/'.length).replace(/\/$/, '');
-          const route = (await routes)[routeName];
-          const handler = route?.[String(req.method || 'GET').toUpperCase()];
-          if (!handler) {
-            res.statusCode = route ? 405 : 404;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: route ? 'Method not allowed' : 'Not found' }));
-            return;
-          }
-          const chunks = [];
-          for await (const chunk of req) chunks.push(chunk);
-          const method = String(req.method || 'GET').toUpperCase();
-          const webRequest = new Request(url, {
-            method,
-            headers: req.headers,
-            ...(['GET', 'HEAD'].includes(method) ? {} : { body: Buffer.concat(chunks) }),
-          });
-          const response = await handler(webRequest);
-          res.statusCode = response.status;
-          response.headers.forEach((value, key) => res.setHeader(key, value));
-          res.end(Buffer.from(await response.arrayBuffer()));
+          await (await apiHandler)(req, res);
         } catch (error) {
           console.error('Local API request failed', error);
           res.statusCode = 500;

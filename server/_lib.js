@@ -80,9 +80,10 @@ export const cronAuthorized = (req) => {
   return !!secret && safeEqual(req.headers.get('authorization') || '', `Bearer ${secret}`);
 };
 
-export async function audit(actor_id, action, target) {
+export async function audit(actor_id, action, target, { timeoutMs } = {}) {
   try {
-    const { error } = await sbAdmin().from('audit_log').insert({ actor_id, action, target });
+    const write = sbAdmin().from('audit_log').insert({ actor_id, action, target });
+    const { error } = await (timeoutMs ? write.abortSignal(AbortSignal.timeout(timeoutMs)) : write);
     if (error) console.error('Audit write failed', { action, code: error.code });
   } catch {
     console.error('Audit write failed', { action });

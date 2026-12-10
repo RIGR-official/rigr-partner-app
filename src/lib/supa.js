@@ -101,8 +101,21 @@ export const supa = {
       return data.session;
     },
     async staffLogin(email, password) {
-      try { localStorage.setItem(STAFF_KEY, '1'); } catch { /* ignore */ }
-      return unwrap(await sb.auth.signInWithPassword({ email, password })).session;
+      // Check the role before publishing a session to the app.
+      const verify = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { storageKey: 'rigr-staff-verification', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+      const { session, user } = unwrap(await verify.auth.signInWithPassword({ email: email.trim().toLowerCase(), password }));
+      try {
+        const profile = unwrap(await verify.from('profiles').select('role,status').eq('id', user.id).maybeSingle());
+        if (!['admin', 'super_admin'].includes(profile?.role) || profile.status !== 'approved') {
+          throw new Error('Staff login is only for approved Admin and Super Admin accounts. Vendors can sign in on the vendor login page.');
+        }
+        return unwrap(await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token })).session;
+      } catch (error) {
+        await verify.auth.signOut({ scope: 'local' }).catch(() => {});
+        throw error;
+      }
     },
     async vendorLogin(email, password) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
@@ -176,10 +189,10 @@ export const supa = {
   },
   from: table,
   async rpc(name, args) { return unwrap(await sb.rpc(name, args)); },
-  async upload(bucket, path, blob) {
+  async upload(bucket, path, blob, { upsert = true } = {}) {
     if (!blob || blob.size < 10240) throw new Error('File must be at least 10 KB.');
     if (blob.size > 5 * 1048576) throw new Error('File must be under 5 MB.');
-    unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert: true, contentType: blob.type }));
+    unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert, contentType: blob.type }));
     return path;
   },
   async url(bucket, path) {

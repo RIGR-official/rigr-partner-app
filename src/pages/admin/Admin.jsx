@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
+import { Brand, DemoFlag, Spinner, TabBar, useConfirm, useToast } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
 import { AdminAuthFrame, AdminPasswordRecovery } from './AdminPasswordRecovery.jsx';
@@ -24,6 +24,7 @@ export default function Admin() {
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
   const [registrationOpen, setRegistrationOpen] = useState(false);
+  const [, showRegistrationResult, registrationToast] = useToast();
   useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
   const [confirm, confirmEl] = useConfirm();
   const handleOut = async () => {
@@ -46,7 +47,7 @@ export default function Admin() {
   return (
     <div className="admin">
       <DemoFlag />
-      {confirmEl}
+      {confirmEl}{registrationToast}
       <header className="topbar">
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
           <Brand to={null} />
@@ -72,8 +73,11 @@ export default function Admin() {
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
         {!tab ? (
           <>
-            <AdminDashboard counts={counts} setTab={setTab} onNewRegistration={() => setRegistrationOpen(true)} />
-            {registrationOpen && <Owners me={profile} registrationOnly onRegistrationClose={() => setRegistrationOpen(false)} />}
+            <AdminDashboard counts={counts} setTab={setTab} onNewRegistration={['admin', 'super_admin'].includes(profile.role) ? () => setRegistrationOpen(true) : null} />
+            {registrationOpen && <Owners me={profile} registrationOnly onRegistrationClose={(message) => {
+              setRegistrationOpen(false);
+              if (message) showRegistrationResult(message);
+            }} />}
           </>
         ) : current[0] === 'users' ? (
           <div key="users" className="admin-panel"><View me={profile} /></div>
@@ -99,7 +103,7 @@ function AdminDashboard({ counts, setTab, onNewRegistration }) {
       <div className="admin-request-grid">
         {items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === 'owners' ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}
       </div>
-      <div className="admin-owner-heading"><h2>Owner Approvals</h2><button type="button" className="btn small primary" onClick={onNewRegistration}>+ New Registration</button></div>
+      <div className="admin-owner-heading"><h2>Owner Approvals</h2>{onNewRegistration && <button type="button" className="btn small primary" onClick={onNewRegistration}>+ New Registration</button>}</div>
       <div className="admin-owner-empty">{counts.owners ? <><strong>{counts.owners} owner approval{counts.owners === 1 ? '' : 's'} waiting.</strong><span>Open Owner Approvals to review the pending registrations.</span></> : <><strong>Nothing waiting.</strong><span>All owner registration approvals are up to date.</span></>}</div>
     </section>
   );
