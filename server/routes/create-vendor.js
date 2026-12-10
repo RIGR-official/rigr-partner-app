@@ -49,13 +49,19 @@ export async function POST(req) {
 
     stage = 'save vendor profile';
     const { error: profileErr } = await sb.from('profiles').insert({
-      id: userId, email, business_name, mobile: null, contact_mobile: mobile,
+      id: userId, email, business_name, mobile: null,
+      ...(mobile ? { contact_mobile: mobile } : {}),
       pan, gstin: gstin || null, city: String(body.city || ''), alias_id: aliasId,
       digest_opt_in: !!body.digest_opt_in, status: 'draft', role: 'vendor', lang: 'en',
     });
     if (profileErr) {
       if (profileErr.code === 'PGRST204') {
-        return await rollback(sb, userId, stage, profileErr, 503, 'The vendor profile schema is out of date. Apply the registration migration in Supabase.');
+        const column = /could not find the '([a-z_][a-z0-9_]*)' column/i.exec(profileErr.message || '')?.[1];
+        console.error('Vendor profile schema mismatch', { column: column || 'unknown' });
+        const message = column
+          ? `Supabase could not find profiles.${column}. Check the database schema and reload the API schema cache.`
+          : 'Supabase could not find a vendor profile column. Check the database schema and reload the API schema cache.';
+        return await rollback(sb, userId, stage, profileErr, 503, message);
       }
       return await rollback(sb, userId, stage, profileErr);
     }

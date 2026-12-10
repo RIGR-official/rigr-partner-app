@@ -44,6 +44,7 @@ create table if not exists profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   mobile text unique,
   contact_mobile text,
+  city text,
   business_name text,
   pan text,
   gstin text,
