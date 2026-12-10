@@ -922,6 +922,7 @@ revoke all on otp_codes, usage_counter, post_log, job_runs from anon, authentica
 create extension if not exists pg_trgm;
 create index if not exists idx_threads_room_activity on threads (room_id, last_activity desc);
 create index if not exists idx_messages_thread_created on messages (thread_id, created_at asc);
+create index if not exists idx_messages_author_created on messages (author_id, created_at desc);
 create index if not exists idx_threads_title_trgm on threads using gin (title gin_trgm_ops);
 create index if not exists idx_threads_body_trgm on threads using gin (body gin_trgm_ops);
 create index if not exists idx_messages_body_trgm on messages using gin (body gin_trgm_ops);
@@ -1014,6 +1015,7 @@ begin
     execute format('create index if not exists %I on %I (last_activity desc)', 'idx_' || thr || '_activity', thr);
     execute format('create index if not exists %I on %I (thread_id, created_at asc)', 'idx_' || msg || '_thread_created', msg);
     execute format('create index if not exists %I on %I (thread_id, helpful_count desc)', 'idx_' || msg || '_thread_helpful', msg);
+    execute format('create index if not exists %I on %I (author_id, created_at desc)', 'idx_' || msg || '_author_created', msg);
 
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
       begin execute format('alter publication supabase_realtime add table %I', thr); exception when duplicate_object then null; end;

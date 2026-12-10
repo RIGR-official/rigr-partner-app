@@ -28,9 +28,21 @@ export async function POST(req) {
       },
     });
     if (authError || !created?.user) {
-      if (authError?.code === 'email_exists' || authError?.code === 'user_already_exists') return fail(409, 'An account already uses this email. Try logging in instead.');
-      console.error('Vendor Auth creation failed', { status: authError?.status, code: authError?.code });
-      return fail(authError?.status === 400 || authError?.status === 422 ? 400 : 503, 'Supabase could not create this account. Please check the details and try again.');
+      const code = String(authError?.code || '').toLowerCase();
+      const message = String(authError?.message || '').toLowerCase();
+      console.error('Vendor Auth creation failed', { status: authError?.status, code: authError?.code, message: authError?.message });
+      if (['email_exists', 'user_already_exists'].includes(code) || /already (registered|exists|been registered)/.test(message)) {
+        return fail(409, 'An account already uses this email. Try logging in or use Forgot password.');
+      }
+      if (code === 'weak_password' || /password.{0,30}(weak|compromised|least)/.test(message)) {
+        return fail(400, 'Supabase rejected this password. Choose a different password with at least 8 characters.');
+      }
+      if (['invalid_email', 'email_address_invalid'].includes(code) || /invalid email/.test(message)) {
+        return fail(400, 'Supabase rejected this email address. Check that it is valid and try again.');
+      }
+      const safeCode = code ? ` (code: ${code})` : '';
+      return fail(authError?.status === 400 || authError?.status === 422 ? 400 : 503,
+        `Supabase account creation failed${safeCode}. Check the Vercel Function Logs for “Vendor Auth creation failed”.`);
     }
 
     const userId = created.user.id;
@@ -39,10 +51,10 @@ export async function POST(req) {
       role: 'owner', status: 'draft', digest_opt_in: true,
     });
     if (profileError) {
-      console.error('Vendor profile insert failed', { code: profileError.code });
+      console.error('Vendor profile insert failed', { code: profileError.code, message: profileError.message });
       const { error: cleanupError } = await sb.auth.admin.deleteUser(userId);
       if (cleanupError) console.error('Vendor Auth rollback failed', { code: cleanupError.code });
-      return fail(500, 'The vendor profile could not be saved. Please try again.');
+      return fail(500, `The vendor profile could not be saved${profileError.code ? ` (code: ${profileError.code})` : ''}. Check the Vercel Function Logs for “Vendor profile insert failed”.`);
     }
 
     return json({ ok: true, id: userId });

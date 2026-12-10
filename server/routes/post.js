@@ -39,12 +39,9 @@ export async function POST(req) {
     // about one message per 3 seconds, and a daily cap
     if (!throttle(`post:${user.id}`, 1, 2500)) return fail(429, 'Please wait a moment between messages.');
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
-    const { count, error: logReadError } = await sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since);
-    if (logReadError) {
-      console.error('Community post limit lookup failed', { code: logReadError.code, message: logReadError.message });
-      return fail(503, 'Chat storage is not ready. Check the post_log table in Supabase.');
-    }
-    if ((count || 0) >= DAILY_CAP) return fail(429, 'You have reached today\'s message limit.');
+    // Start these independent reads together while resolving the destination below.
+    const postLimitPromise = Promise.resolve(sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since));
+    const recentMessagesPromise = Promise.resolve(sb.from(tbl.messages).select('body').eq('author_id', user.id).order('created_at', { ascending: false }).limit(20));
 
     // Resolve the destination room or the specific thread being replied to.
     let thread = null; let parent = null; let room = null;
@@ -83,11 +80,19 @@ export async function POST(req) {
       }
     }
 
+    const { count, error: logReadError } = await postLimitPromise;
+    if (logReadError) {
+      console.error('Community post limit lookup failed', { code: logReadError.code, message: logReadError.message });
+      return fail(503, 'Chat storage is not ready. Check the post_log table in Supabase.');
+    }
+    if ((count || 0) >= DAILY_CAP) return fail(429, 'You have reached today\'s message limit.');
+
     // tags: parsed from the text on the server (never trusted from the browser). Max 3 manual; auto-tag of the replied-to author is extra.
     const names = [...new Set([...text.matchAll(/@([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()))];
+    const authorsQuery = names.length ? sb.from('authors').select('id, alias') : Promise.resolve({ data: [] });
+    const [{ data: auth }, { data: mine }] = await Promise.all([authorsQuery, recentMessagesPromise]);
     let manual = [];
     if (names.length) {
-      const { data: auth } = await sb.from('authors').select('id, alias');
       manual = (auth || []).filter((a) => names.includes(a.alias.toLowerCase()) && a.id !== user.id).map((a) => a.id);
     }
     if (manual.length > 3) return fail(400, 'You can tag up to 3 people.');
@@ -100,7 +105,6 @@ export async function POST(req) {
     const tagged = [...new Set([...auto, ...manual])];
 
     // moderation
-    const { data: mine } = await sb.from(tbl.messages).select('body').eq('author_id', user.id).order('created_at', { ascending: false }).limit(20);
     const communityId = room || thread?.room_id || String(b.roomId || '');
     const communityLabel = COMMUNITY_LABELS[communityId] || 'Community';
     const verdict = await moderate(title ? `${title}\n${text}` : text, (mine || []).map((m) => m.body).reverse(), `Community section: ${communityLabel}. General city/region discussion is allowed here; exact personal locations are not.`);

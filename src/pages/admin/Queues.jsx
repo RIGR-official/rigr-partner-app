@@ -803,7 +803,7 @@ export function Settings({ me, onlyParking = true }) {
 
 function RoleSelect({ value, onChange }) {
   const [open, setOpen] = useState(false);
-  const opts = [['vendor', 'Vendor'], ['admin', 'Admin'], ['super_admin', 'Super Admin']];
+  const opts = [['admin', 'Admin'], ['super_admin', 'Super Admin']];
   const label = (opts.find(([v]) => v === value) || opts[1])[1];
   return (
     <div style={{ position: 'relative' }}>

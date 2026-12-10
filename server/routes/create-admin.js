@@ -11,7 +11,8 @@ export async function POST(req) {
     const body = await readJson(req, 2000);
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
-    const role = body.role === 'super_admin' ? 'super_admin' : 'admin';
+    if (!['admin', 'super_admin'].includes(body.role)) return fail(400, 'Choose Admin or Super Admin.');
+    const role = body.role;
     const mobile = body.mobile ? normMobile(body.mobile) : null;
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');

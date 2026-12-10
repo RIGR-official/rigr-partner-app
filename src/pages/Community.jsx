@@ -708,10 +708,15 @@ export function ThreadView() {
       setPending((p) => p.filter((x) => x.key !== key));
       return { ok: false, error: e.message };
     }
-    setTimeout(() => setPending((p) => p.filter((x) => x.key !== key)), 120);
-    if (res.ok === false) return res;
+    if (res.ok === false) {
+      setPending((p) => p.filter((x) => x.key !== key));
+      return res;
+    }
     setReplyTo((selected) => selected === target ? null : selected);
-    reloadMsgs();
+    // Keep the optimistic message visible until the persisted Supabase row reloads.
+    // This avoids a blank gap between the sending indicator and the real message.
+    await reloadMsgs();
+    setPending((p) => p.filter((x) => x.key !== key));
     if (res.verdict?.v === 'hold') setToast('Sent for review.');
     else {
       if (tagged?.length > 0) {

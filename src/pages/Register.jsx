@@ -143,10 +143,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
       });
       const id = signup?.user?.id || signup?.session?.user?.id;
       if (!signup?.session || !id) throw new Error('The account was created but could not be signed in. Please try logging in.');
-      await persistSignupProfile(id, email, {
-        mobile: null, business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
-        gstin: details.gstin.trim().toUpperCase(),
-      });
+      // The register-vendor Node function creates the auth user and profile together.
+      // Avoid repeating the profile SELECT + UPDATE from the browser.
       await refresh(); onComplete();
     } catch (err) {
       setError(err.message || 'Could not create your account.');
