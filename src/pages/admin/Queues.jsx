@@ -65,10 +65,28 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const { rows, reload } = useRows('profiles', { eq: { status: 'pending' } });
   const { rows: docs } = useRows('kyc_documents');
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
-  const availableAliases = useMemo(() => (alias || []).filter((a) => a.status === 'free'), [alias]);
+  const [availableAliases, setAvailableAliases] = useState([]);
   const [need, dlg] = useReverify();
   const [rej, setRej] = useState({});
   const [adding, setAdding] = useState(registrationOnly);
+  useEffect(() => {
+    if (!adding) {
+      setAvailableAliases([]);
+      return;
+    }
+    if (!alias) return;
+    const free = new Map(alias.filter((entry) => entry.status === 'free').map((entry) => [entry.id, entry]));
+    setAvailableAliases((previous) => {
+      const choices = previous.filter((entry) => free.has(entry.id)).map((entry) => free.get(entry.id));
+      const chosen = new Set(choices.map((entry) => entry.id));
+      const pool = [...free.values()].filter((entry) => !chosen.has(entry.id));
+      while (choices.length < 5 && pool.length) {
+        const index = Math.floor(Math.random() * pool.length);
+        choices.push(pool.splice(index, 1)[0]);
+      }
+      return choices;
+    });
+  }, [adding, alias]);
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', password: '', confirmPassword: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
@@ -90,7 +108,10 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     if (f.password !== f.confirmPassword) { setAddErr('Passwords do not match.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
-    if (!f.alias_id) { setAddErr('Choose a community name for this user.'); return; }
+    if (!availableAliases.some((entry) => entry.id === f.alias_id)) {
+      setAddErr('Choose an available community name for this user.');
+      return;
+    }
     const gstin = f.gstin.trim().toUpperCase();
     if (gstin) {
       const gErr = validGstin(gstin, pan);
@@ -160,7 +181,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
           <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
         </div>
         <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-        <select aria-label="Community Name" value={f.alias_id} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
+        <select aria-label="Community Name" value={availableAliases.some((entry) => entry.id === f.alias_id) ? f.alias_id : ''} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
           <option value="">{!alias && !aliasError ? 'Loading usernames…' : 'Choose Your User Name *'}</option>
           {availableAliases.map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
         </select>
