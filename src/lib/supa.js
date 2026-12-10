@@ -53,9 +53,9 @@ async function callFn(name, body) {
   const raw = await res.text();
   let json = null;
   try { json = raw ? JSON.parse(raw) : null; } catch { /* A missing API route may return an HTML page. */ }
-  if (name === 'create-admin' && !json && (res.ok || res.status === 404)) {
-    const hint = import.meta.env.DEV ? ' Run vercel dev to serve API routes locally.' : ' Check the Vercel deployment logs for create-admin.';
-    throw new Error(`The Add Admin server function is unavailable.${hint}`);
+  if (['create-admin', 'create-vendor'].includes(name) && !json && (res.ok || res.status === 404)) {
+    const hint = import.meta.env.DEV ? ' Run vercel dev to serve API routes locally.' : ` Check the Vercel deployment logs for ${name}.`;
+    throw new Error(`The account creation server function is unavailable.${hint}`);
   }
   if (res.status === 404 && !json) {
     const hint = import.meta.env.DEV
@@ -111,8 +111,19 @@ export const supa = {
     async vendorSignUp(email, password, registration) {
       const normalizedEmail = email.trim().toLowerCase();
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
-      await callFn('register-vendor', { email: normalizedEmail, password, registration });
-      return unwrap(await sb.auth.signInWithPassword({ email: normalizedEmail, password }));
+      let createError = null;
+      try { await callFn('register-vendor', { email: normalizedEmail, password, registration }); }
+      catch (error) { createError = error; }
+      try {
+        const signedIn = unwrap(await sb.auth.signInWithPassword({ email: normalizedEmail, password }));
+        if (!createError) return signedIn;
+        const [existing] = await table('profiles').select({ eq: { id: signedIn.user.id } });
+        const isIncompleteVendor = existing && ['draft', 'rejected'].includes(existing.status) && ['owner', 'vendor'].includes(existing.role);
+        if (isIncompleteVendor) return signedIn; // recover a user that the server created before its request timed out
+        await sb.auth.signOut();
+      } catch { /* return the original registration failure below */ }
+      if (createError) throw createError;
+      throw new Error('The account was created but could not be signed in. Please try logging in.');
     },
     async setVendorCredentials(email, password) {
       const { data, error } = await sb.auth.updateUser(
@@ -167,7 +178,7 @@ export const supa = {
   async rpc(name, args) { return unwrap(await sb.rpc(name, args)); },
   async upload(bucket, path, blob) {
     if (!blob || blob.size < 10240) throw new Error('File must be at least 10 KB.');
-    if (blob.size > 1048576) throw new Error('File must be under 1 MB.');
+    if (blob.size > 5 * 1048576) throw new Error('File must be under 5 MB.');
     unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert: true, contentType: blob.type }));
     return path;
   },

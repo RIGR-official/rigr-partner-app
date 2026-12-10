@@ -43,6 +43,7 @@ create trigger alias_final before update or delete on alias_pool for each row wh
 create table if not exists profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   mobile text unique,
+  contact_mobile text,
   business_name text,
   pan text,
   gstin text,
@@ -416,6 +417,30 @@ begin
   update alias_pool set status='free', held_by=null, held_until=null, offered_at=null where held_by = auth.uid() and status='held';
 end $$;
 
+create or replace function claim_alias_by_name(p_alias text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  selected_id uuid;
+  selected_status text;
+  current_status text;
+begin
+  if me is null then raise exception 'Sign in before choosing a community name'; end if;
+  select status into current_status from profiles where id = me for update;
+  if current_status not in ('draft','rejected') then raise exception 'Your community name can no longer be changed'; end if;
+  select id, status into selected_id, selected_status from alias_pool
+    where lower(alias) = lower(trim(p_alias))
+      and (status = 'free' or (status = 'taken' and taken_by = me))
+    for update skip locked;
+  if selected_id is null then raise exception 'That community name is no longer available. Choose another.'; end if;
+  if selected_status = 'free' then
+    update alias_pool set status = 'taken', taken_by = me, held_by = null, held_until = null where id = selected_id;
+  end if;
+  update profiles set alias_id = selected_id where id = me;
+end $$;
+revoke all on function claim_alias_by_name(text) from public, anon;
+grant execute on function claim_alias_by_name(text) to authenticated;
+
 -- A vendor application is only added to the admin approval queue after all
 -- required profile details, a community name, and all four KYC documents exist.
 create or replace function submit_owner_for_review() returns void
@@ -511,6 +536,7 @@ begin
   new.mobile := old.mobile;                      -- the login number can never be changed from the app
   if old.status in ('pending','approved','suspended') then   -- identity details are frozen once submitted
     new.business_name := old.business_name; new.pan := old.pan; new.gstin := old.gstin;
+    new.contact_mobile := old.contact_mobile;
   end if;
   if new.status is distinct from old.status then
     if old.status in ('draft','rejected') and new.status = 'pending' then

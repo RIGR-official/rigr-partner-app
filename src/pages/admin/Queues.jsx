@@ -65,11 +65,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const { rows, reload } = useRows('profiles', { eq: { status: 'pending' } });
   const { rows: docs } = useRows('kyc_documents');
   const { rows: alias } = useRows('alias_pool');
-  const availableAliases = useMemo(() => (alias || []).filter((a) => !a.claimed_by).sort(() => Math.random() - 0.5).slice(0, 5), [alias]);
+  const availableAliases = useMemo(() => (alias || []).filter((a) => a.status === 'free'), [alias]);
   const [need, dlg] = useReverify();
   const [rej, setRej] = useState({});
   const [adding, setAdding] = useState(registrationOnly);
-  const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+  const [f, setF] = useState({ business_name: '', mobile: '', email: '', password: '', confirmPassword: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
@@ -82,7 +82,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     setAddErr('');
     const digits = f.mobile.replace(/\D/g, '').slice(-10);
     if (!f.business_name.trim()) { setAddErr('Enter business name.'); return; }
-    if (digits.length !== 10) { setAddErr('Enter a valid 10-digit mobile number.'); return; }
+    if (f.mobile && digits.length !== 10) { setAddErr('Enter a valid 10-digit mobile number, or leave it blank.'); return; }
+    const email = f.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
+    if (f.password.length < 8) { setAddErr('Password must be at least 8 characters.'); return; }
+    if (f.password !== f.confirmPassword) { setAddErr('Passwords do not match.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
     if (!f.alias_id) { setAddErr('Choose a community name for this user.'); return; }
@@ -93,30 +97,26 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     }
     setAddBusy(true);
     try {
-      const [row] = await db.from('profiles').insert({
+      const created = await db.callFn('create-vendor', {
         business_name: f.business_name.trim(),
-        mobile: `91${digits}`,
-        email: f.email.trim() || null,
+        mobile: f.mobile ? `+91${digits}` : '',
+        email,
+        password: f.password,
         pan,
         gstin: gstin || null,
         city: f.city,
-        alias_id: f.alias_id || null,
+        alias_id: f.alias_id,
         digest_opt_in: !!f.digest_opt_in,
-        status: 'approved',
-        role: 'vendor',
-        lang: 'en',
       });
-      if (row?.id) {
-        if (f.alias_id) await db.from('alias_pool').update({ claimed_by: row.id }, { eq: { id: f.alias_id, claimed_by: null } }).catch(() => {});
-        for (const [kind, file] of Object.entries(kycFiles)) {
-          if (!file) continue;
-          const path = `${row.id}/${kind}-${Date.now()}-${file.name}`;
-          await db.upload('owner-docs', path, file).catch(() => {});
-          await db.from('kyc_documents').insert({ owner_id: row.id, kind, path }).catch(() => {});
-        }
+      const row = { id: created.id };
+      for (const [kind, file] of Object.entries(kycFiles)) {
+        if (!file) continue;
+        const path = `${row.id}/${kind}-${Date.now()}-${file.name}`;
+        await db.upload('owner-docs', path, file);
+        await db.from('kyc_documents').insert({ owner_id: row.id, kind, path });
       }
-      await audit(me, 'add_vendor_direct', row?.id || digits);
-      setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+      await audit(me, 'add_vendor_direct', row.id);
+      setF({ business_name: '', mobile: '', email: '', password: '', confirmPassword: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
       onRegistrationClose?.();
@@ -133,8 +133,12 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     <Sheet title="Add New Registration" onClose={() => { setAdding(false); onRegistrationClose?.(); }}>
       <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }}>
         <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
-        <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="10-digit mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
-        <input aria-label="Email" type="email" placeholder="Email (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+        <input aria-label="Email" type="email" placeholder="Email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
+        <div className="grid2">
+          <input aria-label="Password" type="password" autoComplete="new-password" placeholder="Password (8+ characters) *" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={8} required />
+          <input aria-label="Confirm password" type="password" autoComplete="new-password" placeholder="Confirm password *" value={f.confirmPassword} onChange={(e) => setF({ ...f, confirmPassword: e.target.value })} required />
+        </div>
+        <input aria-label="Mobile number (optional)" type="tel" inputMode="numeric" placeholder="Mobile number (optional)" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
           <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
@@ -177,7 +181,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
         return (
           <article key={p.id} className="card stack">
-            <div className="row between"><strong>{p.business_name}</strong><span className="small muted">+{p.mobile} · community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
+            <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin}</span><Chip kind={g ? 'bad' : 'ok'}>{g ? 'check failed' : 'check ok'}</Chip>{p.email && <span>{p.email}</span>}</div>
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc(need, 'owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
             <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < 4} onClick={() => approve(p)}>Approve</button>

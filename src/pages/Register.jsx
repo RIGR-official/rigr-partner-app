@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
@@ -10,6 +10,12 @@ import { Brand, Spinner } from '../components/ui.jsx';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
+];
+const LOCAL_ALIAS_OPTIONS = [
+  'BaahubaliBatman', 'BaahubaliHercules', 'BajrangiLeonardo', 'BajrangiHiccup', 'SultanBlackPanther',
+  'SultanStoick', 'SinghamBaymax', 'SinghamSplinter', 'KrrishWoody', 'KrrishGibbs', 'MuraliGobber',
+  'MuraliOogway', 'MahendraIronMan', 'MahendraSnowy', 'ShivaMichelangelo', 'ShivaWallE', 'TigerGru',
+  'TigerEmmet', 'KhalidCassian', 'KhalidMcClane', 'SimmbaLuther', 'SimmbaRango', 'VikramRalph', 'VikramKubo',
 ];
 
 async function updateProfileChecked(id, patch) {
@@ -34,55 +40,118 @@ async function persistSignupProfile(id, email, registration = {}) {
 
 export default function Register() {
   useLang();
-  const { session, profile, loading, refresh } = useAuth();
+  const { session, profile, alias, loading, refresh } = useAuth();
   const nav = useNavigate();
-  const [step, setStep] = useState(null);
-  const [registrationFinishing, setRegistrationFinishing] = useState(false);
-  const [profileEdits, setProfileEdits] = useState({});
-  const [profileSaveError, setProfileSaveError] = useState('');
-  const profileWrites = useRef([]);
   useEffect(() => {
     const onBack = () => { if (profile?.status === 'draft') db.auth.signOut(); };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
   }, [profile?.status]);
   if (loading) return <div className="wrap"><Spinner /></div>;
-  const finishInitialRegistration = () => { setStep(2); setRegistrationFinishing(false); };
-  if (registrationFinishing) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={finishInitialRegistration} />;
-  if (session && !profile && session.user?.user_metadata?.rigr_registration) return <ProvisionEmailSignup session={session} refresh={refresh} />;
-  if (!session || !profile) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={finishInitialRegistration} />;
-  const emailLoginReady = !!session?.user?.user_metadata?.rigr_vendor_email_login;
-  if (profile?.status === 'approved' && emailLoginReady) return <Navigate to="/app/equipment" replace />;
-  if (profile?.status === 'approved') return <VendorEmailSetup profile={profile} refresh={refresh} nav={nav} />;
   if (profile?.status === 'pending' || profile?.status === 'suspended') return <Navigate to="/app/status" replace />;
-  const trackProfileWrite = (key, operation) => {
-    setProfileSaveError('');
-    const previous = profileWrites.current.find((item) => item.key === key);
-    const entry = { key, error: null, promise: null };
-    entry.promise = (previous ? previous.promise : Promise.resolve()).then(operation).catch((error) => {
-      entry.error = error;
-      setProfileSaveError(error.message || 'Could not save your registration. Please retry.');
-      return false;
-    });
-    profileWrites.current = [...profileWrites.current.filter((item) => item.key !== key), entry];
-    return entry.promise;
+  if (profile?.status === 'approved') {
+    const emailLoginReady = !!session?.user?.user_metadata?.rigr_vendor_email_login;
+    return emailLoginReady ? <Navigate to="/app/equipment" replace /> : <VendorEmailSetup profile={profile} refresh={refresh} nav={nav} />;
+  }
+  return <LocalVendorRegistration initialSession={session} initialProfile={profile} initialAlias={alias} nav={nav} />;
+}
+
+function LocalVendorRegistration({ initialSession, initialProfile, initialAlias, nav }) {
+  const emailLoginReady = !!initialSession?.user?.user_metadata?.rigr_vendor_email_login;
+  const [step, setStep] = useState(1);
+  const [f, setF] = useState(() => ({
+    business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
+    mobile: initialProfile?.contact_mobile ? String(initialProfile.contact_mobile).replace(/^91/, '') : '',
+    email: initialProfile?.email || initialSession?.user?.email || '', password: '', confirmPassword: '',
+    digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
+  }));
+  const [files, setFiles] = useState({});
+  const [alias, setAlias] = useState(initialAlias || '');
+  const [aliasSearch, setAliasSearch] = useState('');
+  const [createdSession, setCreatedSession] = useState(initialSession || null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [progress, setProgress] = useState('');
+  const setField = (key) => (event) => setF((current) => ({ ...current, [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value }));
+  const nextFromBusiness = (event) => {
+    event.preventDefault();
+    setError('');
+    if (!f.business_name.trim()) return setError('Enter your business name.');
+    if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address.');
+    if (!initialProfile && !createdSession && f.password.length < 8) return setError('Use at least 8 characters for your password.');
+    if (!initialProfile && !createdSession && f.password !== f.confirmPassword) return setError('Passwords do not match.');
+    if (!initialProfile && !createdSession && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
+    if (f.mobile.trim() && !normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number or leave it blank.');
+    setStep(2);
   };
-  const saveProfilePatch = (patch) => {
-    setProfileEdits((current) => ({ ...current, ...patch }));
-    return trackProfileWrite('details', () => updateProfileChecked(profile.id, patch));
+  const submitApplication = async () => {
+    setBusy(true); setError('');
+    let activeSession = createdSession;
+    try {
+      setProgress('Creating your account…');
+      if (!activeSession) {
+        const signup = await db.auth.vendorSignUp(f.email.trim().toLowerCase(), f.password, {
+          business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.trim().toUpperCase(), mobile: null,
+        });
+        activeSession = signup.session;
+        if (!activeSession?.user?.id) throw new Error('Your account could not be opened. Please submit again.');
+        setCreatedSession(activeSession);
+      } else if (initialProfile && !emailLoginReady && f.password) {
+        setProgress('Setting up email login…');
+        await db.auth.setVendorCredentials(f.email.trim(), f.password);
+      }
+      const ownerId = activeSession.user.id;
+      setProgress('Saving business details…');
+      await updateProfileChecked(ownerId, {
+        business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.trim().toUpperCase(),
+        email: f.email.trim().toLowerCase(), contact_mobile: normMobile(f.mobile) || null, digest_opt_in: f.digest_opt_in,
+      });
+      setProgress('Uploading your documents…');
+      await Promise.all(DOCS.map(async ([kind]) => {
+        const file = files[kind];
+        if (!file) throw new Error(`Add your ${kind.toUpperCase()} document before submitting.`);
+        const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.82);
+        if (blob.size > 5 * 1024 * 1024) throw new Error(`${file.name} is over 5 MB after compression. Please choose a smaller file.`);
+        const path = await db.upload('owner-docs', `${ownerId}/${kind}-${Date.now()}`, blob);
+        const rows = await db.from('kyc_documents').insert({ owner_id: ownerId, kind, path });
+        if (!rows?.length) throw new Error(`Could not save the ${kind.toUpperCase()} document record.`);
+      }));
+      setProgress('Assigning your community name…');
+      await db.rpc('claim_alias_by_name', { p_alias: alias });
+      setProgress('Sending your application to the admin team…');
+      await db.rpc('submit_owner_for_review');
+      await db.auth.signOut();
+      nav('/login', { replace: true, state: { applicationResult: 'pending' } });
+    } catch (submitError) {
+      const message = submitError.message || 'Could not submit your application. Please try again.';
+      setError(message);
+      if (/community name.*available|username.*available/i.test(message)) setStep(3);
+    } finally { setBusy(false); setProgress(''); }
   };
-  const saveAlias = (id) => {
-    setProfileEdits((current) => ({ ...current, alias_id: id }));
-    return trackProfileWrite('alias', () => db.rpc('choose_alias', { pick: id }));
-  };
-  const updateLocalProfile = (patch) => setProfileEdits((current) => ({ ...current, ...patch }));
-  const waitForProfileWrites = async () => {
-    const writes = profileWrites.current;
-    await Promise.all(writes.map((item) => item.promise));
-    const failed = writes.find((item) => item.error);
-    if (failed) throw failed.error;
-  };
-  return <Wizard profile={{ ...(profile || {}), ...profileEdits }} emailLoginReady={emailLoginReady} step={step} setStep={setStep} refresh={refresh} nav={nav} profileSaveError={profileSaveError} saveProfilePatch={saveProfilePatch} saveAlias={saveAlias} updateLocalProfile={updateLocalProfile} waitForProfileWrites={waitForProfileWrites} />;
+  const visibleAliases = LOCAL_ALIAS_OPTIONS.filter((item) => item.toLowerCase().includes(aliasSearch.trim().toLowerCase()));
+  return (
+    <div className="reg-page">
+      <header className="topbar"><Brand /></header>
+      <main className="wrap nobar stack">
+        <RegistrationStepper current={step} />
+        {error && <div className="alert-error" role="alert">{error}</div>}
+        {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness}>
+          <h1>Business and account details</h1>
+          <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
+          <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN</label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
+          <div><label htmlFor="local-reg-mobile">Mobile number <span className="muted small">(optional)</span></label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} /><p className="hint">Optional contact number. Leave blank if you prefer.</p></div>
+          <div><label htmlFor="local-reg-email">Email address</label><input id="local-reg-email" type="email" autoComplete="email" required readOnly={emailLoginReady} value={f.email} onChange={setField('email')} /></div>
+          {!emailLoginReady && <><div><label htmlFor="local-reg-password">Password</label><input id="local-reg-password" type="password" autoComplete="new-password" minLength={8} value={f.password} onChange={setField('password')} /><p className="hint">Use at least 8 characters.</p></div><div><label htmlFor="local-reg-confirm">Confirm password</label><input id="local-reg-confirm" type="password" autoComplete="new-password" minLength={8} value={f.confirmPassword} onChange={setField('confirmPassword')} /></div></>}
+          <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
+          {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
+          <button className="btn primary block">Next Page</button>
+        </form>}
+        {step === 2 && <section className="reg-card stack page-slide"><h1>Business documents</h1><p className="muted">Add one file for each item. Files stay on this page until you submit the final application.</p>{DOCS.map(([kind,label]) => <div key={kind} className={`reg-doc-card ${files[kind] ? 'ok' : ''}`}><div><strong>{label}</strong><div className="small muted">{files[kind]?.name || 'Not selected'}</div></div><label className="btn small">{files[kind] ? 'Change file' : 'Choose file'}<input className="sr" type="file" accept="image/*,application/pdf" onChange={(event) => setFiles((current) => ({ ...current, [kind]: event.target.files?.[0] || null }))} /></label></div>)}<div className="row"><button className="btn" onClick={() => setStep(1)}>Back</button><button className="btn primary grow" disabled={!DOCS.every(([kind]) => files[kind])} onClick={() => setStep(3)}>Next Page</button></div></section>}
+        {step === 3 && <section className="reg-card stack page-slide"><h1>Choose your community username</h1><label htmlFor="local-alias-search">Search usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} /><div className="alias-list" role="radiogroup" aria-label="Community usernames">{[...new Set([initialAlias, ...visibleAliases].filter(Boolean))].map((item) => <button key={item} type="button" role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => setAlias(item)}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div><div className="row"><button className="btn" onClick={() => setStep(2)}>Back</button><button className="btn primary grow" disabled={!alias} onClick={() => setStep(4)}>Next Page</button></div></section>}
+        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>Your account and documents will be sent to RIGR for admin review when you submit. You cannot access the app until an admin approves your application.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><button className="btn" disabled={busy} onClick={() => setStep(3)}>Back</button><button className="btn primary grow" disabled={busy} onClick={submitApplication}>{busy ? 'Sending for review…' : 'Send for admin review'}</button></div></section>}
+      </main>
+    </div>
+  );
 }
 
 function ProvisionEmailSignup({ session, refresh }) {
@@ -114,6 +183,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const [verifiedId, setVerifiedId] = useState('');
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [finishingRegistration, setFinishingRegistration] = useState(false);
   const [error, setError] = useState('');
   const [consent, setConsent] = useState(false);
   useEffect(() => { if (wait <= 0) return undefined; const timer = setTimeout(() => setWait((value) => value - 1), 1000); return () => clearTimeout(timer); }, [wait]);
@@ -134,7 +204,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
     if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
-    setBusy(true); onFinishing(true);
+    setBusy(true); setFinishingRegistration(true); onFinishing(true);
     let didVerify = !!verifiedId;
     try {
       let id = verifiedId;
@@ -153,7 +223,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
       await refresh(); onComplete();
     } catch (err) {
       setError(err.message || 'Could not finish your registration.');
-      if (!didVerify) onFinishing(false);
+      setFinishingRegistration(false);
+      onFinishing(false);
     } finally { setBusy(false); }
   };
   const registerByEmail = async () => {
@@ -165,7 +236,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
     if (details.mobile.trim()) { setError('To skip phone verification, clear the mobile number first.'); return; }
-    setBusy(true); onFinishing(true);
+    setBusy(true); setFinishingRegistration(true); onFinishing(true);
     try {
       const signup = await db.auth.vendorSignUp(email, password, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
@@ -173,11 +244,19 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
       });
       const id = signup?.user?.id || signup?.session?.user?.id;
       if (!signup?.session || !id) throw new Error('The account was created but could not be signed in. Please try logging in.');
-      // The register-vendor Node function creates the auth user and profile together.
-      // Avoid repeating the profile SELECT + UPDATE from the browser.
-      await refresh(); onComplete();
+      // The Vercel route already creates the profile. Don't block the next
+      // registration step on another session/profile read.
+      onComplete({
+        session: signup.session,
+        profile: {
+          id, email, business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
+          gstin: details.gstin.trim().toUpperCase(), mobile: null, role: 'owner', status: 'draft',
+          digest_opt_in: true, alias_id: null, alias_refreshes: 0,
+        },
+      });
     } catch (err) {
       setError(err.message || 'Could not create your account.');
+      setFinishingRegistration(false);
       onFinishing(false);
     } finally { setBusy(false); }
   };
@@ -189,6 +268,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     setDetails((current) => ({ ...current, mobile: digits.slice(0, 10) }));
   };
   const validPhone = !!normMobile(details.mobile);
+  if (finishingRegistration) return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={2} /><section className="auth-card stack register-transition" role="status" aria-live="polite"><span className="pull-refresh-spinner" aria-hidden="true" /><h1>Preparing your document step…</h1><p className="muted">Your account is being set up. This screen will continue as soon as it’s ready.</p></section></div></main></div>;
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
@@ -199,7 +279,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
     <div><label htmlFor="register-password">Password</label><input id="register-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /><p className="hint">Use at least 8 characters.</p></div>
     <div><label htmlFor="register-confirm-password">Confirm password</label><input id="register-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></div>
-    <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} style={{ marginTop: 4 }} /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
+    <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
     {error && <div className="field-error" role="alert">{error}</div>}
     {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
     {sent && !verifiedId && <button className="btn primary block" disabled={busy || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
@@ -336,8 +416,8 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
         <div><label htmlFor="reg-confirm-password">Confirm password</label><input id="reg-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />{err.confirmPassword && <p className="field-error">{err.confirmPassword}</p>}</div>
         <p className="hint">We’ll send a verification email before email and password sign-in is enabled.</p>
       </>}
-      <label className="reg-check-box"><input type="checkbox" checked={f.digest} onChange={set('digest')} /><span>Weekly WhatsApp Update</span></label>
-      {!profile.business_name && (<label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} style={{ marginTop: 4 }} /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
+      <label className="reg-check-box"><input type="checkbox" checked={f.digest} onChange={set('digest')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp Update</span></label>
+      {!profile.business_name && (<label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
       {err.consent && <p className="field-error">{err.consent}</p>}
       {err.form && <p className="field-error" role="alert">{err.form}</p>}
       <button className="btn primary block" disabled={busy}>{t('Continue')}</button>

@@ -11,7 +11,12 @@ export function sbAdmin() {
   if (!url || !key) {
     throw Object.assign(new Error('The server is missing its Supabase connection settings.'), { status: 503 });
   }
-  admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const boundedFetch = (input, init = {}) => {
+    const timeout = AbortSignal.timeout(15000);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return fetch(input, { ...init, signal });
+  };
+  admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: boundedFetch } });
   return admin;
 }
 

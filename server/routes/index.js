@@ -1,4 +1,5 @@
 import * as createAdmin from './create-admin.js';
+import * as createVendor from './create-vendor.js';
 import * as digest from './digest.js';
 import * as docUrl from './doc-url.js';
 import * as editMessage from './edit-message.js';
@@ -16,7 +17,7 @@ import * as verifyKyc from './verify-kyc.js';
 import * as verifyOtp from './verify-otp.js';
 
 export default {
-  'create-admin': createAdmin, digest, 'doc-url': docUrl, 'edit-message': editMessage,
+  'create-admin': createAdmin, 'create-vendor': createVendor, digest, 'doc-url': docUrl, 'edit-message': editMessage,
   'health-alert': healthAlert, 'machine-doc-check': machineDocCheck, moderate, notify,
   'photo-check': photoCheck, post, 'register-vendor': registerVendor, 'send-otp': sendOtp, teaser, translate,
   'verify-kyc': verifyKyc, 'verify-otp': verifyOtp,

@@ -2,6 +2,7 @@ import { fail, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
+  let stage = 'read request';
   try {
     if (!throttle(`register-vendor:${ipOf(req)}`, 8, 3600e3)) return fail(429, 'Too many registration attempts. Please try again later.');
     const body = await readJson(req, 5000);
@@ -18,6 +19,7 @@ export async function POST(req) {
     if (pan.length > 10 || gstin.length > 15) return fail(400, 'Check the PAN and GSTIN fields.');
 
     const sb = sbAdmin();
+    stage = 'create Supabase Auth user';
     const { data: created, error: authError } = await sb.auth.admin.createUser({
       email,
       password,
@@ -40,12 +42,16 @@ export async function POST(req) {
       if (['invalid_email', 'email_address_invalid'].includes(code) || /invalid email/.test(message)) {
         return fail(400, 'Supabase rejected this email address. Check that it is valid and try again.');
       }
+      if (!authError?.status && !authError?.code) {
+        return fail(503, 'Could not reach Supabase Auth. Check the Supabase URL and service role key configured for this Vercel deployment.');
+      }
       const safeCode = code ? ` (code: ${code})` : '';
       return fail(authError?.status === 400 || authError?.status === 422 ? 400 : 503,
         `Supabase account creation failed${safeCode}. Check the Vercel Function Logs for “Vendor Auth creation failed”.`);
     }
 
     const userId = created.user.id;
+    stage = 'insert vendor profile';
     const { error: profileError } = await sb.from('profiles').insert({
       id: userId, mobile: null, business_name: businessName, pan, gstin, email,
       role: 'owner', status: 'draft', digest_opt_in: true,
@@ -59,7 +65,8 @@ export async function POST(req) {
 
     return json({ ok: true, id: userId });
   } catch (error) {
-    console.error('Vendor registration failed', { name: error?.name, code: error?.code, status: error?.status });
-    return fail(error?.status || 500, error?.status ? error.message : 'Could not complete registration. Please try again.');
+    console.error('Vendor registration failed', { stage, name: error?.name, code: error?.code, status: error?.status, message: error?.message });
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return fail(503, `Supabase timed out while trying to ${stage}. Check the Vercel Supabase environment variables and project status, then retry.`);
+    return fail(error?.status || 500, error?.status ? error.message : `Could not ${stage}. Check the Vercel Function log for the “Vendor registration failed” stage.`);
   }
 }
