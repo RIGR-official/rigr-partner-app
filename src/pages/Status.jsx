@@ -16,8 +16,8 @@ export default function Status() {
   return (
     <main className="wrap nobar stack center" style={{ paddingTop: '3rem' }}>
       <Brand to={null} onLight />
-      <h1>{suspended ? 'Your Account Is On Hold' : 'We Are Checking Your Documents'}</h1>
-      <p className="muted">{suspended ? 'Please contact RIGR.' : 'Usually about a day. We will message you.'}</p>
+      <h1>{suspended ? 'Your Account Is On Hold' : 'Documents Under Review'}</h1>
+      <p className="muted">{suspended ? 'Please contact RIGR.' : 'Your application is with the admin team. You can sign in and use the site after it is approved.'}</p>
       {suspended && <a className="btn primary" href="https://wa.me/919266767700">Message RIGR on WhatsApp</a>}
       <button className="btn" onClick={refresh}>Check again</button>
       <button className="linkbtn" onClick={async () => { await db.auth.signOut(); }}>Log out</button>

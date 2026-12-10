@@ -142,10 +142,11 @@ function useTopbarScroll() {
 }
 
 function usePullToRefresh(routeKey) {
-  const [reloading, setReloading] = useState(false);
+  const [refreshPhase, setRefreshPhase] = useState('');
 
   useEffect(() => {
     let start = null;
+    let enterTimer = null;
     let reloadTimer = null;
     const atTop = (element) => {
       for (let node = element; node; node = node.parentElement) {
@@ -172,15 +173,17 @@ function usePullToRefresh(routeKey) {
       if (down < 70 || down <= Math.abs(touch.clientX - x) * 1.5) return;
       // A mounted page can refresh its data in place by handling this event.
       if (!window.dispatchEvent(new Event('rigr:pull-refresh', { cancelable: true }))) return;
-      setReloading(true);
-      reloadTimer = setTimeout(() => window.location.reload(), 180);
+      setRefreshPhase('enter');
+      enterTimer = setTimeout(() => setRefreshPhase('exit'), 520);
+      reloadTimer = setTimeout(() => window.location.reload(), 700);
     };
 
-    setReloading(false);
+    setRefreshPhase('');
     window.addEventListener('touchstart', begin, { passive: true });
     window.addEventListener('touchend', finish, { passive: true });
     window.addEventListener('touchcancel', cancel);
     return () => {
+      clearTimeout(enterTimer);
       clearTimeout(reloadTimer);
       window.removeEventListener('touchstart', begin);
       window.removeEventListener('touchend', finish);
@@ -188,7 +191,7 @@ function usePullToRefresh(routeKey) {
     };
   }, [routeKey]);
 
-  return reloading;
+  return refreshPhase;
 }
 
 export default function App() {
@@ -198,7 +201,7 @@ export default function App() {
   useTopbarScroll();
   return (
     <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">
-      {reloading && <div className="pull-refresh-status" role="status"><Spinner /> Refreshing…</div>}
+      {reloading && <div className={`pull-refresh-status is-${reloading}`} role="status" aria-label="Refreshing"><span className="pull-refresh-spinner" aria-hidden="true" /></div>}
       <Routes location={loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />

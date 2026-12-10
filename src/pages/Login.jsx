@@ -56,7 +56,21 @@ export default function Login() {
   const emailLogin = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
-    try { await db.auth.vendorLogin(email, password); }
+    try {
+      const session = await db.auth.vendorLogin(email, password);
+      const [vendorProfile] = await db.from('profiles').select({ eq: { id: session.user.id } });
+      if (!vendorProfile) {
+        await db.auth.signOut();
+        throw new Error('Your vendor profile could not be found. Please contact RIGR support.');
+      }
+      if (vendorProfile.role !== 'admin' && vendorProfile.role !== 'super_admin' && vendorProfile.status !== 'approved') {
+        await db.auth.signOut();
+        if (vendorProfile.status === 'pending' || vendorProfile.status === 'suspended') {
+          throw new Error('Your documents are under review. You can sign in after an admin approves your account.');
+        }
+        nav('/register', { replace: true });
+      }
+    }
     catch (x) { setErr(/invalid/i.test(x.message) ? 'Email or password is not correct.' : x.message); }
     setBusy(false);
   };
@@ -84,7 +98,7 @@ export default function Login() {
             <button type="button" role="tab" aria-selected={method === 'email'} className={method === 'email' ? 'active' : ''} onClick={() => { setMethod('email'); setErr(''); }}>Email &amp; Password</button>
             <button type="button" role="tab" aria-selected={method === 'otp'} className={method === 'otp' ? 'active' : ''} onClick={() => { setMethod('otp'); setErr(''); }}>WhatsApp OTP</button>
           </div>}
-          {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your application is under process. You can log in with this number after it is approved.</div>}
+          {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team. You can sign in after your account is approved.</div>}
           {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Log in with your registered mobile number to continue.</div>}
           {loc.state?.applicationResult === 'rejected' && <div className="alert-error" role="status">Your application needs changes. Log in with your registered mobile number to update it.</div>}
           {method === 'email' && !sp.get('join') ? (

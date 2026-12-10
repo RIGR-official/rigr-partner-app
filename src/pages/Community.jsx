@@ -98,6 +98,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const [check, setCheck] = useState(null);       // {text, v, c}
   const [listening, setListening] = useState(false);
   const [cool, setCool] = useState(false);
+  const [sendBusy, setSendBusy] = useState(false);
   const [err, setErr] = useState('');
   const [fbMsg, setFbMsg] = useState('');
   const [fbLeaving, setFbLeaving] = useState(false);
@@ -159,8 +160,11 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
     setErr(''); setCool(true); setTimeout(() => setCool(false), 3000); // about one message per 3 seconds
     const payload = { title: title.trim().slice(0, 25), text: text.trim(), tagged: manualTags.slice(0, 3).map((a) => a.id) };
     setTitle(''); setText(''); setCheck(null);
-    const res = await onSend(payload);
-    if (res && res.ok === false) { setText((draft) => draft || payload.text); setTitle(payload.title); setErr(BLOCK_TEXT[res.verdict?.c] || res.error || 'This message cannot be posted.'); }
+    setSendBusy(true);
+    try {
+      const res = await onSend(payload);
+      if (res && res.ok === false) { setText((draft) => draft || payload.text); setTitle(payload.title); setErr(BLOCK_TEXT[res.verdict?.c] || res.error || 'This message cannot be posted.'); }
+    } finally { setSendBusy(false); }
   };
 
   return (
@@ -227,7 +231,8 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
         ) : (
           <button
             className="btn primary"
-            disabled={!canSend}
+            disabled={!canSend || sendBusy}
+            aria-busy={sendBusy}
             aria-label={t('Send')}
             style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0 }}
           >
@@ -238,6 +243,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           </button>
         )}
       </div>
+      {sendBusy && <span className="composer-sending" role="status"><span className="pull-refresh-spinner" aria-hidden="true" /> Sending…</span>}
       {suggestions.length > 0 && <div className="suggest" role="listbox">{suggestions.map((a) => <button type="button" key={a.id} role="option" onClick={() => pick(a)}>@{a.alias}</button>)}</div>}
       {(text.length > 800 || tooManyTags) && (
         <div className="row between small muted" style={{ padding: '0 .35rem' }}>
@@ -310,6 +316,7 @@ export function Room() {
   const { rows: threads, loadMore: loadMoreThreads, hasMore: hasMoreThreads, loading: threadsLoading } = usePagedRows(tbl.threads, { eq: { room_id: roomId, status: 'ok' }, order: [sortBy, false] }, 25, [roomId, sortBy], !isGeneral);
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const [composing, setComposing] = useState(false);
+  const [pendingPost, setPendingPost] = useState(null);
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const blocked = new Set((blocks || []).map((b) => b.blocked_id));
@@ -326,9 +333,21 @@ export function Room() {
   }, [hasMoreThreads, loadMoreThreads]);
 
   const post = async ({ title, text, tagged }) => {
-    const res = await db.callFn('post', { roomId, title: String(title || '').trim().slice(0, 25), text, tagged });
-    if (res.ok) { setComposing(false); setToast(res.verdict?.v === 'hold' ? 'Sent for review.' : 'Posted.'); if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`); }
-    return res;
+    const optimistic = { key: `pending-${Date.now()}`, title: String(title || '').trim().slice(0, 25), text };
+    setPendingPost(optimistic);
+    try {
+      const res = await db.callFn('post', { roomId, title: optimistic.title, text, tagged });
+      if (res.ok) {
+        setPendingPost(null);
+        setComposing(false);
+        setToast(res.verdict?.v === 'hold' ? 'Sent for review.' : 'Posted.');
+        if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`);
+      } else setPendingPost(null);
+      return res;
+    } catch (error) {
+      setPendingPost(null);
+      return { ok: false, error: error.message || 'Could not post. Please try again.' };
+    }
   };
   const isGeneralRoom = roomId === 'general' || room?.name?.toLowerCase() === 'general';
   const machineChannels = isGeneralRoom ? MACHINE_CHANNELS : EQUIPMENT_TYPES;
@@ -424,7 +443,8 @@ export function Room() {
       ) : (
         <>
           {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
-            : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => setComposing(false)} />}
+            : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => { setComposing(false); setPendingPost(null); }} />}
+          {pendingPost && <div className="card thread optimistic-post" role="status"><strong>{pendingPost.title}</strong><span className="small muted">You · Sending…</span><span>{pendingPost.text}</span><span className="composer-sending"><span className="pull-refresh-spinner" aria-hidden="true" /> Saving post…</span></div>}
           {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
             const a = authors.byId.get(th.author_id);
             return (
@@ -559,7 +579,7 @@ export function ChannelEntry() {
 }
 
 function useThreadPullToRefresh(reloadThread, reloadMessages, messagesLoading) {
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState('');
   const inProgress = useRef(false);
 
   useEffect(() => {
@@ -567,12 +587,14 @@ function useThreadPullToRefresh(reloadThread, reloadMessages, messagesLoading) {
       event.preventDefault();
       if (messagesLoading || inProgress.current) return;
       inProgress.current = true;
-      setRefreshing(true);
+      setRefreshing('enter');
       try {
         await Promise.allSettled([reloadThread(), reloadMessages()]);
       } finally {
+        setRefreshing('exit');
+        await new Promise((resolve) => setTimeout(resolve, 180));
         inProgress.current = false;
-        setRefreshing(false);
+        setRefreshing('');
       }
     };
     window.addEventListener('rigr:pull-refresh', refresh);
@@ -921,7 +943,7 @@ export function ThreadView() {
           <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
           {activeRoomId !== 'general' && <h1 className="thread-heading-title" title={thread.title}>{thread.title}</h1>}
         </div>
-        {refreshing && <span className="small" role="status">Refreshing chat…</span>}
+        {refreshing && <span className={`pull-refresh-inline is-${refreshing}`} role="status" aria-label="Refreshing chat"><span className="pull-refresh-spinner" aria-hidden="true" /></span>}
         {isAdmin && (
           <div className="row" style={{ gap: '.25rem' }}>
             <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>
@@ -1010,7 +1032,7 @@ function PendingMsg({ p }) {
       <div className="tw-row">
         <div className="tw-gutter"><div className="tw-avatar">YO</div></div>
         <div className="tw-content">
-          <div className="tw-head"><b>You</b><span className="ticks" aria-label="Sending">✓</span></div>
+          <div className="tw-head"><b>You</b><span className="pending-send-state" role="status"><span className="pull-refresh-spinner" aria-hidden="true" /> Sending</span></div>
           <p className="tw-text">{p.text}</p>
         </div>
       </div>

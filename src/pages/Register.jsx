@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
@@ -38,6 +38,9 @@ export default function Register() {
   const nav = useNavigate();
   const [step, setStep] = useState(null);
   const [registrationFinishing, setRegistrationFinishing] = useState(false);
+  const [profileEdits, setProfileEdits] = useState({});
+  const [profileSaveError, setProfileSaveError] = useState('');
+  const profileWrites = useRef([]);
   useEffect(() => {
     const onBack = () => { if (profile?.status === 'draft') db.auth.signOut(); };
     window.addEventListener('popstate', onBack);
@@ -52,7 +55,34 @@ export default function Register() {
   if (profile?.status === 'approved' && emailLoginReady) return <Navigate to="/app/equipment" replace />;
   if (profile?.status === 'approved') return <VendorEmailSetup profile={profile} refresh={refresh} nav={nav} />;
   if (profile?.status === 'pending' || profile?.status === 'suspended') return <Navigate to="/app/status" replace />;
-  return <Wizard profile={profile || {}} emailLoginReady={emailLoginReady} step={step} setStep={setStep} refresh={refresh} nav={nav} />;
+  const trackProfileWrite = (key, operation) => {
+    setProfileSaveError('');
+    const previous = profileWrites.current.find((item) => item.key === key);
+    const entry = { key, error: null, promise: null };
+    entry.promise = (previous ? previous.promise : Promise.resolve()).then(operation).catch((error) => {
+      entry.error = error;
+      setProfileSaveError(error.message || 'Could not save your registration. Please retry.');
+      return false;
+    });
+    profileWrites.current = [...profileWrites.current.filter((item) => item.key !== key), entry];
+    return entry.promise;
+  };
+  const saveProfilePatch = (patch) => {
+    setProfileEdits((current) => ({ ...current, ...patch }));
+    return trackProfileWrite('details', () => updateProfileChecked(profile.id, patch));
+  };
+  const saveAlias = (id) => {
+    setProfileEdits((current) => ({ ...current, alias_id: id }));
+    return trackProfileWrite('alias', () => db.rpc('choose_alias', { pick: id }));
+  };
+  const updateLocalProfile = (patch) => setProfileEdits((current) => ({ ...current, ...patch }));
+  const waitForProfileWrites = async () => {
+    const writes = profileWrites.current;
+    await Promise.all(writes.map((item) => item.promise));
+    const failed = writes.find((item) => item.error);
+    if (failed) throw failed.error;
+  };
+  return <Wizard profile={{ ...(profile || {}), ...profileEdits }} emailLoginReady={emailLoginReady} step={step} setStep={setStep} refresh={refresh} nav={nav} profileSaveError={profileSaveError} saveProfilePatch={saveProfilePatch} saveAlias={saveAlias} updateLocalProfile={updateLocalProfile} waitForProfileWrites={waitForProfileWrites} />;
 }
 
 function ProvisionEmailSignup({ session, refresh }) {
@@ -223,7 +253,7 @@ function RegistrationStepper({ current }) {
   </section>;
 }
 
-function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav }) {
+function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav, profileSaveError, saveProfilePatch, saveAlias, updateLocalProfile, waitForProfileWrites }) {
   const { rows: docs, reload } = useRows('kyc_documents', { eq: { owner_id: profile.id } });
   const detailsDone = !!(profile.business_name && profile.pan && profile.gstin);
   const docsDone = !!docs && DOCS.every(([k]) => docs.some((d) => d.kind === k));
@@ -235,12 +265,13 @@ function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav }) {
       <main className="wrap nobar stack">
         <RegistrationStepper current={current} />
         {profile.status === 'rejected' && <div className="alert-error" role="alert"><strong>Please fix and send again.</strong> {profile.reject_reason}</div>}
+        {profileSaveError && <div className="alert-error" role="alert">{profileSaveError}</div>}
         <div className="reg-card">
           <div key={current} className="page-slide">
-            {current === 1 && <Details profile={profile} emailLoginReady={emailLoginReady} refresh={refresh} next={() => go(2)} />}
+            {current === 1 && <Details profile={profile} emailLoginReady={emailLoginReady} saveProfilePatch={saveProfilePatch} next={() => go(2)} />}
             {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
-            {current === 3 && <Alias profile={profile} refresh={refresh} back={() => go(2)} next={() => go(4)} />}
-            {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={(result) => nav('/login', { replace: true, state: { applicationResult: result } })} />}
+            {current === 3 && <Alias profile={profile} refresh={refresh} saveAlias={saveAlias} updateLocalProfile={updateLocalProfile} back={() => go(2)} next={() => go(4)} />}
+            {current === 4 && <Review profile={profile} waitForProfileWrites={waitForProfileWrites} back={() => go(3)} done={(result) => nav('/login', { replace: true, state: { applicationResult: result } })} />}
           </div>
         </div>
       </main>
@@ -248,7 +279,7 @@ function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav }) {
   );
 }
 
-function Details({ profile, emailLoginReady, refresh, next }) {
+function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
   const [f, setF] = useState({ mobile: profile.mobile ? String(profile.mobile).replace(/^91/, '') : '', business_name: profile.business_name || '', pan: profile.pan || '', gstin: profile.gstin || '', email: profile.email || '', digest: profile.digest_opt_in !== false, consent: false });
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -274,8 +305,9 @@ function Details({ profile, emailLoginReady, refresh, next }) {
       let pid = profile.id;
       if (!pid) throw new Error('Verify your WhatsApp number before continuing registration.');
       if (!emailLoginReady) await db.auth.setVendorCredentials(f.email.trim(), password);
-      await db.from('profiles').update({ business_name: f.business_name.trim(), pan, gstin, email: f.email.trim().toLowerCase(), digest_opt_in: f.digest }, { eq: { id: pid } });
-      await refresh(); next();
+      const write = saveProfilePatch({ business_name: f.business_name.trim(), pan, gstin, email: f.email.trim().toLowerCase(), digest_opt_in: f.digest });
+      next();
+      await write;
     } catch (error) {
       setErr((current) => ({ ...current, form: error.message || 'Could not save your account details.' }));
     } finally { setBusy(false); }
@@ -352,7 +384,7 @@ function Documents({ profile, docs, reload, back, next }) {
   );
 }
 
-function Alias({ profile, refresh, back, next }) {
+function Alias({ profile, refresh, saveAlias, updateLocalProfile, back, next }) {
   const [offers, setOffers] = useState(null);
   const [fresh, setFresh] = useState(0);
   const [sel, setSel] = useState(profile.alias_id || null);
@@ -362,13 +394,14 @@ function Alias({ profile, refresh, back, next }) {
   useEffect(() => { db.rpc('offer_aliases').then(setOffers).catch((e) => setErr(e.message)); }, []);
   const more = async () => {
     setBusy(true);
-    try { const r = await db.rpc('more_aliases'); setFresh(r.length - offers.length); setOffers(r); await refresh(); } catch (e) { setErr(e.message); }
+    try { const r = await db.rpc('more_aliases'); setFresh(r.length - offers.length); setOffers(r); updateLocalProfile({ alias_refreshes: (profile.alias_refreshes || 0) + 1 }); } catch (e) { setErr(e.message); }
     setBusy(false);
   };
   const choose = async () => {
     setBusy(true); setErr('');
-    try { await db.rpc('choose_alias', { pick: sel }); await refresh(); next(); } catch (e) { setErr(e.message); }
+    saveAlias(sel);
     setBusy(false);
+    next();
   };
   if (profile.alias_id) return (<div className="stack"><h1>Your community name</h1><div className="alert-ok">You are already set up with a community name.</div><div className="row"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" onClick={next}>{t('Continue')}</button></div></div>);
   return (
@@ -392,23 +425,17 @@ function Alias({ profile, refresh, back, next }) {
   );
 }
 
-function Review({ profile, refresh, back, done }) {
+function Review({ profile, waitForProfileWrites, back, done }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const submit = async () => {
     setBusy(true);
     setErr('');
     try {
-      let result;
-      try {
-        result = await db.callFn('verify-kyc', {});
-      } catch {
-        await db.from('profiles').update({ status: 'pending' }, { eq: { id: profile.id } });
-        result = { pending: true };
-      }
-      await refresh();
+      await waitForProfileWrites();
+      await db.rpc('submit_owner_for_review');
       await db.auth.signOut();
-      done(result.approved ? 'approved' : result.pending ? 'pending' : 'rejected');
+      done('pending');
     } catch (e) {
       setErr(e.message || 'Could not submit your application. Please try again.');
     } finally {
@@ -417,11 +444,11 @@ function Review({ profile, refresh, back, done }) {
   };
   return (
     <div className="stack">
-      <h1>Ready to send</h1>
+      <h1>Ready to send for review</h1>
       <div className="card"><p><strong>{profile.business_name}</strong></p><p className="small muted">PAN {profile.pan} · GSTIN {profile.gstin}</p></div>
-      <p>RIGR will review your documents and message you.</p>
+      <p>Your registration and documents will be sent to the admin team. Your account stays locked until an admin approves it. You’ll see “Documents under review” after submission.</p>
       {err && <div className="field-error" role="alert">{err}</div>}
-      <div className="row"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" disabled={busy} onClick={submit}>{t('Submit')}</button></div>
+      <div className="row"><button className="btn" onClick={back}>{t('Back')}</button><button className="btn primary grow" disabled={busy} onClick={submit}>{busy ? 'Sending…' : 'Send for review'}</button></div>
     </div>
   );
 }

@@ -1611,18 +1611,109 @@ body {
   z-index: 1001;
   inset-block-start: calc(env(safe-area-inset-top) + .75rem);
   inset-inline: 0;
-  width: max-content;
+  width: 2.65rem;
+  height: 2.65rem;
   margin-inline: auto;
   display: flex;
   align-items: center;
-  gap: .45rem;
-  padding: .4rem .75rem;
+  justify-content: center;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fff;
+  background: rgba(255, 255, 255, .96);
   color: var(--navy);
-  font-size: .8rem;
+  box-shadow: 0 6px 24px rgba(17, 34, 61, .16);
   pointer-events: none;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.pull-refresh-status.is-enter {
+  animation: pullRefreshEnter .32s cubic-bezier(.2,.8,.2,1) both;
+}
+
+.pull-refresh-status.is-exit {
+  animation: pullRefreshExit .18s ease-in both;
+}
+
+.pull-refresh-spinner {
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 2.5px solid #dbe4f0;
+  border-top-color: #f5791f;
+  border-right-color: #1b2e50;
+  border-radius: 50%;
+  animation: pullRefreshSpin .72s linear infinite;
+}
+
+.pull-refresh-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  color: var(--navy);
+  animation: pullRefreshEnter .2s ease-out both;
+}
+
+.pull-refresh-inline.is-exit {
+  animation: pullRefreshExit .18s ease-in both;
+}
+
+.pull-refresh-inline .pull-refresh-spinner {
+  width: 1.05rem;
+  height: 1.05rem;
+  border-width: 2px;
+}
+
+.composer-sending,
+.pending-send-state {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  color: var(--muted, #64748b);
+  font-size: .8rem;
+  line-height: 1.2;
+}
+
+.composer-sending { padding: .1rem .35rem .2rem; }
+.pending-send-state .pull-refresh-spinner,
+.composer-sending .pull-refresh-spinner,
+.optimistic-post .pull-refresh-spinner {
+  width: .9rem;
+  height: .9rem;
+  border-width: 2px;
+}
+
+.optimistic-post {
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+  pointer-events: none;
+  animation: pullRefreshEnter .22s ease-out both;
+}
+
+@keyframes pullRefreshSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pullRefreshEnter {
+  from { opacity: 0; transform: translateY(-.5rem) scale(.78); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pullRefreshExit {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-.35rem) scale(.86); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-refresh-status,
+  .pull-refresh-inline,
+  .pull-refresh-spinner,
+  .optimistic-post {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
 
 body {
