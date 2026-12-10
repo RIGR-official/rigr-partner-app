@@ -159,11 +159,11 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     setDetails((current) => ({ ...current, mobile: digits.slice(0, 10) }));
   };
   const validPhone = !!normMobile(details.mobile);
-  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><form className="auth-card stack" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
+  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
     <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN</label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
-    <div><label htmlFor="register-mobile">Mobile number <span className="muted small">(optional)</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Leave blank to register with email only.</p></div>
+    <div><label htmlFor="register-mobile">Mobile number <span className="muted small">(optional)</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Optional. Verify with WhatsApp if you enter a number.</p></div>
     {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /></div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
     <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
@@ -174,9 +174,9 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
     {sent && !verifiedId && <button className="btn primary block" disabled={busy || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
     {verifiedId && <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Continue registration'}</button>}
-    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy} onClick={registerByEmail}>{busy ? 'Creating account…' : 'Register with email only'}</button>}
+    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy} onClick={registerByEmail}>{busy ? 'Saving and continuing…' : 'Next Page'}</button>}
     <Link className="login-back-link" to="/login">Back to login</Link>
-  </form></main></div>;
+  </form></div></main></div>;
 }
 
 function VendorEmailSetup({ profile, refresh, nav }) {
@@ -213,6 +213,16 @@ function VendorEmailSetup({ profile, refresh, nav }) {
 
 const STEP_NAMES = ['Business', 'KYC', 'Name', 'Review'];
 
+function RegistrationStepper({ current }) {
+  return <section className="reg-stepper" aria-label={`Step ${current} of 4`}>
+    <div className="reg-progress-track" aria-hidden="true"><div className="reg-progress-fill" style={{ width: `${(current / 4) * 100}%` }} /></div>
+    <div className="reg-pills">{STEP_NAMES.map((label, i) => {
+      const n = i + 1;
+      return <div key={label} className={`reg-pill ${n < current ? 'done' : n === current ? 'on' : ''}`}><span className="reg-pill-n">{n < current ? '✓' : n}</span><span>{label}</span></div>;
+    })}</div>
+  </section>;
+}
+
 function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav }) {
   const { rows: docs, reload } = useRows('kyc_documents', { eq: { owner_id: profile.id } });
   const detailsDone = !!(profile.business_name && profile.pan && profile.gstin);
@@ -223,22 +233,7 @@ function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav }) {
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
       <main className="wrap nobar stack">
-        <section className="reg-stepper" aria-label={`Step ${current} of 4`}>
-          <div className="reg-progress-track" aria-hidden="true">
-            <div className="reg-progress-fill" style={{ width: `${(current / 4) * 100}%` }} />
-          </div>
-          <div className="reg-pills">
-            {STEP_NAMES.map((label, i) => {
-              const n = i + 1;
-              return (
-                <div key={label} className={`reg-pill ${n < current ? 'done' : n === current ? 'on' : ''}`}>
-                  <span className="reg-pill-n">{n < current ? '✓' : n}</span>
-                  <span>{label}</span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <RegistrationStepper current={current} />
         {profile.status === 'rejected' && <div className="alert-error" role="alert"><strong>Please fix and send again.</strong> {profile.reject_reason}</div>}
         <div className="reg-card">
           <div key={current} className="page-slide">

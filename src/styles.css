@@ -4608,6 +4608,17 @@ label.row:has(input[type=checkbox]:not([role])) {
   max-width: 24rem;
 }
 
+.register-start-flow {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  max-width: 42rem;
+}
+
+.register-start-card {
+  max-width: none;
+}
+
 .login-method-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
