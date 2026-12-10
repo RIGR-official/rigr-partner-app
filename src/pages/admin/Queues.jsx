@@ -374,35 +374,70 @@ function FileAdder({ m, me }) {
   );
 }
 function AddMachine({ me, owners, aliases, onClose, onAdded }) {
-  const [f, setF] = useState({ owner_id: owners[0]?.id || '', type: EQUIPMENT_TYPES[0], make_model: '', city: 'Delhi', monthly_rate: '', year: '' });
+  const [f, setF] = useState({ owner_id: '', type: EQUIPMENT_TYPES[0], make_model: '', city: 'Delhi', monthly_rate: '', year: '' });
   const [err, setErr] = useState('');
   const [ownerSearch, setOwnerSearch] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerRef = useRef(null);
+  const triggerRef = useRef(null);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const username = (owner) => {
-    const alias = aliases.find((a) => a.id === owner?.alias_id)?.alias;
-    return alias ? `@${alias}` : '@username not chosen';
-  };
-  const matches = owners.filter((o) => {
-    const q = ownerSearch.trim().toLowerCase().replace(/^@/, '');
-    if (!q) return true;
-    return username(o).toLowerCase().includes(q) || String(o.business_name || '').toLowerCase().includes(q);
-  });
+  const vendors = useMemo(() => {
+    const usernames = new Map(aliases.map((entry) => [entry.id, entry.alias]));
+    return owners.flatMap((owner) => {
+      const username = usernames.get(owner.alias_id)?.trim().replace(/^@+/, '');
+      return username ? [{ id: owner.id, username }] : [];
+    }).sort((a, b) => a.username.localeCompare(b.username));
+  }, [owners, aliases]);
+  const selectedVendor = vendors.find((vendor) => vendor.id === f.owner_id);
+  const query = ownerSearch.trim().toLowerCase().replace(/^@+/, '');
+  const matches = vendors.filter((vendor) => vendor.username.toLowerCase().includes(query));
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const closeOutside = (event) => {
+      if (!pickerRef.current?.contains(event.target)) setPickerOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [pickerOpen]);
   const save = async (e) => {
-    e.preventDefault(); if (!f.owner_id || !f.make_model.trim()) { setErr('Choose an owner and enter the make and model.'); return; }
+    e.preventDefault(); if (!selectedVendor || !f.make_model.trim()) { setErr('Select a vendor and enter the make and model.'); return; }
     try { const [row] = await db.from('equipment').insert({ ...f, make_model: f.make_model.trim(), monthly_rate: f.monthly_rate ? Number(f.monthly_rate) : null, year: f.year ? Number(f.year) : null, status: 'live', available: true, added_by_admin: true }); await audit(me, 'admin_add_machine', row.id); onAdded(); } catch (x) { setErr(x.message); }
   };
   return (
     <Sheet title="Add machine for an owner" onClose={onClose}>
       <form onSubmit={save} className="stack">
         <p className="small muted">It will be registered as approved and show in the owner's app straight away, tagged “Added by RIGR”. You can add photos and proof from the machine card.</p>
-        <div>
-          <label htmlFor="ao-search">Assign to owner username</label>
-          <input id="ao-search" value={ownerSearch} onChange={(e) => setOwnerSearch(e.target.value)} placeholder="Search by @username or business name" />
-          <select id="ao" value={f.owner_id} onChange={set('owner_id')} style={{ marginTop: '.45rem' }}>
-            {matches.length === 0 && <option value="">No matching users</option>}
-            {matches.map((o) => <option key={o.id} value={o.id}>{username(o)} · {o.business_name || 'Owner'}{o.mobile ? ` (+${o.mobile})` : ''}</option>)}
-          </select>
-          {f.owner_id && <div className="small muted" style={{ marginTop: '.35rem' }}>Machine will be assigned to {username(owners.find((o) => o.id === f.owner_id))} and appear in that owner's Equipment section.</div>}
+        <div ref={pickerRef} className="machine-owner-picker" onKeyDown={(event) => {
+          if (event.key === 'Escape' && pickerOpen) {
+            event.stopPropagation();
+            setPickerOpen(false);
+            triggerRef.current?.focus();
+          }
+        }}>
+          <label htmlFor="ao">Assign to vendor</label>
+          <button id="ao" ref={triggerRef} type="button" className="machine-owner-trigger" aria-expanded={pickerOpen}
+            onClick={() => { setOwnerSearch(''); setPickerOpen(!pickerOpen); }}>
+            <span>{selectedVendor ? `@${selectedVendor.username}` : 'Select a vendor'}</span>
+            <svg className={pickerOpen ? 'machine-owner-chevron is-open' : 'machine-owner-chevron'} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+          {pickerOpen && <div className="machine-owner-menu">
+            <div className="machine-owner-search-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
+              <input type="search" aria-label="Search by @username" placeholder="Search by @username" autoFocus
+                value={ownerSearch} onChange={(event) => setOwnerSearch(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
+            </div>
+            <div className="machine-owner-options" role="group" aria-label="Assigned vendor usernames">
+              {matches.length ? matches.map((vendor) => (
+                <button key={vendor.id} type="button" className="machine-owner-option" aria-pressed={vendor.id === f.owner_id}
+                  onClick={() => {
+                    setF((current) => ({ ...current, owner_id: vendor.id }));
+                    setPickerOpen(false);
+                    triggerRef.current?.focus();
+                  }}>@{vendor.username}</button>
+              )) : <p className="machine-owner-empty">{vendors.length ? 'No matching usernames.' : 'No vendors with assigned usernames.'}</p>}
+            </div>
+          </div>}
         </div>
         <div><label htmlFor="at">Type</label><select id="at" value={f.type} onChange={set('type')}>{EQUIPMENT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
         <div><label htmlFor="am">Make and model</label><input id="am" value={f.make_model} onChange={set('make_model')} /></div>
