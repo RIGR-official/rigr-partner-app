@@ -12,6 +12,9 @@ export default function Login() {
   const { session, profile, loading } = useAuth();
   const [sp] = useSearchParams();
   const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [method, setMethod] = useState(sp.get('join') || sp.get('setup') ? 'otp' : 'email');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,7 +28,7 @@ export default function Login() {
     if (profile.role === 'admin' || profile.role === 'super_admin') {
       return <Navigate to={profile.alias_id ? '/app/equipment' : '/app/choose-username'} replace />;
     }
-    if (profile.status === 'approved') return <Navigate to="/app/equipment" replace />;
+    if (profile.status === 'approved') return <Navigate to={sp.get('setup') ? '/register?setup=email' : '/app/equipment'} replace />;
     if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
     if (profile.status === 'rejected') return <Navigate to="/register" replace />;
     if (sp.get('join') || loc.state?.verified) return <Navigate to="/register" replace />;
@@ -46,8 +49,15 @@ export default function Login() {
     setBusy(true); setErr('');
     try {
       await db.auth.verifyOtp(normMobile(mobile), code.trim(), { join: !!sp.get('join') });
-      nav(sp.get('join') ? '/register' : '/login', { replace: true, state: { verified: true } });
+      nav(sp.get('join') ? '/register' : sp.get('setup') ? '/register?setup=email' : '/login', { replace: true, state: { verified: true } });
     } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const emailLogin = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try { await db.auth.vendorLogin(email, password); }
+    catch (x) { setErr(/invalid/i.test(x.message) ? 'Email or password is not correct.' : x.message); }
     setBusy(false);
   };
 
@@ -64,15 +74,29 @@ export default function Login() {
             </svg>
           </div>
           <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
-          <span className="auth-wa-pill">{!sent ? 'WhatsApp Verification' : `Code sent to +${normMobile(mobile)}`}</span>
+          <span className="auth-wa-pill">{method === 'email' ? 'Vendor email sign in' : !sent ? 'WhatsApp Verification' : `Code sent to +${normMobile(mobile)}`}</span>
         </div>
       </section>
       <main className="auth-main">
         <div className="auth-card stack">
+          {loc.state?.passwordResetComplete && <div className="alert-ok" role="status">Your password was updated. Sign in with the new password.</div>}
+          {!sp.get('join') && <div className="login-method-switch" role="tablist" aria-label="Login method">
+            <button type="button" role="tab" aria-selected={method === 'email'} className={method === 'email' ? 'active' : ''} onClick={() => { setMethod('email'); setErr(''); }}>Email &amp; Password</button>
+            <button type="button" role="tab" aria-selected={method === 'otp'} className={method === 'otp' ? 'active' : ''} onClick={() => { setMethod('otp'); setErr(''); }}>WhatsApp OTP</button>
+          </div>}
           {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your application is under process. You can log in with this number after it is approved.</div>}
           {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Log in with your registered mobile number to continue.</div>}
           {loc.state?.applicationResult === 'rejected' && <div className="alert-error" role="status">Your application needs changes. Log in with your registered mobile number to update it.</div>}
-          {!sent ? (
+          {method === 'email' && !sp.get('join') ? (
+            <form onSubmit={emailLogin} className="stack" noValidate>
+              <div><label htmlFor="vendor-email">Email</label><input id="vendor-email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+              <div><label htmlFor="vendor-password">Password</label><input id="vendor-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+              {err && <div className="field-error" role="alert">{err}</div>}
+              <Link className="login-forgot-link" to="/forgot-password">Forgot password?</Link>
+              <button className="btn primary block" disabled={busy || !email.trim() || !password}>{busy ? 'Signing in…' : 'Log in'}</button>
+              <Link className="btn login-register-button" to="/register">Register</Link>
+            </form>
+          ) : !sent ? (
             <form onSubmit={send} className="stack" noValidate>
               <div>
                 <label htmlFor="mob">{t('Mobile number')}</label>
@@ -96,6 +120,7 @@ export default function Login() {
               <button type="button" className="btn block" disabled={wait > 0 || busy} onClick={send}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>
             </form>
           )}
+          {method === 'otp' && !sp.get('join') && <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>Want to add email sign-in? <Link to="/login?setup=email">Set it up after verifying your OTP.</Link></p>}
           <div className="auth-foot" style={{ display: 'flex', justifyContent: 'center', paddingTop: '.5rem', borderTop: '1px solid #f1f5f9' }}>
             <Link to="/admin" style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', padding: '.45rem .95rem', borderRadius: 999, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '.82rem', fontWeight: 600, textDecoration: 'none' }}>
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -10,6 +10,7 @@ const SESSION = 'rigr_demo_session';
 const AUTHENTICATED = 'rigr_demo_authenticated';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 const nowIso = () => new Date().toISOString();
+const demoPasswordHash = async (password) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password))), (x) => x.toString(16).padStart(2, '0')).join('');
 const listeners = new Set();
 let bc = null;
 try { bc = new BroadcastChannel('rigr-demo'); bc.onmessage = (e) => emit(e.data, true); } catch { /* not supported */ }
@@ -182,7 +183,9 @@ export const demo = {
       const id = sessionUser();
       let authenticated = false;
       try { authenticated = sessionStorage.getItem(AUTHENTICATED) === '1'; } catch { /* ignore */ }
-      return id && authenticated ? { user: { id } } : null;
+      if (!id || !authenticated) return null;
+      const profile = load().profiles.find((p) => p.id === id);
+      return { user: { id, user_metadata: { rigr_vendor_email_login: !!profile?.demo_password_hash } } };
     },
     onChange(cb) { const h = () => this.getSession().then(cb); window.addEventListener('rigr-auth', h); return () => window.removeEventListener('rigr-auth', h); },
     async sendOtp() { return { ok: true, demoCode: '123456' }; },
@@ -227,6 +230,56 @@ export const demo = {
       sessionStorage.setItem(SESSION, p.id);
       window.dispatchEvent(new Event('rigr-auth'));
       return { user: { id: p.id } };
+    },
+    async vendorLogin(email, password) {
+      const d = load();
+      const p = d.profiles.find((x) => x.email?.toLowerCase() === email.trim().toLowerCase() && ['owner', 'vendor'].includes(x.role));
+      if (!p || !p.demo_password_hash || p.demo_password_hash !== await demoPasswordHash(password)) throw new Error('Invalid email or password.');
+      if (p.status === 'pending') throw new Error('Your application is under process. You can log in after it is approved.');
+      if (p.status === 'suspended') throw new Error('Your account is on hold. Please contact RIGR.');
+      sessionStorage.removeItem('rigr_demo_logged_out');
+      sessionStorage.setItem(AUTHENTICATED, '1');
+      sessionStorage.setItem(SESSION, p.id);
+      window.dispatchEvent(new Event('rigr-auth'));
+      return { user: { id: p.id } };
+    },
+    async vendorSignUp(email, password, registration = {}) {
+      const d = load();
+      const normalizedEmail = email.trim().toLowerCase();
+      if (d.profiles.some((x) => x.email?.toLowerCase() === normalizedEmail)) throw new Error('An account already uses this email.');
+      const id = uid();
+      const p = {
+        id, mobile: registration.mobile || null, business_name: registration.business_name || '',
+        pan: registration.pan || '', gstin: registration.gstin || '', email: normalizedEmail,
+        alias_id: null, alias_refreshes: 0, status: 'draft', role: 'owner', lang: 'en',
+        digest_opt_in: true, strikes: 0, created_at: nowIso(), demo_password_hash: await demoPasswordHash(password),
+      };
+      d.profiles.push(p); save(d); emit('profiles');
+      sessionStorage.removeItem('rigr_demo_logged_out');
+      sessionStorage.setItem(AUTHENTICATED, '1');
+      sessionStorage.setItem(SESSION, id);
+      window.dispatchEvent(new Event('rigr-auth'));
+      return { user: { id, user_metadata: { rigr_vendor_email_login: true } }, session: { user: { id } } };
+    },
+    async setVendorCredentials(email, password) {
+      const d = load();
+      const id = sessionUser();
+      const p = d.profiles.find((x) => x.id === id);
+      if (!p) throw new Error('Log in with your phone OTP before setting email and password.');
+      if (d.profiles.some((x) => x.id !== id && x.email?.toLowerCase() === email.trim().toLowerCase())) throw new Error('An account already uses this email.');
+      p.email = email.trim().toLowerCase();
+      p.demo_password_hash = await demoPasswordHash(password);
+      save(d); emit('profiles');
+      return { id };
+    },
+    async requestVendorPasswordReset() { throw new Error('Password reset email requires Supabase Auth and SMTP. Use WhatsApp OTP in Demo Mode.'); },
+    async updateVendorPassword(password) {
+      const d = load();
+      const id = sessionUser();
+      const p = d.profiles.find((x) => x.id === id);
+      if (!p) throw new Error('Open your password reset link again.');
+      p.demo_password_hash = await demoPasswordHash(password); save(d); emit('profiles');
+      return true;
     },
     createPasswordRecovery() {
       throw new Error('Password reset emails are unavailable in Demo Mode.');

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { DEMO } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { normMobile } from '../lib/validate.js';
@@ -11,25 +12,208 @@ const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
 ];
 
+async function updateProfileChecked(id, patch) {
+  const rows = await db.from('profiles').update(patch, { eq: { id } });
+  if (!rows?.some((row) => row.id === id)) throw new Error('Your account was not updated in the database. Please try again.');
+}
+
+async function persistSignupProfile(id, email, registration = {}) {
+  const values = {
+    mobile: registration.mobile || null,
+    business_name: registration.business_name || '',
+    pan: registration.pan || '',
+    gstin: registration.gstin || '',
+    email: email.toLowerCase(),
+  };
+  const [existing] = await db.from('profiles').select({ eq: { id } });
+  const rows = existing
+    ? await db.from('profiles').update(values, { eq: { id } })
+    : await db.from('profiles').insert({ id, ...values, role: 'owner', status: 'draft', digest_opt_in: true });
+  if (!rows?.some((row) => row.id === id)) throw new Error('Your registration details were not saved to your vendor profile. Please try again.');
+}
+
 export default function Register() {
   useLang();
   const { session, profile, loading, refresh } = useAuth();
   const nav = useNavigate();
   const [step, setStep] = useState(null);
+  const [registrationFinishing, setRegistrationFinishing] = useState(false);
   useEffect(() => {
     const onBack = () => { if (profile?.status === 'draft') db.auth.signOut(); };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
   }, [profile?.status]);
   if (loading) return <div className="wrap"><Spinner /></div>;
-  if (profile?.status === 'approved') return <Navigate to="/app/equipment" replace />;
+  if (registrationFinishing) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={() => setRegistrationFinishing(false)} />;
+  if (session && !profile && session.user?.user_metadata?.rigr_registration) return <ProvisionEmailSignup session={session} refresh={refresh} />;
+  if (!session || !profile) return <RegistrationStart refresh={refresh} onFinishing={setRegistrationFinishing} onComplete={() => setRegistrationFinishing(false)} />;
+  const emailLoginReady = !!session?.user?.user_metadata?.rigr_vendor_email_login;
+  if (profile?.status === 'approved' && emailLoginReady) return <Navigate to="/app/equipment" replace />;
+  if (profile?.status === 'approved') return <VendorEmailSetup profile={profile} refresh={refresh} nav={nav} />;
   if (profile?.status === 'pending' || profile?.status === 'suspended') return <Navigate to="/app/status" replace />;
-  return <Wizard profile={profile || {}} step={step} setStep={setStep} refresh={refresh} nav={nav} />;
+  return <Wizard profile={profile || {}} emailLoginReady={emailLoginReady} step={step} setStep={setStep} refresh={refresh} nav={nav} />;
+}
+
+function ProvisionEmailSignup({ session, refresh }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const provision = async () => {
+    setBusy(true); setError('');
+    try {
+      const user = session.user;
+      const registration = user.user_metadata.rigr_registration || {};
+      await persistSignupProfile(user.id, user.email || '', { ...registration, mobile: null });
+      await refresh();
+    } catch (err) { setError(err.message || 'Could not create your vendor profile.'); }
+    finally { setBusy(false); }
+  };
+  useEffect(() => { provision(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="auth-card stack">
+    <h1>Finishing registration</h1>
+    {busy ? <Spinner /> : error ? <><div className="field-error" role="alert">{error}</div><button className="btn primary block" onClick={provision}>Try again</button></> : <p className="muted">Your account is ready. Loading the remaining registration steps…</p>}
+  </div></main></div>;
+}
+
+function RegistrationStart({ refresh, onFinishing, onComplete }) {
+  const [details, setDetails] = useState({ business_name: '', pan: '', gstin: '', mobile: '', email: '' });
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState(false);
+  const [emailConfirmationSent, setEmailConfirmationSent] = useState(false);
+  const [verifiedId, setVerifiedId] = useState('');
+  const [wait, setWait] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [consent, setConsent] = useState(false);
+  useEffect(() => { if (wait <= 0) return undefined; const timer = setTimeout(() => setWait((value) => value - 1), 1000); return () => clearTimeout(timer); }, [wait]);
+  const send = async (event) => {
+    event?.preventDefault();
+    const number = normMobile(details.mobile);
+    if (!number) { setError('Enter a 10-digit Indian mobile number.'); return; }
+    setBusy(true); setError('');
+    try { await db.auth.sendOtp(number); setSent(true); setWait(30); }
+    catch (err) { setError(err.message || 'Could not send the verification code.'); }
+    finally { setBusy(false); }
+  };
+  const verify = async (event) => {
+    event.preventDefault(); setError('');
+    const email = details.email.trim().toLowerCase();
+    if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
+    if (!/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address.'); return; }
+    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
+    if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
+    if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
+    setBusy(true); onFinishing(true);
+    let didVerify = !!verifiedId;
+    try {
+      let id = verifiedId;
+      if (!id) {
+        const auth = await db.auth.verifyOtp(normMobile(details.mobile), code.trim(), { join: true });
+        id = auth?.user?.id || auth?.session?.user?.id;
+        if (!id) throw new Error('Phone verified, but the account could not be created. Try again.');
+        didVerify = true;
+        setVerifiedId(id);
+      }
+      await db.auth.setVendorCredentials(email, password);
+      await updateProfileChecked(id, {
+        business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
+        gstin: details.gstin.trim().toUpperCase(), email, digest_opt_in: true,
+      }, { eq: { id } });
+      await refresh(); onComplete();
+    } catch (err) {
+      setError(err.message || 'Could not finish your registration.');
+      if (!didVerify) onFinishing(false);
+    } finally { setBusy(false); }
+  };
+  const registerByEmail = async () => {
+    setError('');
+    const email = details.email.trim().toLowerCase();
+    if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
+    if (!/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address.'); return; }
+    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
+    if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
+    if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
+    if (details.mobile.trim()) { setError('To skip phone verification, clear the mobile number first.'); return; }
+    setBusy(true); onFinishing(true);
+    try {
+      const signup = await db.auth.vendorSignUp(email, password, {
+        business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
+        gstin: details.gstin.trim().toUpperCase(), mobile: null,
+      });
+      const id = signup?.user?.id || signup?.session?.user?.id;
+      if (signup?.session && id) {
+        await persistSignupProfile(id, email, {
+          mobile: null, business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
+          gstin: details.gstin.trim().toUpperCase(),
+        });
+        await refresh(); onComplete();
+      } else {
+        setEmailConfirmationSent(true);
+        onFinishing(false);
+      }
+    } catch (err) {
+      setError(err.message || 'Could not create your account.');
+      onFinishing(false);
+    } finally { setBusy(false); }
+  };
+  const updateDetail = (key) => (event) => setDetails((current) => ({ ...current, [key]: event.target.value }));
+  const validPhone = !!normMobile(details.mobile);
+  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><form className="auth-card stack" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
+    {emailConfirmationSent && <div className="alert-ok" role="status">Check your email to confirm your account. After confirming, you’ll return here to continue registration.</div>}
+    <h2 style={{ margin: 0 }}>Business details</h2>
+    <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
+    <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN</label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
+    <div><label htmlFor="register-mobile">Mobile number <span className="muted small">(optional)</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateDetail('mobile')} /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Leave blank to register with email only.</p></div>
+    {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /></div>}
+    {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
+    <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
+    <div><label htmlFor="register-password">Password</label><input id="register-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /><p className="hint">Use at least 8 characters.</p></div>
+    <div><label htmlFor="register-confirm-password">Confirm password</label><input id="register-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></div>
+    <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} style={{ marginTop: 4 }} /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
+    {error && <div className="field-error" role="alert">{error}</div>}
+    {sent && !verifiedId && <button className="btn primary block" disabled={busy || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
+    {verifiedId && <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Continue registration'}</button>}
+    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy || emailConfirmationSent} onClick={registerByEmail}>{busy ? 'Creating account…' : emailConfirmationSent ? 'Confirmation email sent' : 'Register with email only'}</button>}
+    <Link className="login-back-link" to="/login">Back to login</Link>
+  </form></main></div>;
+}
+
+function VendorEmailSetup({ profile, refresh, nav }) {
+  const [email, setEmail] = useState(profile.email || '');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (event) => {
+    event.preventDefault(); setError('');
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setError('Enter a valid email address.'); return; }
+    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
+    if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
+    setBusy(true);
+    try {
+      await db.auth.setVendorCredentials(email, password);
+      await updateProfileChecked(profile.id, { email: email.trim().toLowerCase() });
+      await refresh();
+      nav('/app/equipment', { replace: true });
+    } catch (err) { setError(err.message || 'Could not set up email sign-in.'); }
+    finally { setBusy(false); }
+  };
+  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Add email sign-in</h1><span className="auth-wa-pill">Verify with your phone OTP first</span></div></section><main className="auth-main"><form className="auth-card stack" onSubmit={submit}>
+    <p className="muted" style={{ margin: 0 }}>Add a registered email and password so you can sign in either way.</p>
+    <div><label htmlFor="setup-vendor-email">Email address</label><input id="setup-vendor-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+    <div><label htmlFor="setup-vendor-password">Password</label><input id="setup-vendor-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+    <div><label htmlFor="setup-vendor-confirm">Confirm password</label><input id="setup-vendor-confirm" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div>
+    <p className="hint">Check your email and verify the address before using email sign-in. WhatsApp OTP will continue to work.</p>
+    {error && <div className="field-error" role="alert">{error}</div>}
+    <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Save email and password'}</button>
+    <button type="button" className="btn block" onClick={() => nav('/app/equipment', { replace: true })}>Continue with WhatsApp OTP</button>
+  </form></main></div>;
 }
 
 const STEP_NAMES = ['Business', 'KYC', 'Name', 'Review'];
 
-function Wizard({ profile, step, setStep, refresh, nav }) {
+function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav }) {
   const { rows: docs, reload } = useRows('kyc_documents', { eq: { owner_id: profile.id } });
   const detailsDone = !!(profile.business_name && profile.pan && profile.gstin);
   const docsDone = !!docs && DOCS.every(([k]) => docs.some((d) => d.kind === k));
@@ -58,7 +242,7 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
         {profile.status === 'rejected' && <div className="alert-error" role="alert"><strong>Please fix and send again.</strong> {profile.reject_reason}</div>}
         <div className="reg-card">
           <div key={current} className="page-slide">
-            {current === 1 && <Details profile={profile} refresh={refresh} next={() => go(2)} />}
+            {current === 1 && <Details profile={profile} emailLoginReady={emailLoginReady} refresh={refresh} next={() => go(2)} />}
             {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
             {current === 3 && <Alias profile={profile} refresh={refresh} back={() => go(2)} next={() => go(4)} />}
             {current === 4 && <Review profile={profile} refresh={refresh} back={() => go(3)} done={(result) => nav('/login', { replace: true, state: { applicationResult: result } })} />}
@@ -69,33 +253,37 @@ function Wizard({ profile, step, setStep, refresh, nav }) {
   );
 }
 
-function Details({ profile, refresh, next }) {
+function Details({ profile, emailLoginReady, refresh, next }) {
   const [f, setF] = useState({ mobile: profile.mobile ? String(profile.mobile).replace(/^91/, '') : '', business_name: profile.business_name || '', pan: profile.pan || '', gstin: profile.gstin || '', email: profile.email || '', digest: profile.digest_opt_in !== false, consent: false });
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const submit = async (e) => {
     e.preventDefault();
     const pan = f.pan.trim().toUpperCase(); const gstin = f.gstin.trim().toUpperCase();
-    const mob = profile.id ? profile.mobile : normMobile(f.mobile);
     const er = {};
-    if (!profile.id && !mob) er.mobile = 'Enter a 10-digit Indian mobile number.';
     if (!f.business_name.trim()) er.business_name = 'Enter your business name.';
     // Temporarily bypassed PAN & GSTIN validation
     // if (!validPan(pan)) er.pan = 'PAN should look like ABCPE1234F.';
     // const g = validGstin(gstin, pan); if (g) er.gstin = g;
-    if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) er.email = 'This email does not look right.';
+    if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) er.email = 'Enter a valid email address.';
+    if (!emailLoginReady && password.length < 8) er.password = 'Use at least 8 characters.';
+    if (!emailLoginReady && password !== confirmPassword) er.confirmPassword = 'Passwords do not match.';
     if (!f.consent && !profile.business_name) er.consent = 'Please tick to agree.';
     setErr(er);
     if (Object.keys(er).length) return;
     setBusy(true);
-    let pid = profile.id;
-    if (!pid) {
-      const res = await db.auth.verifyOtp(mob, '123456', { join: true });
-      pid = res?.user?.id;
-    }
-    if (pid) await db.from('profiles').update({ business_name: f.business_name.trim(), pan, gstin, email: f.email.trim() || null, digest_opt_in: f.digest }, { eq: { id: pid } });
-    await refresh(); setBusy(false); next();
+    try {
+      let pid = profile.id;
+      if (!pid) throw new Error('Verify your WhatsApp number before continuing registration.');
+      if (!emailLoginReady) await db.auth.setVendorCredentials(f.email.trim(), password);
+      await db.from('profiles').update({ business_name: f.business_name.trim(), pan, gstin, email: f.email.trim().toLowerCase(), digest_opt_in: f.digest }, { eq: { id: pid } });
+      await refresh(); next();
+    } catch (error) {
+      setErr((current) => ({ ...current, form: error.message || 'Could not save your account details.' }));
+    } finally { setBusy(false); }
   };
   return (
     <form onSubmit={submit} className="stack" noValidate>
@@ -107,7 +295,7 @@ function Details({ profile, refresh, next }) {
       </div>
       {!profile.id && (
         <div>
-          <label htmlFor="reg-mob">{t('Mobile number')}</label>
+          <label htmlFor="reg-mob">{t('Mobile number')} (optional)</label>
           <div className="auth-phone-wrap">
             <span className="auth-cc">+91</span>
             <input id="reg-mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={set('mobile')} />
@@ -115,10 +303,16 @@ function Details({ profile, refresh, next }) {
           {err.mobile && <p className="field-error">{err.mobile}</p>}
         </div>
       )}
-      <div><label htmlFor="em">{t('Email (optional)')}</label><input id="em" type="email" value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}</div>
+      <div><label htmlFor="em">Email address</label><input id="em" type="email" autoComplete="email" required readOnly={emailLoginReady} value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}{emailLoginReady && <p className="hint">This email is linked to your sign-in account.</p>}</div>
+      {!emailLoginReady && <>
+        <div><label htmlFor="reg-password">Password</label><input id="reg-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />{err.password && <p className="field-error">{err.password}</p>}</div>
+        <div><label htmlFor="reg-confirm-password">Confirm password</label><input id="reg-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />{err.confirmPassword && <p className="field-error">{err.confirmPassword}</p>}</div>
+        <p className="hint">We’ll send a verification email before email and password sign-in is enabled.</p>
+      </>}
       <label className="reg-check-box"><input type="checkbox" checked={f.digest} onChange={set('digest')} /><span>Weekly WhatsApp Update</span></label>
       {!profile.business_name && (<label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} style={{ marginTop: 4 }} /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
       {err.consent && <p className="field-error">{err.consent}</p>}
+      {err.form && <p className="field-error" role="alert">{err.form}</p>}
       <button className="btn primary block" disabled={busy}>{t('Continue')}</button>
     </form>
   );

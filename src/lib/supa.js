@@ -99,6 +99,38 @@ export const supa = {
       try { localStorage.setItem(STAFF_KEY, '1'); } catch { /* ignore */ }
       return unwrap(await sb.auth.signInWithPassword({ email, password })).session;
     },
+    async vendorLogin(email, password) {
+      try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
+      return unwrap(await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })).session;
+    },
+    async vendorSignUp(email, password, registration) {
+      const { data, error } = await sb.auth.signUp({
+        email: email.trim().toLowerCase(),
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/register?email-signup=1`,
+          data: { rigr_vendor_email_login: true, rigr_registration: registration },
+        },
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async setVendorCredentials(email, password) {
+      const { data, error } = await sb.auth.updateUser(
+        { email: email.trim().toLowerCase(), password, data: { rigr_vendor_email_login: true } },
+        { emailRedirectTo: `${window.location.origin}/login` },
+      );
+      if (error) throw new Error(error.message);
+      return data.user;
+    },
+    async requestVendorPasswordReset(email) {
+      return unwrap(await sb.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      }));
+    },
+    async updateVendorPassword(password) {
+      return unwrap(await sb.auth.updateUser({ password }));
+    },
     createPasswordRecovery() {
       // A recovery code creates a session. Keep it out of the app's sign-in storage.
       const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {

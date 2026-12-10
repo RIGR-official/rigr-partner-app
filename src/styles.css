@@ -4608,6 +4608,61 @@ label.row:has(input[type=checkbox]:not([role])) {
   max-width: 24rem;
 }
 
+.login-method-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .25rem;
+  padding: .25rem;
+  border-radius: 12px;
+  background: #eef2f7;
+}
+
+.login-method-switch button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #334155;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.login-method-switch button.active {
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .12);
+  color: #172554;
+}
+
+.login-register-button {
+  align-self: center;
+  min-height: 38px;
+  padding: .35rem 1.25rem;
+  border-radius: 999px;
+  color: #1d355d;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.login-register-button:hover {
+  color: #fff;
+  border-color: #f47720;
+  background: #f47720;
+}
+
+.login-forgot-link,
+.login-back-link {
+  justify-self: start;
+  color: #1d355d;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.login-forgot-link:hover,
+.login-back-link:hover { text-decoration: underline; }
+
 .admin-password-recovery {
   max-width: 21rem;
 }
@@ -4932,6 +4987,23 @@ label.row:has(input[type=checkbox]:not([role])) {
   outline: none !important;
   box-shadow: none !important;
 }
+
+.register-send-otp {
+  flex: 0 0 auto;
+  margin: 0 .35rem;
+  padding: .45rem .7rem;
+  border: 0;
+  border-radius: 8px;
+  background: #172b4d;
+  color: #fff;
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.register-send-otp:disabled { opacity: .55; cursor: not-allowed; }
 
 .auth-otp-input {
   text-align: center;
