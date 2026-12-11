@@ -5,6 +5,7 @@ import { DEMO } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { normMobile } from '../lib/validate.js';
+import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 
@@ -138,10 +139,17 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       if (failedUpload) throw failedUpload.reason;
       setProgress('Assigning your community name…');
       await db.rpc('claim_alias_by_name', { p_alias: alias });
-      setProgress('Sending your application to the admin team…');
-      await db.rpc('submit_owner_for_review');
-      await db.auth.signOut();
-      nav('/login', { replace: true, state: { applicationResult: 'pending' } });
+      setProgress('Checking your application…');
+      const result = await db.callFn('verify-kyc', {});
+      if (result.approved) {
+        await db.auth.signOut();
+        nav('/login', { replace: true, state: { applicationResult: 'approved' } });
+      } else if (result.pending) {
+        await db.auth.signOut();
+        nav('/login', { replace: true, state: { applicationResult: 'pending' } });
+      } else {
+        setError(result.reason || 'Your application needs changes. Update your details and submit again.');
+      }
     } catch (submitError) {
       const message = submitError.message || 'Could not submit your application. Please try again.';
       setError(message);
@@ -157,7 +165,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       <header className="topbar"><Brand /></header>
       <main className="wrap nobar stack">
         <RegistrationStepper current={step} />
-        {error && <div className="alert-error" role="alert">{error}</div>}
+        {(error || initialProfile?.reject_reason) && <div className="alert-error" role="alert">{error || initialProfile.reject_reason}</div>}
         {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness}>
           <h1>Business and account details</h1>
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
@@ -198,7 +206,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           </section>
         )}
         {step === 3 && <section className="reg-card stack page-slide"><h1>Choose your community username</h1><label htmlFor="local-alias-search">Search usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} /><div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => setAlias(item)}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div><div className="row"><BackBtn onClick={() => setStep(2)} /><button className="btn primary grow" disabled={!alias} onClick={() => setStep(4)}>Next Page</button></div></section>}
-        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>Your account and documents will be sent to RIGR for admin review when you submit. You cannot access the app until an admin approves your application.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy} onClick={submitApplication}><span>{busy ? 'Sending for review…' : 'Submit'}</span></button></div></section>}
+        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>RIGR checks first-time applications automatically. Repeat applications go to the admin team. You can use the app once your application is approved.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy} onClick={submitApplication}><span>{busy ? 'Sending for review…' : 'Submit'}</span></button></div></section>}
       </main>
     </div>
   );
@@ -231,18 +239,18 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [verifiedId, setVerifiedId] = useState('');
-  const [wait, setWait] = useState(0);
+  const [wait, startCooldown] = useOtpCooldown();
   const [busy, setBusy] = useState(false);
   const [finishingRegistration, setFinishingRegistration] = useState(false);
   const [error, setError] = useState('');
   const [consent, setConsent] = useState(false);
-  useEffect(() => { if (wait <= 0) return undefined; const timer = setTimeout(() => setWait((value) => value - 1), 1000); return () => clearTimeout(timer); }, [wait]);
   const send = async (event) => {
     event?.preventDefault();
+    if (busy || wait > 0) return;
     const number = normMobile(details.mobile);
     if (!number) { setError('Enter a 10-digit Indian mobile number.'); return; }
     setBusy(true); setError('');
-    try { await db.auth.sendOtp(number); setSent(true); setWait(30); }
+    try { await db.auth.sendOtp(number); setSent(true); startCooldown(); }
     catch (err) { setError(err.message || 'Could not send the verification code.'); }
     finally { setBusy(false); }
   };
@@ -269,6 +277,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
       await updateProfileChecked(id, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
         gstin: details.gstin.trim().toUpperCase(), email, digest_opt_in: true,
+        registration_consent_at: new Date().toISOString(),
       }, { eq: { id } });
       await refresh(); onComplete();
     } catch (err) {
@@ -435,9 +444,11 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
       let pid = profile.id;
       if (!pid) throw new Error('Verify your WhatsApp number before continuing registration.');
       if (!emailLoginReady) await db.auth.setVendorCredentials(f.email.trim(), password);
-      const write = saveProfilePatch({ business_name: f.business_name.trim(), pan, gstin, email: f.email.trim().toLowerCase(), digest_opt_in: f.digest });
+      await saveProfilePatch({
+        business_name: f.business_name.trim(), pan, gstin, email: f.email.trim().toLowerCase(), digest_opt_in: f.digest,
+        ...(f.consent ? { registration_consent_at: new Date().toISOString() } : {}),
+      });
       next();
-      await write;
     } catch (error) {
       setErr((current) => ({ ...current, form: error.message || 'Could not save your account details.' }));
     } finally { setBusy(false); }
@@ -486,8 +497,13 @@ function Documents({ profile, docs, reload, back, next }) {
       const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
       if (blob.size > 5 * 1024 * 1024) throw new Error('File is over 5 MB. Upload a smaller photo or PDF.');
       const path = await db.upload('owner-docs', `${profile.id}/${kind}-${Date.now()}`, blob);
-      await db.from('kyc_documents').insert({ owner_id: profile.id, kind, path });
-      reload();
+      const record = { owner_id: profile.id, kind, path, original_name: file.name };
+      const existing = docs?.find((doc) => doc.kind === kind);
+      const [saved] = existing
+        ? await db.from('kyc_documents').update(record, { eq: { id: existing.id, owner_id: profile.id } })
+        : await db.from('kyc_documents').insert(record);
+      if (!saved?.id) throw new Error('Could not save the document record.');
+      await reload();
     } catch (x) { setErr(x.message); }
     setBusy('');
   };
@@ -563,9 +579,13 @@ function Review({ profile, waitForProfileWrites, back, done }) {
     setErr('');
     try {
       await waitForProfileWrites();
-      await db.rpc('submit_owner_for_review');
+      const result = await db.callFn('verify-kyc', {});
+      if (!result.approved && !result.pending) {
+        setErr(result.reason || 'Your application needs changes. Update your details and submit again.');
+        return;
+      }
       await db.auth.signOut();
-      done('pending');
+      done(result.approved ? 'approved' : 'pending');
     } catch (e) {
       setErr(e.message || 'Could not submit your application. Please try again.');
     } finally {
@@ -576,7 +596,7 @@ function Review({ profile, waitForProfileWrites, back, done }) {
     <div className="stack">
       <h1>Ready to send for review</h1>
       <div className="card"><p><strong>{profile.business_name}</strong></p><p className="small muted">PAN {profile.pan} · GSTIN {profile.gstin}</p></div>
-      <p>Your registration and documents will be sent to the admin team. Your account stays locked until an admin approves it. You’ll see “Documents under review” after submission.</p>
+      <p>RIGR checks first-time applications automatically. Repeat applications go to the admin team.</p>
       {err && <div className="field-error" role="alert">{err}</div>}
       <div className="row"><BackBtn onClick={back} /><button className="btn primary grow" disabled={busy} onClick={submit}>{busy ? 'Sending…' : 'Send for review'}</button></div>
     </div>

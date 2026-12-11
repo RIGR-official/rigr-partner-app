@@ -37,10 +37,12 @@ async function dispatch(request) {
     }
     const init = { method, headers };
     if (!['GET', 'HEAD'].includes(method)) {
-      const body = request.body;
-      if (body != null) {
+      const streamAvailable = typeof request[Symbol.asyncIterator] === 'function' && !request.readableEnded;
+      // Signed webhooks must be verified against the original request bytes.
+      const body = name === 'auth-email' && streamAvailable ? undefined : request.body;
+      if (body != null && (name !== 'auth-email' || typeof body === 'string' || Buffer.isBuffer(body))) {
         init.body = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
-      } else if (typeof request[Symbol.asyncIterator] === 'function' && !request.readableEnded) {
+      } else if (streamAvailable) {
         init.body = request;
         init.duplex = 'half';
       }

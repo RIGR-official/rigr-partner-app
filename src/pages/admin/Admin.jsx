@@ -3,7 +3,9 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { Brand, DemoFlag, Spinner, TabBar, useConfirm, useToast } from '../../components/ui.jsx';
+import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
+import { usePasswordAttemptLimit } from '../../lib/usePasswordAttemptLimit.js';
+import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES } from '../../../shared/requestStatuses.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
@@ -24,8 +26,6 @@ export default function Admin() {
   const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh, sessionError } = useAuth();
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
-  const [registrationOpen, setRegistrationOpen] = useState(false);
-  const [, showRegistrationResult, registrationToast] = useToast();
   useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
   const [confirm, confirmEl] = useConfirm();
   const handleOut = async () => {
@@ -48,7 +48,7 @@ export default function Admin() {
   return (
     <div className="admin">
       <DemoFlag />
-      {confirmEl}{registrationToast}
+      {confirmEl}
       <header className="topbar">
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
           <Brand to={null} />
@@ -72,18 +72,10 @@ export default function Admin() {
         </div>}
       </header>
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
-        {!tab ? (
-          <>
-            <AdminDashboard counts={counts} setTab={setTab} onNewRegistration={['admin', 'super_admin'].includes(profile.role) ? () => setRegistrationOpen(true) : null} />
-            {registrationOpen && <Owners me={profile} registrationOnly onRegistrationClose={(message) => {
-              setRegistrationOpen(false);
-              if (message) showRegistrationResult(message);
-            }} />}
-          </>
-        ) : current[0] === 'users' ? (
+        {current[0] === 'users' ? (
           <div key="users" className="admin-panel"><View me={profile} /></div>
         ) : (
-          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} View={View} heldQueue={heldQueue} me={profile} />
+          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} showTotal={!tab} View={View} heldQueue={heldQueue} me={profile} />
         )}
       </main>
       <TabBar isAdmin isSuperAdmin={isSuperAdmin} />
@@ -91,34 +83,18 @@ export default function Admin() {
   );
 }
 
-function AdminDashboard({ counts, setTab, onNewRegistration }) {
+function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, heldQueue }) {
   const items = [
     ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
     ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
     ['parking', 'Parking Requests', 'P'], ['chat', 'Flagged Chat', '⚑'],
-  ];
-  const pending = items.reduce((sum, [key]) => sum + (counts[key] || 0), 0);
-  return (
-    <section className="admin-dashboard" aria-label="Admin requests dashboard">
-      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {pending} pending</span></div>
-      <div className="admin-request-grid">
-        {items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === 'owners' ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}
-      </div>
-      <div className="admin-owner-heading"><h2>Owner Approvals</h2>{onNewRegistration && <button type="button" className="btn small primary" onClick={onNewRegistration}>+ New Registration</button>}</div>
-      <div className="admin-owner-empty">{counts.owners ? <><strong>{counts.owners} owner approval{counts.owners === 1 ? '' : 's'} waiting.</strong><span>Open Owner Approvals to review the pending registrations.</span></> : <><strong>Nothing waiting.</strong><span>All owner registration approvals are up to date.</span></>}</div>
-    </section>
-  );
-}
-
-function AdminQueueDashboard({ counts, setTab, current, View, me, heldQueue }) {
-  const items = [
-    ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
-    ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
-    ['parking', 'Parking Requests', 'P'], ['chat', 'Flagged Chat', '⚑'],
-  ];
+  ].filter(([key]) => TABS.some(([tabKey, , , roles]) => tabKey === key && roles.includes(me.role)));
+  const pending = showTotal
+    ? items.reduce((sum, [key]) => sum + (counts[key] || 0), 0)
+    : counts[current[0]];
   return (
     <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
-      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {counts[current[0]] ?? '…'} pending</span></div>
+      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {pending ?? '…'} pending</span></div>
       <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}</div>
       <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} /></div>
     </section>
@@ -221,18 +197,24 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
+  const [wait, startCooldown] = useOtpCooldown();
+  const passwordLimit = usePasswordAttemptLimit(f.email);
 
   const submitEmail = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
+    e.preventDefault();
+    if (busy || passwordLimit.seconds) return;
+    setBusy(true); setErr('');
     try {
       await db.auth.staffLogin(f.email.trim(), f.password);
       try { sessionStorage.setItem('rigr_trust_pending', f.trust ? '1' : ''); } catch { /* ignore */ }
-    } catch (x) { setErr(/invalid/i.test(x.message) ? 'Email or password is not right.' : x.message); }
+    } catch (x) { setErr(passwordLimit.messageFor(x)); }
     setBusy(false);
   };
 
   const sendOtp = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
+    e.preventDefault();
+    if (busy || wait > 0) return;
+    setBusy(true); setErr('');
     try {
       const digits = f.mobile.replace(/\D/g, '').slice(-10);
       if (digits.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
@@ -241,7 +223,8 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
       const allowed = (rows || []).some((p) => p.role === 'admin' || p.role === 'super_admin');
       if (!allowed) throw new Error('Not authorised for admin login.');
       await db.auth.sendOtp(mobile);
-      setF((s) => ({ ...s, sent: true }));
+      startCooldown();
+      setF((s) => ({ ...s, sent: true, code: '' }));
     } catch (x) { setErr(x.message || 'Not authorised for admin login.'); }
     setBusy(false);
   };
@@ -276,7 +259,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
   }
 
   return (
-    <AdminAuthFrame title="Welcome back, Admin" subtitle="Sign in to manage your fleet network.">
+    <AdminAuthFrame title="Welcome Back, Admin" subtitle="Sign In To Manage Your Fleet Network.">
         <div className="staff-signin-card stack">
           {sessionError && <div className="field-error" role="alert">
             <p>{sessionError}</p>
@@ -295,7 +278,8 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
                   <div><div className="staff-signin-label"><label htmlFor="ap">Password</label><button type="button" className="staff-signin-forgot" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button></div><div className="password-field"><input id="ap" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.2 0 8.7 4 10 8a12.7 12.7 0 0 1-2.3 4.1M6.2 6.2C4.4 7.4 3.2 9.2 2 12c1.3 4 4.8 8 10 8 1.4 0 2.7-.3 3.9-.8" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>}</button></div></div>
                   {err && <div className="field-error" role="alert">{err}</div>}
 
-                  <button className="btn primary block" disabled={busy}>{busy ? 'Signing in…' : 'Sign In to Console'} <span aria-hidden="true">→</span></button>
+                  {passwordLimit.seconds > 0 && <p className="field-error">Too many incorrect password attempts. {passwordLimit.timerText}</p>}
+                  <button className="btn primary block" disabled={busy || !!passwordLimit.seconds}>{busy ? 'Signing in…' : 'Sign In to Console'} <span aria-hidden="true">→</span></button>
                 </form>
               ) : (
               <form key="otp" onSubmit={f.sent ? verifyOtp : sendOtp} className="stack staff-signin-otp">
@@ -309,6 +293,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
                 {f.sent && <div><label htmlFor="ac">6-digit WhatsApp code</label><input id="ac" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} autoFocus /></div>}
                 {err && <div className="field-error" role="alert">{err}</div>}
                 <button className="btn primary block" disabled={busy}>{busy ? '...' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
+                {f.sent && <button type="button" className="btn block" disabled={busy || wait > 0} onClick={sendOtp}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>}
               </form>
               )}
         </div>

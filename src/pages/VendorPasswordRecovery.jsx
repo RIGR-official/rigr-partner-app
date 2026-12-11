@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BackBtn, Brand } from '../components/ui.jsx';
 import { db } from '../lib/db.js';
+import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 
 function RecoveryFrame({ title, subtitle, children }) {
   return (
@@ -30,6 +31,7 @@ export function ForgotVendorPassword() {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
+  const [wait, startCooldown] = useOtpCooldown();
   const canVerifyCode = code.length >= 4 && code.length <= 10;
   useEffect(() => () => {
     recovery.current?.then((client) => client.close()).catch(() => {});
@@ -37,6 +39,7 @@ export function ForgotVendorPassword() {
 
   const sendCode = async (client) => {
     await client.sendCode(email.trim().toLowerCase());
+    startCooldown();
     setCode('');
     setStep('code');
   };
@@ -49,6 +52,7 @@ export function ForgotVendorPassword() {
       return;
     }
     const resend = event.nativeEvent.submitter?.value === 'resend';
+    if ((step === 'email' || resend) && wait > 0) return;
     if (step === 'code' && !resend && !canVerifyCode) return;
     setBusy(true);
     try {
@@ -67,7 +71,7 @@ export function ForgotVendorPassword() {
     finally { setBusy(false); }
   };
   const subtitle = {
-    email: 'Enter your registered email to receive a one-time code.',
+    email: 'Enter Your Registered Email To Receive A One-Time Code.',
     code: `If an account uses ${email.trim()}, a code was sent. Check your inbox and spam folder.`,
     password: 'Choose a new password for your vendor account.',
   }[step];
@@ -81,9 +85,9 @@ export function ForgotVendorPassword() {
         <div><label htmlFor="forgot-vendor-confirm">Confirm new password</label><input id="forgot-vendor-confirm" type="password" autoComplete="new-password" required minLength={8} value={confirmation} onChange={(e) => setConfirmation(e.target.value)} /></div>
       </>}
       {error && <div className="field-error" role="alert">{error}</div>}
-      <button className="btn primary block" disabled={busy || (step === 'code' && !canVerifyCode)}>{busy ? 'Please wait…' : { email: 'Send OTP', code: 'Verify OTP', password: 'Update password' }[step]}</button>
+      <button className="btn primary block" disabled={busy || (step === 'email' && wait > 0) || (step === 'code' && !canVerifyCode)}>{busy ? 'Please wait…' : { email: wait > 0 ? `Resend in ${wait}s` : 'Send OTP', code: 'Verify OTP', password: 'Update password' }[step]}</button>
       {step === 'code' && <div className="row wrap-r">
-        <button type="submit" value="resend" className="btn small" disabled={busy}>Resend OTP</button>
+        <button type="submit" value="resend" className="btn small" disabled={busy || wait > 0}>{wait > 0 ? `Resend in ${wait}s` : 'Resend OTP'}</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => { setStep('email'); setError(''); }}>Change email</button>
       </div>}
     </form>

@@ -288,7 +288,8 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
         state: useCityDetails ? f.state.trim() || null : null,
         pincode: useCityDetails ? f.pincode.trim() || null : null,
       });
-      sendRequestReceipt('parking', 'received', request?.id);
+      if (!request?.id) throw new Error('Could not save the parking request.');
+      sendRequestReceipt('parking', 'received', request.id);
       setDone(true);
     } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -370,7 +371,8 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
         notes: f.notes,
         show_success: false,
       });
-      sendRequestReceipt('operator', 'received', request?.id);
+      if (!request?.id) throw new Error('Could not save the operator request.');
+      sendRequestReceipt('operator', 'received', request.id);
       setDone(true);
       onSaved();
     } catch (x) { setErr(x.message); }
@@ -442,7 +444,8 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
         urgency: f.urgency,
         details: f.details,
       });
-      sendRequestReceipt('technician', 'received', request?.id);
+      if (!request?.id) throw new Error('Could not save the technician request.');
+      sendRequestReceipt('technician', 'received', request.id);
       setDone(true);
     } catch (x) { setErr(x.message); }
     setBusy(false);

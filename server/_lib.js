@@ -114,28 +114,32 @@ function trustedPushEndpoint(endpoint) {
 }
 
 // Web push with generic wording only. Failures never break the caller.
-export async function pushTo(userId, title, body, url = '/app/me') {
+export async function pushTo(userId, title, body, url = '/app/me', { endpoint } = {}) {
   try {
     const privateKey = env('VAPID_PRIVATE_KEY').trim();
     const browserKey = env('VITE_VAPID_PUBLIC_KEY').trim();
     const publicKey = env('VAPID_PUBLIC_KEY').trim() || browserKey;
     if (!privateKey || !publicKey || (browserKey && browserKey !== publicKey)) {
       console.warn('Web push requires matching browser and server VAPID keys.');
-      return;
+      return false;
     }
     const webpush = (await import('web-push')).default;
     const vapidDetails = { subject: env('VAPID_SUBJECT', 'mailto:rent@rigr.in').trim(), publicKey, privateKey };
-    const { data: subs, error } = await sbAdmin().from('push_subscriptions').select('id,endpoint,keys').eq('user_id', userId);
+    const subscriptions = sbAdmin().from('push_subscriptions').select('id,endpoint,keys').eq('user_id', userId);
+    const { data: subs, error } = await (endpoint ? subscriptions.eq('endpoint', endpoint) : subscriptions);
     if (error) {
       console.error('Web push subscription lookup failed', { code: error.code });
-      return;
+      return false;
     }
-    await Promise.all((subs || []).filter((s) => trustedPushEndpoint(s.endpoint)).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url }), { timeout: 5000, TTL: 86400, urgency: 'high', vapidDetails }).catch(async (e) => {
+    const deliveries = await Promise.all((subs || []).filter((s) => trustedPushEndpoint(s.endpoint)).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url }), { timeout: 5000, TTL: 86400, urgency: 'high', vapidDetails }).then(() => true).catch(async (e) => {
       if (e.statusCode === 404 || e.statusCode === 410) await sbAdmin().from('push_subscriptions').delete().eq('id', s.id);
       else console.error('Web push delivery failed', { status: e.statusCode, code: e.code });
+      return false;
     })));
+    return deliveries.some(Boolean);
   } catch (error) {
     console.error('Web push setup failed', { name: error.name, code: error.code });
+    return false;
   }
 }
 export async function notifyUser(userId, text, kind = 'status', refId = null, eventKey = null) {

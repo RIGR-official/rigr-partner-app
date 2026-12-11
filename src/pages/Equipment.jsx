@@ -63,6 +63,32 @@ function useUrl(bucket, path) {
 }
 function Thumb({ path, alt = '' }) { const u = useUrl('machine-photos', path); return u ? <img src={u} alt={alt} loading="lazy" /> : <div className="ph-img" />; }
 
+function MachineOwnerDetails({ ownerId }) {
+  const { rows, error } = useRows('profiles', {
+    eq: { id: ownerId }, columns: 'business_name,contact_mobile,mobile',
+  });
+  const owner = rows?.[0];
+  const phone = owner?.contact_mobile?.trim() || owner?.mobile?.trim();
+  const displayPhone = /^\d{12}$/.test(phone || '') && phone.startsWith('91') ? `+${phone}` : phone;
+  return (
+    <section className="card stack equipment-preview-summary" aria-label="Owner details" style={{ gap: '.65rem' }}>
+      <h2 style={{ margin: 0, fontSize: '1rem' }}>Owner details</h2>
+      {error ? <p className="small muted" role="status">Could not load owner details.</p> : rows === null ? <Spinner /> : (
+        <dl className="equipment-specs">
+          <div className="equipment-spec-row">
+            <dt>Business name</dt>
+            <dd data-no-translate>{owner?.business_name?.trim() || '—'}</dd>
+          </div>
+          <div className="equipment-spec-row">
+            <dt>Owner phone number</dt>
+            <dd data-no-translate>{displayPhone || '—'}</dd>
+          </div>
+        </dl>
+      )}
+    </section>
+  );
+}
+
 export function readiness(m, photos, proofs) {
   const kinds = new Set(proofs.map((p) => p.kind));
   const proofOk = kinds.has('rc') || (kinds.has('insurance') && kinds.has('invoice'));
@@ -75,13 +101,17 @@ export function readiness(m, photos, proofs) {
 // ------------------------------------------------------------------ list
 export default function EquipmentList() {
   useLang();
-  const { profile, isAdmin } = useAuth();
+  const { profile, isAdmin, mfa } = useAuth();
   const nav = useNavigate();
   const [sort, setSort] = useState('latest');
-  const { rows: machines, reload: reloadMachines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false], limit: 100 } : { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 100 });
+  const { rows: machines, reload: reloadMachines } = useRows('equipment', {
+    columns: 'id,owner_id,make_model,type,year,city,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
+    eq: isAdmin ? { status: 'live' } : { owner_id: profile.id },
+    order: ['created_at', false], limit: 100,
+  });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const sortedMachines = useMemo(() => sortEquipment(machines || [], sort), [machines, sort]);
-  const { rows: photos } = useRows('equipment_photos', machineIds.length ? { eq: { equipment_id: machineIds }, limit: 400 } : { limit: 0 }, [machineIds.join(',')]);
+  const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id } });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id } });
   const [, setToast, toastEl] = useToast();
@@ -261,6 +291,7 @@ export default function EquipmentList() {
             ))}
           </dl>
         </div>
+        {isAdmin && mfa?.aal2 && preview.owner_id && <MachineOwnerDetails key={preview.owner_id} ownerId={preview.owner_id} />}
       </div>
     );
   }
@@ -275,16 +306,25 @@ export default function EquipmentList() {
             event.preventDefault();
             void saveNextDate(dateSheet.value);
           }}>
-            <input
-              type="date"
-              aria-label="Next available date"
-              min={localToday}
-              required
-              disabled={savingDate}
-              value={dateSheet.value}
-              onChange={(e) => setDateSheet((s) => ({ ...s, value: e.target.value }))}
-              style={{ width: '100%' }}
-            />
+            <div className={`equipment-date-field ${dateSheet.value ? '' : 'is-empty'}`}>
+              <input
+                type="date"
+                aria-label="Next available date"
+                min={localToday}
+                required
+                disabled={savingDate}
+                value={dateSheet.value}
+                onChange={(e) => setDateSheet((s) => ({ ...s, value: e.target.value }))}
+                onClick={(event) => {
+                  try { event.currentTarget.showPicker?.(); } catch { /* Let the browser handle its own date control. */ }
+                }}
+              />
+              <svg className="equipment-date-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M7 3v4M17 3v4M3 10h18M8 14h2m4 0h2m-8 3h2" />
+              </svg>
+              {!dateSheet.value && <span className="equipment-date-placeholder" aria-hidden="true">Select a date</span>}
+            </div>
             {dateError && <div className="field-error" role="alert">{dateError}</div>}
             <div className="row" style={{ gap: '.5rem' }}>
               <button type="button" className="btn block" disabled={savingDate} onClick={() => saveNextDate(null)}>Clear</button>
@@ -498,7 +538,7 @@ function RequestLine({ label, r }) {
 // ------------------------------------------------------------------ technician request
 const PROBLEMS = ['Engine', 'Hydraulics', 'Electrical', 'Undercarriage / tyres', 'Boom / arm / attachment', 'Routine service', 'Other'];
 function TechSheet({ machine, onClose }) {
-  const { profile, isAdmin } = useAuth();
+  const { profile, isAdmin, mfa } = useAuth();
   const [f, setF] = useState({ problem_type: PROBLEMS[0], details: '', urgency: 'planned', preferred_time: '' });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [done, setDone] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -506,7 +546,8 @@ function TechSheet({ machine, onClose }) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       const [request] = await db.from('technician_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f });
-      sendRequestReceipt('technician', 'received', request?.id);
+      if (!request?.id) throw new Error('Could not save the technician request.');
+      sendRequestReceipt('technician', 'received', request.id);
       setDone(true);
     } catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
     setBusy(false);
@@ -540,7 +581,8 @@ function OpSheet({ machine, onClose }) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       const [request] = await db.from('operator_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f, start_date: f.start_date || null });
-      sendRequestReceipt('operator', 'received', request?.id);
+      if (!request?.id) throw new Error('Could not save the operator request.');
+      sendRequestReceipt('operator', 'received', request.id);
       setDone(true);
     }
     catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
@@ -587,7 +629,6 @@ export function EquipmentForm() {
   const [photoProgress, setPhotoProgress] = useState(null);
   const photoUploadInFlight = useRef(false);
   const [proofs, setProofs] = useState([]);
-  const [proofNames, setProofNames] = useState({});
   const [proofFiles, setProofFiles] = useState({});
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
@@ -669,8 +710,6 @@ export function EquipmentForm() {
     return {
       type: m.type,
       make_model: m.year ? `${b} (${m.year})` : b,
-      capacity: null,
-      capacity_unit: 't',
       year: m.year === '' ? null : Number(m.year),
       city: m.city,
       monthly_rate: m.monthly_rate === '' ? null : Number(m.monthly_rate),
@@ -749,7 +788,7 @@ export function EquipmentForm() {
           const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
           const pendingKind = `${kind}_pending`;
           await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
-          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
           const check = await db.callFn('machine-doc-check', { proofId: proof.id });
           if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
         }
@@ -781,7 +820,7 @@ export function EquipmentForm() {
       try {
         const blob = await compressImage(file, 1600, 0.8);
         const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
-        const [row] = await db.from('equipment_photos').insert({ equipment_id: id, path });
+        const [row] = await db.from('equipment_photos').insert({ equipment_id: id, path, original_name: file.name });
         const check = await db.callFn('photo-check', { photoId: row.id });
         if (check.rejected) errors.add('A photo was removed. Upload a normal machine photo.');
       } catch (error) {
@@ -812,23 +851,20 @@ export function EquipmentForm() {
       const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
       const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
       if (staffApprovesProofs) {
-        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
-        setProofNames((n) => ({ ...n, [kind]: file.name }));
+        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
         setMsg('Document uploaded and approved.');
       } else if (m?.status === 'live') {
         const pendingKind = `${kind}_pending`;
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
-        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path });
+        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
         const check = await db.callFn('machine-doc-check', { proofId: proof.id });
         if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
-        setProofNames((n) => ({ ...n, [pendingKind]: file.name }));
         setMsg('New document uploaded for RIGR review. Your machine stays live with the previous document until approved.');
       } else {
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
-        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind, path });
+        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
         const check = await db.callFn('machine-doc-check', { proofId: proof.id });
         if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
-        setProofNames((n) => ({ ...n, [kind]: file.name }));
       }
       await reload();
     } catch (x) { setErr(x.message); }
@@ -838,7 +874,6 @@ export function EquipmentForm() {
     setBusy(kind); setErr('');
     try {
       await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
-      setProofNames((n) => { const c = { ...n }; delete c[kind]; return c; });
       await reload();
     } catch (x) { setErr(x.message); }
     setBusy('');
@@ -932,6 +967,7 @@ export function EquipmentForm() {
         <BackBtn to="/app/equipment" />
         <h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1>
       </div>
+      {!isNew && isAdmin && mfa?.aal2 && m.owner_id && <MachineOwnerDetails key={m.owner_id} ownerId={m.owner_id} />}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
       <form id="eq-form" onSubmit={save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
         {requireDetails && <p className="hint" style={{ margin: 0 }}>All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.</p>}
@@ -1097,7 +1133,7 @@ export function EquipmentForm() {
               const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const pending = proofs.some((x) => x.kind === `${k}_pending`);
               const replacement = proofFiles[k];
-              const fname = proofNames[k] || (p?.path ? p.path.split('/').pop() : '');
+              const fname = p?.original_name || p?.path?.split('/').pop() || '';
 
   return (
                 <div key={k} className="stack" style={{ gap: '.4rem', padding: '.6rem 0', borderBottom: k === 'invoice' ? 'none' : '1px solid #eef2f6' }}>

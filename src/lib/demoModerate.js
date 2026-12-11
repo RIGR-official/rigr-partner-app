@@ -1,6 +1,6 @@
 // DEMO ONLY. A rough stand-in so the screens can be tried without a backend.
 // In the real app every moderation decision is made by the server AI agent.
-import { digitsOnly, squashed, findLinks, isAllowedLink, normalize, hasSensitiveLocation } from '../../shared/normalize.js';
+import { digitsOnly, squashed, findLinks, normalize, hasSensitiveLocation } from '../../shared/normalize.js';
 
 const PROFANE = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'madarchod', 'behenchod', 'bhosdi', 'chutiya', 'gandu', 'harami'];
 const SEXUAL = ['nude', 'porn', 'sex video'];
@@ -20,7 +20,7 @@ export function demoModerate(text) {
   // Demo mode has no multilingual AI. Fail closed for non-Latin text instead
   // of pretending the lightweight local checker can safely judge every script.
   if (/[^\u0000-\u007f]/.test(raw)) return { v: 'hold', c: 'other' };
-  if (findLinks(raw).some((l) => !isAllowedLink(l))) return { v: 'block', c: 'link' };
+  if (findLinks(raw).length) return { v: 'block', c: 'link' };
   if (RATE_WORDS.test(raw) || RATE_WORDS.test(clean)) return { v: 'block', c: 'rates' };
   return { v: 'allow', c: null };
 }
@@ -29,7 +29,7 @@ export const BLOCK_MESSAGES = {
   abuse: 'Abusive language is not allowed here.',
   sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
-  link: 'Links to outside websites are not allowed. Only rigr.in links can be shared.',
+  link: 'Links cannot be shared in Community chat.',
   rates: "Rates can't be discussed here. Please ask RIGR.",
   business: 'Please do not name your own business here.',
   spam: 'This looks like spam.',

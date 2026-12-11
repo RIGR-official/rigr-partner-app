@@ -1,6 +1,6 @@
 // The ONLY way a thread or message is created. Moderation runs first; the browser can never insert directly.
 import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from '../_lib.js';
-import { maskText, moderate } from '../_moderation.js';
+import { conversationHistory, moderate, moderationEvent, recentModerationFlags } from '../_moderation.js';
 import { createHash } from 'node:crypto';
 import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 
@@ -40,7 +40,6 @@ export async function POST(req) {
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
     // Start these independent reads together while resolving the destination below.
     const postLimitPromise = Promise.resolve(sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since));
-    const recentMessagesPromise = Promise.resolve(sb.from(tbl.messages).select('body').eq('author_id', user.id).order('created_at', { ascending: false }).limit(20));
 
     // Resolve the destination room or the specific thread being replied to.
     let thread = null; let parent = null; let room = null;
@@ -89,7 +88,11 @@ export async function POST(req) {
     // tags: parsed from the text on the server (never trusted from the browser). Max 3 manual; auto-tag of the replied-to author is extra.
     const names = [...new Set([...text.matchAll(/@([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()))];
     const authorsQuery = names.length ? sb.from('authors').select('id, alias') : Promise.resolve({ data: [] });
-    const [{ data: auth }, { data: mine }] = await Promise.all([authorsQuery, recentMessagesPromise]);
+    const [{ data: auth }, recent, recentFlags] = await Promise.all([
+      authorsQuery,
+      conversationHistory(sb, tbl.messages, thread?.id, user.id),
+      recentModerationFlags(sb, user.id),
+    ]);
     let manual = [];
     if (names.length) {
       manual = (auth || []).filter((a) => names.includes(a.alias.toLowerCase()) && a.id !== user.id).map((a) => a.id);
@@ -106,8 +109,10 @@ export async function POST(req) {
     // moderation
     const communityId = room || thread?.room_id || String(b.roomId || '');
     const communityLabel = COMMUNITY_LABELS[communityId] || 'Community';
-    const verdict = await moderate(title ? `${title}\n${text}` : text, (mine || []).map((m) => m.body).reverse(), `Community section: ${communityLabel}. General city/region discussion is allowed here; exact personal locations are not.`);
-    const { error: moderationLogError } = await sb.from('moderation_events').insert({ author_id: user.id, masked_text: verdict.v === 'allow' ? null : maskText(text), verdict: verdict.v, category: verdict.c });
+    const message = title ? `${title}\n${text}` : text;
+    const verdict = await moderate(message, recent, communityLabel, recentFlags);
+    if (verdict.failed) return fail(503, 'Message checking is temporarily unavailable. Please try again.');
+    const { error: moderationLogError } = await sb.from('moderation_events').insert(moderationEvent(user.id, message, verdict));
     if (moderationLogError) {
       console.error('Community moderation event write failed', { code: moderationLogError.code, message: moderationLogError.message });
       return fail(503, 'Chat moderation storage is not ready. Check the moderation_events table in Supabase.');

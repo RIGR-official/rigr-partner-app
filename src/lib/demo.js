@@ -471,8 +471,9 @@ export const demo = {
       const verdict = demoModerate(txt);
       d.moderation_events.push({ id: uid(), author_id: me, masked_text: '(demo)', verdict: verdict.v, category: verdict.c, created_at: nowIso() });
       if (verdict.v === 'block') { save(d); emit('moderation_events'); return { ok: false, verdict }; }
+      if (verdict.v !== 'allow') throw new Error('Message checking is temporarily unavailable. Please try again.');
       const editedAt = nowIso();
-      const status = verdict.v === 'hold' ? 'held' : 'ok';
+      const status = msg.status;
       msg.body = txt;
       msg.status = status;
       msg.edited_at = editedAt;

@@ -53,7 +53,7 @@ export async function enablePush(userId) {
   const eq = { user_id: userId, endpoint };
   const registrations = db.from('push_subscriptions');
   const rows = await registrations.select({ eq, limit: 1 });
-  if (rows.length) return { ok: true };
+  if (rows.length) return { ok: true, endpoint };
   try {
     const [saved] = await registrations.insert({ ...eq, keys });
     if (!saved?.id) throw new Error('Device subscription could not be confirmed.');
@@ -61,5 +61,5 @@ export async function enablePush(userId) {
     // Another window may have completed the same device registration first.
     if (!(await registrations.select({ eq, limit: 1 })).length) throw error;
   }
-  return { ok: true };
+  return { ok: true, endpoint };
 }

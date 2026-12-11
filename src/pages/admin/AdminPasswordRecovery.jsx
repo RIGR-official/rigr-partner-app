@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BackBtn, Brand, DemoFlag } from '../../components/ui.jsx';
 import { db } from '../../lib/db.js';
+import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
 
 export function AdminAuthFrame({ title, subtitle, children }) {
   return (
@@ -15,7 +16,7 @@ export function AdminAuthFrame({ title, subtitle, children }) {
             <p>{subtitle}</p>
           </div>
           {children}
-          <footer className="staff-signin-footer"><span>Encrypted session</span><Link to="/login">Vendor login</Link></footer>
+          <footer className="staff-signin-footer"><span>Encrypted Session</span><Link to="/login">Vendor Login</Link></footer>
         </div>
       </main>
     </div>
@@ -31,6 +32,7 @@ export function AdminPasswordRecovery({ initialEmail, onBack }) {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [wait, startCooldown] = useOtpCooldown();
   const emailInput = useRef(null);
   const recovery = useRef(null);
   const operation = useRef(null);
@@ -61,9 +63,10 @@ export function AdminPasswordRecovery({ initialEmail, onBack }) {
   }
 
   function sendCode() {
-    if (!emailInput.current.reportValidity()) return;
+    if (wait > 0 || !emailInput.current.reportValidity()) return;
     return run(async (flow) => {
       await flow.sendCode(email.trim());
+      startCooldown();
       setCode('');
       setSent(true);
     });
@@ -125,9 +128,9 @@ export function AdminPasswordRecovery({ initialEmail, onBack }) {
                   setCode('');
                   setError('');
                 }} />
-                <button type="button" className="btn admin-recovery-send" disabled={busy} onClick={sendCode}>
-                  {!sent && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5 22 12 3 3.5 3 10l12 2-12 2z" /></svg>}
-                  <span>{sent ? 'Resend' : 'Send'}</span>
+                <button type="button" className="btn admin-recovery-send" disabled={busy || wait > 0} aria-label={wait > 0 ? `Resend in ${wait}s` : undefined} onClick={sendCode}>
+                  {!sent && !wait && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5 22 12 3 3.5 3 10l12 2-12 2z" /></svg>}
+                  <span>{wait > 0 ? `${wait}s` : sent ? 'Resend' : 'Send'}</span>
                 </button>
               </div>
             </div>

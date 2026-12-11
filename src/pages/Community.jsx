@@ -8,7 +8,6 @@ import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
 import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.js';
-import { hasPersonalInfo } from '../../shared/normalize.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
 const MAX = 500;
@@ -38,12 +37,16 @@ const channelLabels = {
   Hdd: 'Horizontal Directional Drilling (HDD)',
 };
 
-function ChannelHeading({ channel }) {
-  const label = channelLabels[channel] || channel;
-  const description = channelPhotos[channel]?.description || 'Machine discussion';
+function ChannelHeading({ channel, title, message }) {
+  const isThread = title !== undefined;
+  const label = isThread ? title : channelLabels[channel] || channel;
+  const description = isThread ? message : channelPhotos[channel]?.description || 'Machine discussion';
   return (
     <section className="community-thread-channel-simple" data-channel={channel} aria-label={`${label} chat`}>
-      <div><strong>{label}</strong><span>{description}</span></div>
+      <div>
+        {isThread ? <h1 data-no-translate>{label}</h1> : <strong>{label}</strong>}
+        {description && <span data-no-translate={isThread ? '' : undefined}>{description}</span>}
+      </div>
       <span className="community-thread-channel-bubble" aria-hidden="true"><img src="/images/community/chat-logo.png" alt="" /></span>
     </section>
   );
@@ -73,8 +76,8 @@ const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
   location: 'Exact or personal location details cannot be shared here. Please ask RIGR to connect you.',
-  link: 'Links to outside websites are not allowed. Only rigr.in links can be shared.',
-  rates: "Rates can't be discussed here. Please ask RIGR.", business: 'Please do not name your own business here.', spam: 'This looks like spam.',
+  link: 'Links cannot be shared in Community chat.',
+  rates: "Rates can't be discussed here. Please ask RIGR.", business: 'Please do not share business or employer names here.', spam: 'This looks like spam.',
 };
 const ago = (d) => { const s = Math.max(1, (Date.now() - new Date(d)) / 1000); if (s < 60) return 'now'; if (s < 3600) return `${Math.floor(s / 60)}m`; if (s < 86400) return `${Math.floor(s / 3600)}h`; return fmtDate(d); };
 
@@ -89,23 +92,18 @@ function useAuthors() {
 }
 
 // ------------------------------------------------------------------ composer
-// Checks the draft while typing so the verdict is ready when Send is pressed. The server checks again every time.
+// The server moderates the message before saving or delivering it.
 function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors, selfId, participantIds = null }) {
   useLang();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
-  const [check, setCheck] = useState(null);       // {text, v, c}
+  const [blockedDraft, setBlockedDraft] = useState(null);
   const [listening, setListening] = useState(false);
   const [cool, setCool] = useState(false);
   const [sendBusy, setSendBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [fbMsg, setFbMsg] = useState('');
-  const [fbLeaving, setFbLeaving] = useState(false);
-  const [feedbackBusy, setFeedbackBusy] = useState(false);
-  const [feedbackError, setFeedbackError] = useState('');
   const stop = useRef(null);
   const taRef = useRef(null);
-  const seq = useRef(0);
 
   useEffect(() => {
     if (!replyTo) return;
@@ -131,15 +129,13 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const suggestions = typing ? mentionList.filter((a) => a.id !== selfId && a.alias.toLowerCase().startsWith(typing[1].toLowerCase())).slice(0, 5) : [];
   const pick = (a) => { setText(text.replace(/@([\p{L}\p{N}_]*)$/u, `@${a.alias} `)); taRef.current?.focus(); };
   const handleTextChange = (e) => {
-    setFeedbackError('');
     setErr('');
+    setBlockedDraft(null);
     setText(e.target.value);
   };
 
-  const personalInfo = useMemo(() => hasPersonalInfo(full), [full]);
-  const hasBadWord = useMemo(() => /\b(fuck|shit|bitch|asshole|bastard|dick|cock|pussy|cunt|whore|slut|madarchod|behenchod|bhosdike|chutiya|gaandu|harami|kamina|randi|lund|chut|nude|nudity|porn|sex|xxx|boobs|naked|price|rate|cost|rupees|rs\.?|quote|amount|payment|budget)\b|₹|https?:\/\/|www\./i.test(full), [full]);
-  const blocked = !!text.trim() && (personalInfo || hasBadWord || (check && check.text === full && check.v === 'block') || /not allowed|abusive|blocked/i.test(err));
-  const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !personalInfo && !tooManyTags && !cool;
+  const blocked = blockedDraft === full;
+  const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !tooManyTags && !cool && !sendBusy;
 
   const mic = () => {
     if (listening) { stop.current?.(); return; }
@@ -158,18 +154,23 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
     if (!canSend) return;
     setErr(''); setCool(true); setTimeout(() => setCool(false), 3000); // about one message per 3 seconds
     const payload = { title: title.trim().slice(0, 25), text: text.trim(), tagged: manualTags.slice(0, 3).map((a) => a.id) };
-    setTitle(''); setText(''); setCheck(null);
+    setTitle(''); setText(''); setBlockedDraft(null);
     setSendBusy(true);
     try {
       const res = await onSend(payload);
-      if (res && res.ok === false) { setText((draft) => draft || payload.text); setTitle(payload.title); setErr(BLOCK_TEXT[res.verdict?.c] || res.error || 'This message cannot be posted.'); }
+      if (res?.ok === false) {
+        setText((draft) => draft || payload.text);
+        setTitle(payload.title);
+        if (res.verdict?.v === 'block') setBlockedDraft((payload.title + ' ' + payload.text).trim());
+        setErr(BLOCK_TEXT[res.verdict?.c] || res.error || 'This message cannot be posted.');
+      }
     } finally { setSendBusy(false); }
   };
 
   return (
     <form className="composer stack" onSubmit={send} noValidate style={{ borderRadius: 20, padding: '.5rem .6rem' }}>
       {replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo.alias}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
-      {withTitle && <input aria-label="Title" placeholder="Title (max 25 characters)" maxLength={25} value={title} onChange={(e) => setTitle(e.target.value)} />}
+      {withTitle && <input aria-label="Title" placeholder="Title (max 25 characters)" maxLength={25} value={title} onChange={(e) => { setTitle(e.target.value); setErr(''); setBlockedDraft(null); }} />}
       <div className="row" style={{ alignItems: 'center', gap: '.4rem' }}>
         <textarea
           ref={taRef}
@@ -198,27 +199,8 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           <button
             type="button"
             className="btn primary"
-            disabled={feedbackBusy}
-            aria-busy={feedbackBusy}
-            onClick={async () => {
-              if (feedbackBusy) return;
-              setFeedbackBusy(true);
-              setFeedbackError('');
-              try {
-                await db.rpc('submit_blocked_message_feedback', { p_text: full });
-                setText((draft) => draft === text ? '' : draft);
-                setErr('');
-                setFbLeaving(false);
-                setFbMsg('Sent to RIGR for review.');
-                setTimeout(() => setFbLeaving(true), 2700);
-                setTimeout(() => { setFbMsg(''); setFbLeaving(false); }, 3000);
-              } catch (e) {
-                setFeedbackError('Could not send feedback. Your draft is still here. Try again.');
-              } finally {
-                setFeedbackBusy(false);
-              }
-            }}
-            aria-label="Report blocked message"
+            onClick={() => taRef.current?.focus()}
+            aria-label="Edit blocked message"
             style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0, background: '#dc2626', borderColor: '#dc2626' }}
           >
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -250,18 +232,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           <span>{tooManyTags ? 'You can tag up to 3 people.' : ''}</span>
         </div>
       )}
-      {personalInfo && !blocked && <div className="field-error" role="alert">Personal details (phone numbers or emails) cannot be shared.</div>}
-      {feedbackError && <div className="field-error" role="alert">{feedbackError}</div>}
-      {fbMsg && createPortal(
-        <>
-          <style>{'@keyframes rigrToastIn{from{opacity:0;transform:translate(-50%,10px) scale(.95)}to{opacity:1;transform:translate(-50%,0) scale(1)}}@keyframes rigrToastOut{from{opacity:1;transform:translate(-50%,0) scale(1)}to{opacity:0;transform:translate(-50%,10px) scale(.95)}}'}</style>
-          <div role="status" style={{ position: 'fixed', bottom: '5.75rem', left: '50%', transform: 'translateX(-50%)', zIndex: 1000, padding: '.5rem 1.05rem', borderRadius: 999, background: '#16a34a', color: '#fff', fontSize: '.82rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '.4rem', boxShadow: '0 8px 24px rgba(22, 163, 74, 0.35)', whiteSpace: 'nowrap', animation: `${fbLeaving ? 'rigrToastOut 0.3s' : 'rigrToastIn 0.25s'} cubic-bezier(0.22, 1, 0.36, 1) forwards` }}>
-            <span aria-hidden="true">✓</span> {fbMsg}
-          </div>
-        </>,
-        document.body
-      )}
-      {err && !blocked && <div className="field-error" role="alert">{err}</div>}
+      {err && <div className="field-error" role="alert">{t(err)}</div>}
     </form>
   );
 }
@@ -312,7 +283,7 @@ export function Room() {
   const room = rooms?.find((r) => r.id === roomId);
   const isGeneral = roomId === 'general' || room?.name?.toLowerCase() === 'general';
   const [sortBy, setSortBy] = useState('last_activity');
-  const { rows: threads, loadMore: loadMoreThreads, hasMore: hasMoreThreads, loading: threadsLoading } = usePagedRows(tbl.threads, { eq: { room_id: roomId, status: 'ok' }, order: [sortBy, false] }, 25, [roomId, sortBy], !isGeneral);
+  const { rows: threads, loadMore: loadMoreThreads, hasMore: hasMoreThreads, loading: threadsLoading } = usePagedRows(tbl.threads, { eq: { room_id: roomId, status: 'ok' }, order: [sortBy, false] }, 25, [roomId, sortBy], !isGeneral, 'room_id');
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const [composing, setComposing] = useState(false);
   const [pendingPost, setPendingPost] = useState(null);
@@ -443,14 +414,14 @@ export function Room() {
         <>
           {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
             : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => { setComposing(false); setPendingPost(null); }} />}
-          {pendingPost && <div className="card thread optimistic-post" role="status"><strong>{pendingPost.title}</strong><span className="small muted">You · Sending…</span><span>{pendingPost.text}</span><span className="composer-sending"><span className="pull-refresh-spinner" aria-hidden="true" /> Saving post…</span></div>}
+          {pendingPost && <div className="card thread optimistic-post" role="status"><strong data-no-translate>{pendingPost.title}</strong><span className="small muted">You · Sending…</span><span data-no-translate>{pendingPost.text}</span><span className="composer-sending"><span className="pull-refresh-spinner" aria-hidden="true" /> Saving post…</span></div>}
           {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
             const a = authors.byId.get(th.author_id);
             return (
               <Link key={th.id} to={`/app/community/${roomId}/t/${th.id}`} className="card thread">
                 <div className="row wrap-r">{th.pinned && <Chip kind="orange">Pinned</Chip>}{th.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
-                <strong>{th.title} {newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
-                <span className="small muted">{a?.alias || 'RIGR'} · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
+                <strong><span data-no-translate>{th.title}</span> {newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
+                <span className="small muted"><span data-no-translate>{a?.alias || 'RIGR'}</span> · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
               </Link>
             );
           })}
@@ -614,12 +585,14 @@ export function ThreadView() {
   const [sort, setSort] = useState('helpful');
   const [q, setQ] = useState('');
   const threadFilter = roomId ? { id: threadId, room_id: roomId } : { id: threadId };
-  const { rows: ths, error: threadError, reload: reloadThread } = useRows(tbl.threads, { eq: threadFilter }, [roomId, threadId]);
-  const { rows: msgs, reload: reloadMsgs, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError, loading: messagesLoading } = usePagedRows(
+  const { rows: ths, error: threadError, reload: reloadThread } = useRows(tbl.threads, { eq: threadFilter }, [roomId, threadId], true, 'id');
+  const { rows: msgs, reload: reloadMsgs, mergeRow: mergeMessage, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError, loading: messagesLoading } = usePagedRows(
     tbl.messages,
     { eq: { thread_id: threadId }, order: sort === 'helpful' ? ['helpful_count', false] : ['created_at', false] },
     25,
     [roomId, threadId, sort],
+    true,
+    'thread_id',
   );
   const [parentPage, setParentPage] = useState(null);
   useEffect(() => {
@@ -665,8 +638,13 @@ export function ThreadView() {
 
   const visible = useMemo(() => threadMessages
     .filter((m) => !deletedIds.has(m.id) && !blocked.has(m.author_id) && (m.status === 'ok' || m.author_id === profile.id))
-    .filter((m) => !q.trim() || String(m.body || '').toLowerCase().includes(q.trim().toLowerCase()))
-    .map((m) => (editedMap[m.id] ? { ...m, ...editedMap[m.id] } : m)),
+    .map((m) => {
+      const savedEdit = editedMap[m.id];
+      return savedEdit && (!m.edited_at || Date.parse(m.edited_at) < Date.parse(savedEdit.edited_at))
+        ? { ...m, ...savedEdit }
+        : m;
+    })
+    .filter((m) => !q.trim() || String(m.body || '').toLowerCase().includes(q.trim().toLowerCase())),
   [threadMessages, deletedIds, blocked, profile.id, editedMap, q]);
   const tree = useMemo(() => buildReplyTree(visible, sort), [visible, sort]);
   const participantIds = useMemo(() => {
@@ -734,47 +712,51 @@ export function ThreadView() {
       return res;
     }
     setReplyTo((selected) => selected === target ? null : selected);
-    // Keep the optimistic message visible until the persisted Supabase row reloads.
-    // This avoids a blank gap between the sending indicator and the real message.
-    await reloadMsgs();
+    // Fetch just the saved message so the sender also sees held messages and
+    // does not have to wait for the Realtime event.
+    try {
+      const [saved] = await db.from(tbl.messages).select({ eq: { id: res.id, thread_id: threadId } });
+      if (saved) mergeMessage(saved);
+    } catch { /* Realtime and reconnect can still reconcile the saved row. */ }
     setPending((p) => p.filter((x) => x.key !== key));
     if (res.verdict?.v === 'hold') setToast('Sent for review.');
     return res;
   };
 
   const startEdit = (m) => {
+    if (editBusy) return;
     setEditingId(m.id);
     setEditDraft(m.body);
     setEditErr('');
   };
 
   const saveEdit = async (m, nextText) => {
+    if (editBusy) return;
     const trimmed = String(nextText ?? editDraft).trim();
     if (!trimmed || trimmed.length > MAX) { setEditErr(`Messages must be 1–${MAX} characters.`); return; }
-    const ok = await confirm('Save edited message?', 'Update this message in the community?', 'Save');
-    if (!ok) return;
     setEditBusy(true); setEditErr('');
-    const prev = editedMap[m.id];
-    const stamp = new Date().toISOString();
-    // Show edited text immediately on the community message, then persist to database
-    setEditedMap((s) => ({ ...s, [m.id]: { body: trimmed, edited_at: stamp } }));
-    setEditingId(null);
     try {
+      const ok = await confirm('Save edited message?', 'Update this message in the community?', 'Save');
+      if (!ok) return;
       const res = await db.callFn('edit-message', { roomId: activeRoomId, messageId: m.id, text: trimmed });
-      if (res && res.ok === false) {
-        setEditedMap((s) => { const n = { ...s }; if (prev) n[m.id] = prev; else delete n[m.id]; return n; });
-        setEditingId(m.id);
-        setEditDraft(trimmed);
+      if (res?.ok === false) {
         setEditErr(BLOCK_TEXT[res.verdict?.c] || 'This edit cannot be posted.');
-      } else {
-        setToast('Message updated.');
-        reloadMsgs();
+        return;
       }
+      if (!res?.ok || typeof res.body !== 'string' || !res.edited_at) throw new Error('Could not confirm the edit was saved.');
+      setEditedMap((current) => ({ ...current, [m.id]: { body: res.body, edited_at: res.edited_at } }));
+      setTr((current) => {
+        const next = { ...current };
+        delete next[m.id];
+        return next;
+      });
+      setEditingId(null);
+      setToast('Message updated.');
     } catch (e) {
-      setEditedMap((s) => { const n = { ...s }; if (prev) n[m.id] = prev; else delete n[m.id]; return n; });
-      setToast(e.message || 'Could not update message.');
+      setEditErr(e.message || 'Could not update message.');
+    } finally {
+      setEditBusy(false);
     }
-    setEditBusy(false);
   };
 
   const markHelpful = async (m) => {
@@ -795,7 +777,6 @@ export function ThreadView() {
     try {
       await db.from(tbl.messages).delete({ eq: { id: m.id } });
       setToast('Deleted.');
-      reloadMsgs();
     } catch (e) {
       setDeletedIds((s) => { const n = new Set(s); n.delete(m.id); return n; });
       setToast(e.message || 'Could not delete.');
@@ -834,23 +815,10 @@ export function ThreadView() {
     if (cur?.text) { setTr((s) => ({ ...s, [id]: { ...cur, shown: !cur.shown } })); return; }
     const isHindi = /[\u0900-\u097F]/.test(raw);
     const tl = isHindi ? 'en' : 'hi';
-    const cacheKey = `${tl}:${raw}`;
-    try {
-      const saved = JSON.parse(localStorage.getItem('rigr_tr_cache') || '{}');
-      if (saved[cacheKey]) {
-        setTr((s) => ({ ...s, [id]: { text: saved[cacheKey], shown: true, busy: false } }));
-        return;
-      }
-    } catch { /* ignore */ }
     setTr((s) => ({ ...s, [id]: { busy: true } }));
     try {
       const res = await db.callFn('translate', { text: raw, targetLang: tl });
       const out = res?.text || raw;
-      try {
-        const saved = JSON.parse(localStorage.getItem('rigr_tr_cache') || '{}');
-        saved[cacheKey] = out;
-        localStorage.setItem('rigr_tr_cache', JSON.stringify(saved));
-      } catch { /* ignore */ }
       setTr((s) => ({ ...s, [id]: { text: out, shown: true, busy: false } }));
     } catch {
       setTr((s) => ({ ...s, [id]: { busy: false } }));
@@ -881,11 +849,12 @@ export function ThreadView() {
           </div>
           <div className="tw-content">
             <div className="tw-head">
-              <b>{a?.alias || 'Member'}</b>
+              <b data-no-translate={a?.alias ? '' : undefined}>{a?.alias || 'Member'}</b>
               {a?.is_expert && !maskedSelf && <Chip kind="ok">RIGR Expert</Chip>}
               {m.solved && <Chip kind="ok">Fix</Chip>}
-              <span className="muted">· {ago(m.created_at)}{m.edited_at ? ' (edited)' : ''}</span>
-              {mine && m.status !== 'ok' && <span className="ticks">Under review</span>}
+              <span className="muted">· {ago(m.created_at)}</span>
+              {m.edited_at && <span className="muted">Edited</span>}
+              {mine && m.status !== 'ok' && <span className={m.edited_at ? 'muted' : 'ticks'}>Under review</span>}
             </div>
             {tagNames.length > 0 ? <div className="tw-replying">Replying to <span>{tagNames.map((n) => `@${n}`).join(' ')}</span></div> : m.parent_id && depth === 0 && <div className="tw-replying">Reply to an earlier message</div>}
             {editingId === m.id ? (
@@ -897,7 +866,7 @@ export function ThreadView() {
                 onCancel={() => { setEditingId(null); setEditErr(''); }}
               />
             ) : (
-              <p className="tw-text">{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
+              <p className="tw-text" data-no-translate>{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
             )}
             <div className="tw-actions">
               <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
@@ -906,7 +875,7 @@ export function ThreadView() {
                 {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
               </button>
               <MoreMenu>
-                {mine && <button type="button" onClick={() => startEdit(m)}>Edit</button>}
+                {mine && <button type="button" disabled={editBusy} onClick={() => startEdit(m)}>Edit</button>}
                 {!mine && <button type="button" onClick={() => report(m)}>Report</button>}
                 {(mine || isAdmin) && <button type="button" className="danger" onClick={() => del(m)}>{t('Delete')}</button>}
               </MoreMenu>
@@ -927,6 +896,7 @@ export function ThreadView() {
   const a0 = authors.byId.get(thread.author_id);
   const maskedRoot = !!a0?.is_staff;
   const roots = tree.get('root') || [];
+  const showThreadCard = ['delhi-ncr', 'breakdown-support'].includes(activeRoomId);
 
   return (
     <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
@@ -935,7 +905,7 @@ export function ThreadView() {
       <div className="row between thread-toolbar">
         <div className="thread-heading-group">
           <BackBtn to={`/app/community/${activeRoomId}`} label="Back" />
-          {activeRoomId !== 'general' && <h1 className="thread-heading-title" title={thread.title}>{thread.title}</h1>}
+          {activeRoomId !== 'general' && !showThreadCard && <h1 className="thread-heading-title" title={thread.title} data-no-translate>{thread.title}</h1>}
         </div>
         {refreshing && <span className={`pull-refresh-inline is-${refreshing}`} role="status" aria-label="Refreshing chat"><span className="pull-refresh-spinner" aria-hidden="true" /></span>}
         {isAdmin && (
@@ -946,6 +916,7 @@ export function ThreadView() {
         )}
       </div>
       {channelKey && <ChannelHeading channel={channelKey} />}
+      {showThreadCard && <ChannelHeading title={thread.title} message={thread.body} />}
       {location.state?.messageHeld && !msgs && <p className="small" role="status">Message saved for review.</p>}
       <div className="row wrap-r between" style={{ gap: '.5rem', alignItems: 'center' }}>
         <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 600 }}>
@@ -1006,6 +977,7 @@ function EditBox({ initial, busy, err, onSave, onCancel }) {
         aria-label="Edit message"
         rows={2}
         maxLength={MAX}
+        disabled={busy}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         autoFocus
@@ -1013,7 +985,7 @@ function EditBox({ initial, busy, err, onSave, onCancel }) {
       />
       {err && <div className="field-error small" role="alert">{err}</div>}
       <div className="row" style={{ gap: '.4rem' }}>
-        <button type="button" className="btn primary small" disabled={busy} onClick={() => onSave(draft)}>{busy ? '...' : 'Save'}</button>
+        <button type="button" className="btn primary small" disabled={busy} onClick={() => onSave(draft)}>{busy ? 'Checking…' : 'Save'}</button>
         <button type="button" className="btn small" disabled={busy} onClick={onCancel}>{t('Cancel')}</button>
       </div>
     </div>
@@ -1027,7 +999,7 @@ function PendingMsg({ p }) {
         <div className="tw-gutter"><div className="tw-avatar">YO</div></div>
         <div className="tw-content">
           <div className="tw-head"><b>You</b><span className="pending-send-state" role="status"><span className="pull-refresh-spinner" aria-hidden="true" /> Sending</span></div>
-          <p className="tw-text">{p.text}</p>
+          <p className="tw-text" data-no-translate>{p.text}</p>
         </div>
       </div>
     </div>
@@ -1052,7 +1024,7 @@ export function Fixes() {
       <input type="search" aria-label="Search fixes" placeholder="Search, e.g. hydraulic, starter" value={q} onChange={(e) => setQ(e.target.value)} />
       {!solved || !threads ? <Spinner /> : items.length === 0 ? <p className="muted center">No fixes found yet.</p> : items.slice(0, 20).map(({ m, th }) => (
         <Link key={m.id} to={`/app/community/t/${th.id}`} className="card stack" style={{ color: 'inherit', textDecoration: 'none' }}>
-          <strong>{th.title}</strong><p className="small muted">{th.body}</p><p className="small"><Chip kind="ok">Fix</Chip> {m.body}</p>
+          <strong data-no-translate>{th.title}</strong><p className="small muted" data-no-translate>{th.body}</p><p className="small"><Chip kind="ok">Fix</Chip> <span data-no-translate>{m.body}</span></p>
         </Link>
       ))}
     </div>

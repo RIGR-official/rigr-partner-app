@@ -128,6 +128,7 @@ create table if not exists equipment_photos (
   id uuid primary key default gen_random_uuid(),
   equipment_id uuid not null references equipment(id) on delete cascade,
   path text not null,
+  original_name text,
   flagged boolean not null default false,
   flag_reason text,
   created_at timestamptz not null default now()
@@ -138,6 +139,7 @@ create table if not exists equipment_proofs (
   equipment_id uuid not null references equipment(id) on delete cascade,
   kind text not null check (kind in ('rc','insurance','invoice','rc_pending','insurance_pending','invoice_pending')),
   path text not null,
+  original_name text,
   created_at timestamptz not null default now()
 );
 alter table equipment_proofs add column if not exists ai_decision text check (ai_decision in ('ACCEPT','REJECT'));
@@ -190,6 +192,7 @@ create table if not exists orders (
   order_status text not null default 'confirmed' check (order_status in ('confirmed','in_progress','completed','cancelled')),
   payment_status text not null default 'pending' check (payment_status in ('pending','paid')),
   advice_path text,
+  advice_original_name text,
   created_at timestamptz not null default now()
 );
 
@@ -197,7 +200,7 @@ create table if not exists orders (
 create table if not exists technician_requests (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references profiles(id) on delete cascade,
-  equipment_id uuid not null references equipment(id) on delete cascade,
+  equipment_id uuid references equipment(id) on delete cascade,
   problem_type text not null,
   details text,
   urgency text not null default 'planned',
@@ -311,8 +314,11 @@ create table if not exists moderation_events (
   masked_text text,
   verdict text not null check (verdict in ('allow','hold','block')),
   category text,
+  details jsonb,
   created_at timestamptz not null default now()
 );
+create index if not exists moderation_events_recent_blocks_idx
+  on public.moderation_events (author_id, created_at desc) where verdict = 'block';
 
 create table if not exists reports (
   id uuid primary key default gen_random_uuid(),
@@ -466,8 +472,7 @@ begin
   ) then raise exception 'Upload all required business documents before submitting'; end if;
   update profiles set status = 'pending', reject_reason = null where id = me;
 end $$;
-revoke all on function submit_owner_for_review() from public, anon;
-grant execute on function submit_owner_for_review() to authenticated;
+revoke all on function submit_owner_for_review() from public, anon, authenticated;
 
 create or replace function owns_live_machine(eid uuid) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from equipment where id = eid and owner_id = auth.uid() and status = 'live')
@@ -541,19 +546,7 @@ begin
     new.business_name := old.business_name; new.pan := old.pan; new.gstin := old.gstin;
     new.contact_mobile := old.contact_mobile;
   end if;
-  if new.status is distinct from old.status then
-    if old.status in ('draft','rejected') and new.status = 'pending' then
-      if coalesce(trim(old.business_name),'') = '' or coalesce(trim(old.email),'') = '' or old.alias_id is null then
-        raise exception 'Complete your business details and choose a community name before submitting';
-      end if;
-      if exists (
-        select 1 from unnest(array['pan','gst','cheque','address']) kind
-        where not exists (select 1 from kyc_documents d where d.owner_id = old.id and d.kind = kind)
-      ) then raise exception 'Upload all required business documents before submitting'; end if;
-    else
-      new.status := old.status;
-    end if;
-  end if;
+  new.status := old.status;                      -- vendor review starts through the rate-limited backend
   return new;
 end $$;
 drop trigger if exists profile_guard on profiles;
@@ -671,7 +664,11 @@ drop policy if exists tr_read on technician_requests;
 create policy tr_read on technician_requests for select using (owner_id = auth.uid() or is_staff(array['admin']));
 drop policy if exists tr_insert on technician_requests;
 create policy tr_insert on technician_requests for insert with check (
-  owner_id = auth.uid() and owns_live_machine(equipment_id) and not has_open_request('technician_requests', equipment_id));
+  owner_id = auth.uid() and is_approved() and (
+    equipment_id is null
+    or (owns_live_machine(equipment_id) and not has_open_request('technician_requests', equipment_id))
+  )
+);
 drop policy if exists tr_admin on technician_requests;
 create policy tr_admin on technician_requests for update using (is_staff(array['admin'])) with check (is_staff(array['admin']));
 
@@ -714,12 +711,20 @@ create policy msg_staff on messages for update using (is_staff(array['admin','mo
 drop policy if exists thr_staff on threads;
 create policy thr_staff on threads for all using (is_staff(array['admin','moderator'])) with check (is_staff(array['admin','moderator']));
 
--- Owners can edit and delete their own messages and delete their own threads.
+-- Message text is writable only by the server after moderation.
 drop policy if exists msg_update_own on messages;
-create policy msg_update_own on messages for update using (author_id = auth.uid()) with check (author_id = auth.uid());
+alter table public.messages add column if not exists edited_at timestamptz;
+revoke update on public.messages from public, anon, authenticated;
+revoke update (body, edited_at) on public.messages from public, anon, authenticated;
+grant update (status) on public.messages to authenticated;
+grant update on public.messages to service_role;
 
 create or replace function guard_message_update() returns trigger language plpgsql set search_path = public as $$
 begin
+  if current_user in ('anon', 'authenticated')
+     and (new.body is distinct from old.body or new.edited_at is distinct from old.edited_at) then
+    raise exception 'Message edits must go through moderation' using errcode = '42501';
+  end if;
   if is_staff(array['admin','moderator']) or auth.role() = 'service_role' then return new; end if;
   new.thread_id := old.thread_id;
   new.parent_id := old.parent_id;
@@ -986,11 +991,168 @@ end $$;
 revoke all on all tables in schema public from anon;
 revoke all on all sequences in schema public from anon;
 revoke execute on all functions in schema public from public, anon;
-grant execute on all functions in schema public to authenticated, service_role;
+grant execute on function public.my_role(), public.is_staff(text[]), public.is_super_admin(),
+  public.is_approved(), public.owns_live_machine(uuid), public.has_open_request(text, uuid),
+  public.admin_health() to authenticated;
 alter default privileges in schema public revoke all on tables from anon;
 alter default privileges in schema public revoke execute on functions from public, anon;
 -- Server-only tables are not reachable by signed-in users either.
 revoke all on otp_codes, usage_counter, post_log, job_runs from anon, authenticated;
+
+-- Server-only, rolling auth limits shared by every Vercel instance.
+create table if not exists public.rigr_auth_attempts (
+  scope text not null,
+  subject_key text not null,
+  request_key uuid not null,
+  attempted_at timestamptz not null,
+  primary key (scope, subject_key, request_key)
+);
+alter table public.rigr_auth_attempts enable row level security;
+revoke all on public.rigr_auth_attempts from public, anon, authenticated;
+grant select, insert, delete on public.rigr_auth_attempts to service_role;
+create index if not exists rigr_auth_attempts_subject_time_idx
+  on public.rigr_auth_attempts (scope, subject_key, attempted_at desc);
+create index if not exists rigr_auth_attempts_time_idx on public.rigr_auth_attempts (attempted_at);
+
+create or replace function public.rigr_reserve_auth_attempt(
+  p_scope text, p_keys text[], p_request uuid, p_limit integer, p_cooldown integer
+) returns integer
+language plpgsql security invoker set search_path = '' as $$
+declare
+  subject text;
+  earliest timestamptz;
+  latest timestamptz;
+  attempts integer;
+  wait_seconds integer := 0;
+  checked_at timestamptz;
+begin
+  if p_scope is null or p_scope not in ('email_otp', 'email_notice', 'whatsapp_otp', 'whatsapp_verify_ip', 'vendor_registration')
+     or coalesce(cardinality(p_keys), 0) not between 1 and 2
+     or exists (select 1 from unnest(p_keys) k where k is null or k !~ '^[0-9a-f]{64}$')
+     or p_request is null or (p_limit is not null and p_limit not between 1 and 600)
+     or coalesce(p_cooldown, -1) not between 0 and 3600 then
+    raise exception 'Invalid auth attempt';
+  end if;
+
+  -- Lock in a stable order so an email and a phone can share a single decision.
+  for subject in select distinct k from unnest(p_keys) k order by k loop
+    perform pg_advisory_xact_lock(hashtextextended(p_scope || ':' || subject, 0));
+  end loop;
+  checked_at := clock_timestamp();
+
+  for subject in select distinct k from unnest(p_keys) k loop
+    if exists (select 1 from public.rigr_auth_attempts a
+               where a.scope = p_scope and a.subject_key = subject and a.request_key = p_request
+                 and a.attempted_at > checked_at - interval '1 hour') then
+      return -1;
+    end if;
+
+    select count(*), min(a.attempted_at), max(a.attempted_at) into attempts, earliest, latest
+      from public.rigr_auth_attempts a
+      where a.scope = p_scope and a.subject_key = subject and a.attempted_at > checked_at - interval '1 hour';
+    if p_limit is not null and attempts >= p_limit then
+      wait_seconds := greatest(wait_seconds, ceil(extract(epoch from earliest + interval '1 hour' - checked_at))::integer);
+    elsif latest is not null and p_cooldown > 0 then
+      wait_seconds := greatest(wait_seconds, ceil(extract(epoch from latest + make_interval(secs => p_cooldown) - checked_at))::integer);
+    end if;
+  end loop;
+
+  if wait_seconds > 0 then return wait_seconds; end if;
+  insert into public.rigr_auth_attempts (scope, subject_key, request_key, attempted_at)
+    select p_scope, k, p_request, checked_at from (select distinct k from unnest(p_keys) k) keys;
+  return 0;
+end $$;
+
+create or replace function public.rigr_verify_whatsapp_code(p_mobile text, p_code_hash text)
+returns text language plpgsql security invoker set search_path = '' as $$
+declare challenge public.otp_codes%rowtype;
+begin
+  select * into challenge from public.otp_codes where mobile = p_mobile for update;
+  if not found or challenge.expires_at <= clock_timestamp() then return 'invalid'; end if;
+  if challenge.attempts >= 5 then return 'locked'; end if;
+  if challenge.code_hash is distinct from p_code_hash then
+    update public.otp_codes set attempts = attempts + 1 where mobile = p_mobile;
+    return 'invalid';
+  end if;
+  delete from public.otp_codes where mobile = p_mobile;
+  return 'verified';
+end $$;
+
+revoke execute on function public.rigr_reserve_auth_attempt(text, text[], uuid, integer, integer),
+  public.rigr_verify_whatsapp_code(text, text) from public, anon, authenticated;
+grant execute on function public.rigr_reserve_auth_attempt(text, text[], uuid, integer, integer),
+  public.rigr_verify_whatsapp_code(text, text) to service_role;
+
+-- Shared lockout for the RIGR email/password login endpoint.
+create table if not exists public.rigr_password_attempts (
+  subject_key text primary key,
+  failures integer not null default 0,
+  updated_at timestamptz not null default clock_timestamp(),
+  locked_until timestamptz,
+  active_attempt uuid,
+  active_until timestamptz
+);
+alter table public.rigr_password_attempts enable row level security;
+revoke all on public.rigr_password_attempts from public, anon, authenticated;
+grant select, delete on public.rigr_password_attempts to service_role;
+create index if not exists rigr_password_attempts_updated_at_idx on public.rigr_password_attempts(updated_at);
+
+create or replace function public.rigr_password_attempt(
+  p_subject text, p_attempt uuid, p_result text
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  attempt public.rigr_password_attempts%rowtype;
+  checked_at timestamptz;
+  failure_count integer;
+begin
+  if p_subject is null or p_subject !~ '^[0-9a-f]{64}$' or p_attempt is null
+      or p_result is null or p_result not in ('start', 'invalid', 'success', 'cancel') then
+    raise exception 'Invalid password attempt';
+  end if;
+
+  if p_result = 'start' then
+    insert into public.rigr_password_attempts(subject_key) values (p_subject) on conflict do nothing;
+  end if;
+  select * into attempt from public.rigr_password_attempts where subject_key = p_subject for update;
+  checked_at := clock_timestamp();
+
+  if p_result = 'start' then
+    if attempt.locked_until > checked_at then
+      return jsonb_build_object('retry_after', ceil(extract(epoch from attempt.locked_until - checked_at))::integer);
+    end if;
+    if attempt.active_until > checked_at then
+      return jsonb_build_object('in_progress', true);
+    end if;
+    update public.rigr_password_attempts
+      set failures = case when attempt.locked_until is not null
+                          or attempt.updated_at <= checked_at - interval '2 minutes'
+                          then 0 else attempt.failures end,
+          locked_until = null, active_attempt = p_attempt, active_until = checked_at + interval '45 seconds'
+      where subject_key = p_subject;
+    return jsonb_build_object('allowed', true);
+  end if;
+
+  if attempt.active_attempt is distinct from p_attempt then return null; end if;
+  if p_result = 'success' then
+    update public.rigr_password_attempts
+      set failures = 0, updated_at = checked_at, locked_until = null, active_attempt = null, active_until = null
+      where subject_key = p_subject;
+  elsif p_result = 'invalid' then
+    failure_count := attempt.failures + 1;
+    update public.rigr_password_attempts
+      set failures = failure_count, updated_at = checked_at, active_attempt = null, active_until = null,
+          locked_until = case when failure_count >= 5 then checked_at + interval '2 minutes' end
+      where subject_key = p_subject;
+    return jsonb_build_object('attempts_left', greatest(0, 5 - failure_count), 'retry_after', case when failure_count >= 5 then 120 else 0 end);
+  else
+    update public.rigr_password_attempts set active_attempt = null, active_until = null where subject_key = p_subject;
+  end if;
+  return jsonb_build_object('recorded', true);
+end $$;
+
+revoke execute on function public.rigr_password_attempt(text, uuid, text) from public, anon, authenticated;
+grant execute on function public.rigr_password_attempt(text, uuid, text) to service_role;
 
 -- ============================================================ fast community loading & search (200-300+ users)
 create extension if not exists pg_trgm;
@@ -1077,7 +1239,11 @@ begin
     execute format('drop policy if exists msg_staff on %I', msg);
     execute format('create policy msg_staff on %I for update using (is_staff(array[''admin'',''moderator''])) with check (is_staff(array[''admin'',''moderator'']))', msg);
     execute format('drop policy if exists msg_update_own on %I', msg);
-    execute format('create policy msg_update_own on %I for update using (author_id = auth.uid()) with check (author_id = auth.uid())', msg);
+    execute format('alter table public.%I add column if not exists edited_at timestamptz', msg);
+    execute format('revoke update on public.%I from public, anon, authenticated', msg);
+    execute format('revoke update (body, edited_at) on public.%I from public, anon, authenticated', msg);
+    execute format('grant update (status) on public.%I to authenticated', msg);
+    execute format('grant update on public.%I to service_role', msg);
     execute format('drop trigger if exists msg_update_guard on %I', msg);
     execute format('create trigger msg_update_guard before update on %I for each row execute function guard_message_update()', msg);
     execute format('drop policy if exists msg_delete_own on %I', msg);
@@ -1187,6 +1353,11 @@ create or replace function auth_user_id_by_email(p_email text) returns uuid
 language sql stable security definer set search_path = auth, public as $$
   select id from auth.users where email = lower(p_email) limit 1;
 $$;
+
+revoke execute on function public.increment_usage_counter(text, integer),
+  public.auth_user_id_by_email(text) from public, anon, authenticated;
+grant execute on function public.increment_usage_counter(text, integer),
+  public.auth_user_id_by_email(text) to service_role;
 
 -- Assigned usernames for the staff machine assignment picker.
 create or replace function public.machine_vendor_usernames(page_offset integer default 0)
@@ -1367,5 +1538,132 @@ for each row execute function public.validate_parking_request_location();
 
 create index if not exists notifications_created_at_idx
   on public.notifications (created_at);
+
+notify pgrst, 'reload schema';
+
+create table if not exists public.vendor_review_attempts (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles(id) on delete cascade,
+  fingerprints text[] not null,
+  submitted_at timestamptz not null default clock_timestamp()
+);
+
+alter table public.vendor_review_attempts enable row level security;
+revoke all on public.vendor_review_attempts from public, anon, authenticated;
+create index if not exists vendor_review_attempts_fingerprints_idx
+  on public.vendor_review_attempts using gin (fingerprints);
+create index if not exists vendor_review_attempts_owner_idx
+  on public.vendor_review_attempts (owner_id, submitted_at desc);
+
+create or replace function public.vendor_review_fingerprints(
+  p_email text, p_mobile text, p_pan text, p_gstin text
+) returns text[]
+language sql immutable set search_path = public as $$
+  select coalesce(array_agg(md5(kind || ':' || value) order by kind), array[]::text[])
+  from (values
+    ('email', lower(trim(p_email))),
+    ('mobile', right(regexp_replace(p_mobile, '[^0-9]', '', 'g'), 10)),
+    ('pan', upper(regexp_replace(p_pan, '\s', '', 'g'))),
+    ('gstin', upper(regexp_replace(p_gstin, '\s', '', 'g')))
+  ) as identifiers(kind, value)
+  where value <> ''
+$$;
+revoke all on function public.vendor_review_fingerprints(text, text, text, text) from public, anon, authenticated;
+
+create or replace function public.begin_vendor_review(p_owner uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  p public.profiles%rowtype;
+  identifiers text[];
+  repeat_submission boolean;
+  attempt uuid;
+  checked_at timestamptz;
+  latest_attempt timestamptz;
+  previous_attempt timestamptz;
+  contact_fingerprints text[];
+begin
+  -- Serialize review submissions so overlapping identities cannot both be first.
+  perform pg_advisory_xact_lock(171072, 1);
+  select * into p from public.profiles where id = p_owner for update;
+  if not found or p.role not in ('owner', 'vendor') then return jsonb_build_object('mode', 'unavailable'); end if;
+  if p.status in ('approved', 'pending') then return jsonb_build_object('mode', p.status); end if;
+  if p.status not in ('draft', 'rejected') then return jsonb_build_object('mode', 'unavailable'); end if;
+
+  if coalesce(trim(p.business_name), '') = '' or coalesce(trim(p.email), '') = ''
+      or coalesce(trim(coalesce(p.contact_mobile, p.mobile)), '') = '' or p.alias_id is null
+      or exists (
+        select 1 from unnest(array['pan', 'gst', 'cheque', 'address']) as required(kind)
+        where not exists (
+          select 1 from public.kyc_documents d
+          where d.owner_id = p.id and d.kind = required.kind
+        )
+      ) then
+    return jsonb_build_object('mode', 'incomplete');
+  end if;
+
+  checked_at := clock_timestamp();
+  contact_fingerprints := public.vendor_review_fingerprints(p.email, coalesce(p.contact_mobile, p.mobile), null, null);
+  select max(recent.submitted_at), min(recent.submitted_at)
+    into latest_attempt, previous_attempt
+    from (
+      select a.submitted_at
+      from public.vendor_review_attempts a
+      where a.submitted_at > checked_at - interval '2 hours'
+        and (a.owner_id = p.id or a.fingerprints && contact_fingerprints)
+      order by a.submitted_at desc
+      limit 2
+    ) recent
+    having count(*) = 2;
+  if latest_attempt > checked_at - interval '1 hour'
+     and previous_attempt > latest_attempt - interval '1 hour' then
+    return jsonb_build_object('mode', 'rate_limited', 'retry_after',
+      ceil(extract(epoch from latest_attempt + interval '1 hour' - checked_at))::integer);
+  end if;
+
+  identifiers := public.vendor_review_fingerprints(p.email, coalesce(p.contact_mobile, p.mobile), p.pan, p.gstin);
+  repeat_submission := p.status = 'rejected'
+    or exists (
+      select 1 from public.vendor_review_attempts a
+      where a.owner_id = p.id or a.fingerprints && identifiers
+    )
+    or exists (
+      select 1 from public.profiles other
+      where other.id <> p.id and other.status in ('pending','approved','rejected','suspended')
+      and other.role in ('owner', 'vendor')
+      and public.vendor_review_fingerprints(other.email, coalesce(other.contact_mobile, other.mobile), other.pan, other.gstin) && identifiers
+    );
+
+  insert into public.vendor_review_attempts(owner_id, fingerprints) values (p.id, identifiers) returning id into attempt;
+  update public.profiles set status = 'pending', reject_reason = null where id = p.id;
+  if repeat_submission then return jsonb_build_object('mode', 'manual'); end if;
+  return jsonb_build_object('mode', 'ai', 'attempt_id', attempt);
+end $$;
+revoke all on function public.begin_vendor_review(uuid) from public, anon, authenticated;
+grant execute on function public.begin_vendor_review(uuid) to service_role;
+
+
+create or replace function public.finish_vendor_ai_review(p_owner uuid, p_attempt uuid, p_approved boolean, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  p public.profiles%rowtype;
+  latest_attempt uuid;
+  applied boolean := false;
+begin
+  select * into p from public.profiles where id = p_owner for update;
+  if not found then return null; end if;
+  select id into latest_attempt from public.vendor_review_attempts
+    where owner_id = p_owner order by submitted_at desc, id desc limit 1;
+  if p.status = 'pending' and latest_attempt = p_attempt then
+    update public.profiles set
+      status = case when p_approved then 'approved' else 'rejected' end,
+      role = case when p_approved then 'vendor' else p.role end,
+      reject_reason = case when p_approved then null else p_reason end
+    where id = p_owner returning * into p;
+    applied := true;
+  end if;
+  return jsonb_build_object('status', p.status, 'reject_reason', p.reject_reason, 'applied', applied);
+end $$;
+revoke all on function public.finish_vendor_ai_review(uuid, uuid, boolean, text) from public, anon, authenticated;
+grant execute on function public.finish_vendor_ai_review(uuid, uuid, boolean, text) to service_role;
 
 notify pgrst, 'reload schema';

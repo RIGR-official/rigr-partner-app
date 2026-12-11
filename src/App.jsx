@@ -60,28 +60,43 @@ function Shell() {
   const loc = useLocation();
   const navigate = useNavigate();
   const userId = session?.user?.id;
+  const [notificationUser, setNotificationUser] = useState(null);
+  useEffect(() => {
+    if (loading || !userId || profile?.status !== 'approved') return;
+    const timer = setTimeout(() => setNotificationUser(userId), 350);
+    return () => clearTimeout(timer);
+  }, [loading, userId, profile?.status]);
   useEffect(() => {
     if (loading || !userId || profile?.id !== userId || profile.status !== 'approved') return;
     const params = new URLSearchParams(loc.search);
     const id = params.get('notification');
     if (!id) return;
     let active = true;
+    let busy = false;
+    let retry;
     const markRead = async () => {
+      if (!active || busy) return;
+      busy = true;
       try {
         await db.from('notifications').update({ read: true }, { eq: { id, user_id: userId, read: false } });
         if (!active) return;
         params.delete('notification');
         navigate({ pathname: loc.pathname, search: params.toString(), hash: loc.hash }, { replace: true, state: loc.state });
-      } catch { /* Keep the link so an online event or reload can retry. */ }
+      } catch {
+        if (active && !retry) retry = setTimeout(markRead, 2000);
+      } finally {
+        busy = false;
+      }
     };
     void markRead();
     window.addEventListener('online', markRead);
     return () => {
       active = false;
+      clearTimeout(retry);
       window.removeEventListener('online', markRead);
     };
   }, [loading, userId, profile?.id, profile?.status, loc, navigate]);
-  const { rows: unread } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
+  const { rows: unread } = useRows('notifications', { columns: 'id,kind', eq: { read: false, user_id: userId || '-' } }, [userId], !!userId && userId === notificationUser && profile?.status === 'approved');
   const inCommunityRoom = loc.pathname.startsWith('/app/community/') && loc.pathname !== '/app/community/fixes';
   const hideTabBar = inCommunityRoom || loc.pathname.startsWith('/app/equipment/') || loc.pathname === '/app/choose-username';
   if (loading) return <div className="wrap"><Spinner /></div>;
@@ -250,6 +265,7 @@ export default function App() {
         <Route path="orders" element={<Orders />} />
         <Route path="parking" element={<Parking />} />
         <Route path="me" element={<Me />} />
+        <Route path="me/terms" element={<Terms backTo="/app/me" />} />
         <Route path="choose-username" element={<ChooseUsername />} />
       </Route>
       <Route path="/admin/*" element={<><NoIndex /><Suspense fallback={<div className="wrap"><Spinner /></div>}><Admin /></Suspense></>} />

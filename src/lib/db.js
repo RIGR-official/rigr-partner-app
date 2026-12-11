@@ -21,10 +21,10 @@ export const db = {
   upload: async (...a) => (await getDb()).upload(...a),
   url: async (...a) => (await getDb()).url(...a),
   callFn: async (...a) => (await getDb()).callFn(...a),
-  subscribe(tables, cb) {
+  subscribe(tables, cb, scope) {
     let off = () => {};
     let cancelled = false;
-    getDb().then((d) => { if (!cancelled) off = d.subscribe(tables, cb); });
+    getDb().then((d) => { if (!cancelled) off = d.subscribe(tables, cb, scope); });
     return () => { cancelled = true; off(); };
   },
   authOnChange(cb) {

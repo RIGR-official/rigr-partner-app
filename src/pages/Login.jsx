@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
 import { normMobile } from '../lib/validate.js';
 import { t, useLang } from '../lib/i18n.js';
 import { useAuth } from '../lib/auth.jsx';
+import { useOtpCooldown } from '../lib/useOtpCooldown.js';
+import { usePasswordAttemptLimit } from '../lib/usePasswordAttemptLimit.js';
 import { Brand, DemoFlag } from '../components/ui.jsx';
 
 export default function Login() {
@@ -20,12 +22,12 @@ export default function Login() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [wait, setWait] = useState(0);
+  const [wait, startCooldown] = useOtpCooldown();
+  const passwordLimit = usePasswordAttemptLimit(email);
   const nav = useNavigate();
   const loc = useLocation();
   const notificationReturn = loc.state?.notificationReturn;
   const afterLogin = typeof notificationReturn === 'string' && /^\/app\/(me|parking|equipment|community\/t\/[a-f0-9-]+)\?notification=/i.test(notificationReturn) ? notificationReturn : '/app/equipment';
-  useEffect(() => { if (wait <= 0) return undefined; const id = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(id); }, [wait]);
 
   if (!loading && session && profile) {
     if (profile.role === 'admin' || profile.role === 'super_admin') {
@@ -33,17 +35,18 @@ export default function Login() {
     }
     if (profile.status === 'approved') return <Navigate to={sp.get('setup') ? '/register?setup=email' : afterLogin} replace />;
     if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
-    if (profile.status === 'rejected') return <Navigate to="/register" replace />;
+    if (profile.status === 'rejected' || profile.status === 'draft') return <Navigate to="/register" replace />;
     if (sp.get('join') || loc.state?.verified) return <Navigate to="/register" replace />;
   }
 
   const send = async (e) => {
     e?.preventDefault();
+    if (busy || wait > 0) return;
     const m = normMobile(mobile);
     if (!m) { setErr('Enter a 10-digit Indian mobile number.'); return; }
     setBusy(true); setErr('');
     try {
-      await db.auth.sendOtp(m); setSent(true); setWait(30);
+      await db.auth.sendOtp(m); setSent(true); startCooldown();
     } catch (x) { setErr(x.message); }
     setBusy(false);
   };
@@ -58,23 +61,12 @@ export default function Login() {
   };
   const emailLogin = async (e) => {
     e.preventDefault();
+    if (busy || passwordLimit.seconds) return;
     setBusy(true); setErr('');
     try {
-      const session = await db.auth.vendorLogin(email, password);
-      const [vendorProfile] = await db.from('profiles').select({ eq: { id: session.user.id } });
-      if (!vendorProfile) {
-        await db.auth.signOut();
-        throw new Error('Your vendor profile could not be found. Please contact RIGR support.');
-      }
-      if (vendorProfile.role !== 'admin' && vendorProfile.role !== 'super_admin' && vendorProfile.status !== 'approved') {
-        await db.auth.signOut();
-        if (vendorProfile.status === 'pending' || vendorProfile.status === 'suspended') {
-          throw new Error('Your documents are under review. You can sign in after an admin approves your account.');
-        }
-        nav('/register', { replace: true });
-      }
+      await db.auth.vendorLogin(email, password);
     }
-    catch (x) { setErr(/invalid/i.test(x.message) ? 'Email or password is not correct.' : x.message); }
+    catch (x) { setErr(passwordLimit.messageFor(x)); }
     setBusy(false);
   };
 
@@ -86,7 +78,7 @@ export default function Login() {
         <div className="staff-signin-shell">
         <div className="staff-signin-intro">
           <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
-          <p>{method === 'email' ? 'Sign in to manage equipment & bookings.' : !sent ? 'Verify your mobile number on WhatsApp.' : `Code sent to +${normMobile(mobile)}`}</p>
+          <p>{method === 'email' ? 'Sign In To Manage Equipment & Bookings.' : !sent ? 'Verify Your Mobile Number On WhatsApp.' : `Code sent to +${normMobile(mobile)}`}</p>
         </div>
         <div className="staff-signin-card stack">
           {sessionError && <div className="field-error" role="alert">
@@ -99,7 +91,7 @@ export default function Login() {
             <button type="button" aria-pressed={method === 'otp'} disabled={busy} onClick={() => { setMethod('otp'); setErr(''); }}>WhatsApp OTP</button>
           </div>}
           {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team. You can sign in after your account is approved.</div>}
-          {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Log in with your registered mobile number to continue.</div>}
+          {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Sign in to continue.</div>}
           {loc.state?.applicationResult === 'rejected' && <div className="alert-error" role="status">Your application needs changes. Log in with your registered mobile number to update it.</div>}
           {method === 'email' && !sp.get('join') ? (
             <form key="email" onSubmit={emailLogin} className="stack staff-signin-email" noValidate>
@@ -114,7 +106,8 @@ export default function Login() {
                 </div>
               </div>
               {err && <div className="field-error" role="alert">{err}</div>}
-              <button className="btn primary block" disabled={busy || !email.trim() || !password}>{busy ? 'Signing in…' : 'Log in'} <span aria-hidden="true">→</span></button>
+              {passwordLimit.seconds > 0 && <p className="field-error">Too many incorrect password attempts. {passwordLimit.timerText}</p>}
+              <button className="btn primary block" disabled={busy || !!passwordLimit.seconds || !email.trim() || !password}>{busy ? 'Signing in…' : 'Log in'} <span aria-hidden="true">→</span></button>
               <Link className="btn login-register-button" to="/register">Register</Link>
             </form>
           ) : !sent ? (

@@ -42,7 +42,7 @@ export const HI = {
   'Example': 'नमूना',
   'Sample': 'नमूना',
   'How To Join': 'कैसे जुड़ें',
-  'Verify Number on WhatsApp': 'WhatsApp पर नंबर सत्यापित करें',
+  'Verify Number on WhatsApp': 'WhatsApp पर नंबर वेरिफ़ाई करें',
   'Choose Your Name': 'अपना नाम चुनें',
   'Upload GST, PAN & Register': 'GST और PAN अपलोड करें और रजिस्टर करें',
   'Excavator arm is slow in the morning. What should I check?': 'सुबह एक्सकेवेटर का आर्म धीमा चलता है। क्या चेक करूँ?',
@@ -50,6 +50,7 @@ export const HI = {
   'Avoid Sharing Links, Phone Numbers, Rates for Your Own Security. Misuse or Abuse May Lead to a Block.': 'आपकी अपनी सुरक्षा के लिए लिंक, फ़ोन नंबर और रेट न डालें। ग़लत इस्तेमाल या गाली-गलौज पर ब्लॉक किया जा सकता है।',
   'Privacy policy': 'प्राइवेसी पॉलिसी',
   'Usage terms': 'इस्तेमाल की शर्तें',
+  'Terms and Conditions': 'नियम और शर्तें',
   'RIGR Home': 'RIGR होम',
 
   // Login / join
@@ -103,9 +104,9 @@ export const HI = {
   'I agree to the': 'मैं मानता/मानती हूँ:',
   ', and to RIGR keeping my PAN, GST and documents to verify my business.': ', और RIGR मेरा PAN, GST और डॉक्यूमेंट बिज़नेस जाँचने के लिए रखे।',
   'and': 'और',
-  'Submit': 'जमा करें',
-  'Back': 'पीछे',
-  '← Back': 'पीछे',
+  'Submit': 'सबमिट करें',
+  'Back': 'वापस जाएँ',
+  '← Back': '← वापस जाएँ',
   'Continue': 'आगे',
   'File is over 5 MB. Upload a smaller photo or PDF.': 'फ़ाइल 5 MB से बड़ी है। छोटी फ़ोटो या PDF डालें।',
   'That file is too large. Please use a photo or PDF under 12 MB.': 'फ़ाइल बहुत बड़ी है। 12 MB से छोटी फ़ोटो या PDF डालें।',
@@ -353,6 +354,8 @@ Object.assign(HI, {
   'Your account is not active yet.': 'आपका अकाउंट अभी चालू नहीं हुआ है।',
   'You are muted for a while because of the community rules.': 'कम्युनिटी के नियम तोड़ने की वजह से आप कुछ देर के लिए चुप कराए गए हैं।',
   'Please wait 30 seconds before asking again.': '30 सेकंड रुककर दोबारा माँगें।',
+  'Select a date': 'तारीख चुनें',
+  'You have used both registration attempts. Try again 1 hour after your second submission.': 'आपने रजिस्ट्रेशन की दोनों कोशिशें कर ली हैं। दूसरी बार भेजने के 1 घंटे बाद दोबारा कोशिश करें।',
   'Please wait a moment between messages.': 'दो मैसेज के बीच थोड़ा रुकें।',
   'Too many codes requested. Try again in an hour.': 'बहुत बार कोड माँगा। एक घंटे बाद कोशिश करें।',
   'Too many wrong codes. Ask for a new code.': 'बहुत बार ग़लत कोड डाला। नया कोड माँगें।',
@@ -456,14 +459,11 @@ Object.assign(HI, {
   'Expert Service': 'एक्सपर्ट सर्विस',
 });
 
-const MONTHS = { Jan: 'जनवरी', Feb: 'फ़रवरी', Mar: 'मार्च', Apr: 'अप्रैल', May: 'मई', Jun: 'जून', Jul: 'जुलाई', Aug: 'अगस्त', Sep: 'सितंबर', Oct: 'अक्टूबर', Nov: 'नवंबर', Dec: 'दिसंबर' };
 HI_PATTERNS.push(
-  [/^(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4})$/, (m) => `${m[1]} ${MONTHS[m[2]]} ${m[3]}`],
   [/^· (.+)$/, (m) => `· ${HI[m[1]] || m[1]}`],
   [/^Parking: (.+)$/, (m) => `पार्किंग: ${m[1]}`],
   [/^This yard allows up to (\d+) days per request\.$/, (m) => `यह यार्ड हर रिक्वेस्ट पर ज़्यादा से ज़्यादा ${m[1]} दिन देता है।`],
   [/^Up to (\d+) days per request$/, (m) => `हर रिक्वेस्ट पर ज़्यादा से ज़्यादा ${m[1]} दिन`],
-  [/^Ask an expert: .+$/, () => 'एक्सपर्ट से पूछें: आज की बात'],
 );
 
 Object.assign(HI, {

@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, usePagedRows } from '../lib/auth.jsx';
 import { enablePush, hasPhonePush } from '../lib/push.js';
-import { getLang, setLang, t, useLang } from '../lib/i18n.js';
+import { getLang, loadInterfaceTranslations, setLang, t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
 
 export default function Me() {
@@ -17,6 +17,7 @@ export default function Me() {
   const [, setToast, toastEl] = useToast();
   const [pushBusy, setPushBusy] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [savingLanguage, setSavingLanguage] = useState(false);
   const [pushEnabledFor, setPushEnabledFor] = useState(null);
   useEffect(() => {
     let active = true;
@@ -30,12 +31,20 @@ export default function Me() {
     catch { setToast('Could not mark notifications as read.'); }
   };
   const doPush = async () => {
+    if (pushBusy) return;
     setPushBusy(true);
     try {
       const result = await enablePush(profile.id);
       if (result.ok) {
         setPushEnabledFor(profile.id);
-        setToast('Phone notifications are on.');
+        const confirmation = await db.callFn('push-confirmation', { endpoint: result.endpoint }).catch(() => null);
+        if (confirmation?.accepted) {
+          setToast('A confirmation notification was sent to this device.');
+        } else {
+          const enabled = await hasPhonePush(profile.id).catch(() => false);
+          if (!enabled) setPushEnabledFor(null);
+          setToast('Could not confirm delivery of the test notification.');
+        }
       } else {
         const messages = {
           unsupported: 'On iPhone, open RIGR from its Home Screen icon to turn on notifications.',
@@ -51,7 +60,19 @@ export default function Me() {
       setPushBusy(false);
     }
   };
-  const digest = async (e) => { await db.from('profiles').update({ digest_opt_in: e.target.checked }, { eq: { id: profile.id } }); };
+  const changeLanguage = async (language) => {
+    if (savingLanguage || language === getLang()) return;
+    setSavingLanguage(true);
+    try {
+      const [saved] = await db.from('profiles').update({ lang: language }, { eq: { id: profile.id } });
+      if (saved?.lang !== language) throw new Error('Language preference was not saved.');
+      setLang(saved.lang);
+      if (saved.lang === 'hi') void loadInterfaceTranslations();
+      await refresh();
+    } catch {
+      setToast('Could not save your language preference. Please try again.');
+    } finally { setSavingLanguage(false); }
+  };
   const [confirm, confirmEl] = useConfirm();
   const clearNotifications = async (id) => {
     if (clearing) return;
@@ -93,7 +114,7 @@ export default function Me() {
         <span className="me-label">Account UID</span>
         <div className="me-account-row">
           <span className="me-avatar">{initials || 'R'}</span>
-          <div className="me-account-name"><strong>{displayName}</strong><span>{handle}</span></div>
+          <div className="me-account-name"><strong data-no-translate>{displayName}</strong><span data-no-translate>{handle}</span></div>
         </div>
       </section>
       {!alias && <UsernamePicker profile={profile} refresh={refresh} setToast={setToast} />}
@@ -102,8 +123,8 @@ export default function Me() {
         <span className="me-label">App Language</span>
         <div className="me-language-row"><span className="me-language-icon" aria-hidden="true">अ</span><div><strong>Translate Application</strong><small>Switch the entire app between English and Hindi</small></div></div>
         <div className="me-language-toggle">
-          <button className={getLang() === 'en' ? 'active' : ''} onClick={() => setLang('en')}>English</button>
-          <button className={getLang() === 'hi' ? 'active' : ''} onClick={() => setLang('hi')}>हिन्दी</button>
+          <button className={getLang() === 'en' ? 'active' : ''} disabled={savingLanguage} onClick={() => changeLanguage('en')}>English</button>
+          <button className={getLang() === 'hi' ? 'active' : ''} disabled={savingLanguage} onClick={() => changeLanguage('hi')}>हिन्दी</button>
         </div>
       </section>
 
@@ -148,6 +169,9 @@ export default function Me() {
         {t('Log out')}
       </button>
       <p className="me-signed-in">Signed In As {handle}</p>
+      <Link to="/app/me/terms" className="me-logout" style={{ textDecoration: 'none' }}>
+        {t('Terms and Conditions')}
+      </Link>
     </div>
   );
 }

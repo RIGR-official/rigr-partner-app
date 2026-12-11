@@ -91,11 +91,11 @@ const who = (owners, id) => {
 
 // ------------------------------------------------------------------ owners
 export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
-  const { rows, reload } = useRows('profiles', { eq: { status: 'pending' } });
+  const { rows, error: ownersError, reload } = useRows('profiles', { eq: { status: 'pending' } });
   const { rows: docs } = useRows('kyc_documents');
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
   const [availableAliases, setAvailableAliases] = useState([]);
-  const [openDoc, dlg] = useDocumentPreview();
+  const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [rej, setRej] = useState({});
   const [adding, setAdding] = useState(registrationOnly);
   useEffect(() => {
@@ -165,7 +165,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file]) => {
         const path = `${created.id}/${kind}-${Date.now()}-${file.name}`;
         await db.upload('owner-docs', path, file, { upsert: false });
-        return { owner_id: created.id, kind, path };
+        return { owner_id: created.id, kind, path, original_name: file.name };
       }));
       const uploadedDocs = docResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
       let savedDocs = 0;
@@ -233,7 +233,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     </Sheet>, document.body
   );
   if (registrationOnly) return registrationSheet;
-  if (!rows) return <Spinner />;
+  if (!rows && !ownersError) return <Spinner />;
   return (
     <div className="stack">{dlg}
       <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
@@ -244,7 +244,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       </div>
       {addOk && <div className="alert-ok small">{addOk}</div>}
       {registrationSheet}
-      {rows.length === 0 ? <Empty /> : rows.map((p) => {
+      {ownersError && <div className="field-error" role="alert">Could not load pending registrations. <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
+      {rows?.length === 0 && !ownersError ? <Empty /> : rows?.map((p) => {
         const pan = validPan(p.pan); const g = validGstin(p.gstin || '', p.pan || '');
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
         return (
@@ -392,8 +393,8 @@ export function Machines({ me }) {
 }
 function FileAdder({ m, me }) {
   const [busy, setBusy] = useState(false);
-  const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alertError(e.message); } setBusy(false); };
-  const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path }); } catch (e) { alertError(e.message); } setBusy(false); };
+  const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path, original_name: f.name }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alertError(e.message); } setBusy(false); };
+  const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path, original_name: f.name }); } catch (e) { alertError(e.message); } setBusy(false); };
   return (
     <div className="adm-mc-files small">
       <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhoto([...e.target.files])} /></label>
@@ -554,6 +555,7 @@ export function Technician({ me }) {
             <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip kind={r.status === 'visited' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div></div>
             <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
             {r.details && <p>{r.details}</p>}
+            {r.preferred_time && <div className="small">Preferred time: {r.preferred_time}</div>}
             {readOnly && r.technician_name && <div className="small">Technician: {r.technician_name}</div>}
             <div className="small">Acknowledge by {ack.toLocaleString('en-IN')} · Visit by {visit.toLocaleString('en-IN')} {!readOnly && late && <Chip kind="bad">Overdue</Chip>}</div>
             {!readOnly && <div className="row wrap-r">
@@ -785,7 +787,7 @@ export function Chat({ me, heldQueue }) {
   const { rows: reviewable, failed: heldFailed } = heldQueue;
   const { rows: reports } = useRows('reports', { order: ['created_at', false], limit: 30 });
   const { rows: allMsgs } = useRows('messages');
-  const { rows: events } = useRows('moderation_events', { order: ['created_at', false], limit: 30 });
+  const { rows: events, error: eventsError, reload: reloadEvents } = useRows('moderation_events', { eq: { verdict: 'block' }, order: ['created_at', false], limit: 30 });
   const owners = useOwners();
   const [, setToast, toastEl] = useToast();
   const [busyAction, setBusyAction] = useState('');
@@ -824,14 +826,26 @@ export function Chat({ me, heldQueue }) {
   const Row = ({ table, x, title }) => (
     <article className="card stack">
       <div className="small muted">{who(owners, x.author_id)} · {fmtDate(x.created_at)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
-      {title && <strong>{title}</strong>}<p>{x.body}</p>
+      {title && <strong data-no-translate>{title}</strong>}<p data-no-translate>{x.body}</p>
       <div className="row wrap-r"><button type="button" className="btn primary small" disabled={!!busyAction} onClick={() => approve(table, x)}>Approve</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, false)}>Delete</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, true)}>{busyAction === `${table}:${x.id}:strike` ? 'Working...' : 'Delete and strike'}</button></div>
     </article>
   );
   if (!reviewable) return <Spinner />;
   return (
     <div className="stack">{toastEl}<h1>Flagged chat</h1>
-      <p className="small muted">Abusive And Sexual Messages Are Blocked Before They Reach This Screen. Only Borderline Items Waiting For A Decision Are Shown Here.</p>
+      <h2>Blocked messages</h2>
+      {eventsError ? <div className="field-error" role="alert">Could not load blocked messages. <button type="button" className="btn small" onClick={reloadEvents}>Retry</button></div>
+        : !events ? <Spinner /> : events.length === 0 ? <Empty>No blocked messages.</Empty>
+        : events.map((event) => (
+          <article className="card stack" key={event.id}>
+            <div className="small muted">{who(owners, event.author_id)} · {fmtDate(event.created_at)}</div>
+            <div className="row wrap-r">
+              {event.details?.severity && <Chip kind="warn">{event.details.severity}</Chip>}
+              {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{type.replace(/_/g, ' ')}</Chip>)}
+            </div>
+            {event.masked_text && <p style={{ overflowWrap: 'anywhere' }}>{event.masked_text.replace(/\S/g, '*')}</p>}
+          </article>
+        ))}
       <h2>Held for review</h2>
       {heldFailed && <p role="alert">Some Community queues couldn’t be loaded.</p>}
       {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
@@ -919,7 +933,7 @@ export function Expert({ me }) {
       <p className="small muted">Your replies show a “RIGR Expert” badge. Rates and contact details are still blocked.</p>
       {err && <div className="field-error">{err}</div>}
       {open.length === 0 ? <Empty>No unanswered questions.</Empty> : open.map((m) => (
-        <article key={m.id} className="card stack"><p>{m.body}</p>
+        <article key={m.id} className="card stack"><p data-no-translate>{m.body}</p>
           <textarea aria-label="Your answer" rows={3} maxLength={500} value={text[m.id] || ''} onChange={(e) => setText({ ...text, [m.id]: e.target.value })} />
           <div className="row"><button className="btn primary small" onClick={() => reply(m)}>Reply as RIGR Expert</button></div></article>
       ))}
@@ -933,7 +947,7 @@ export function Orders({ me }) {
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
   const [adding, setAdding] = useState(false);
-  const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.'); };
+  const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path, advice_original_name: file.name }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.'); };
   const upd = async (o, patch) => {
     const [updated] = await db.from('orders').update(patch, { eq: { id: o.id } });
     if (!updated) return;

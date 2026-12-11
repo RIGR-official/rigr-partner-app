@@ -17,6 +17,10 @@ export async function GET(req) {
     count(sb.from('threads').select('*', head).eq('status', 'held')), count(sb.from('messages').select('*', head).eq('status', 'held')),
     count(sb.from('equipment_photos').select('*', head).eq('flagged', true)),
     count(sb.from('parking_requests').select('*', head).eq('status', 'requested').lt('created_at', new Date(Date.now() - 2 * 86400e3).toISOString())),
+    sb.from('rigr_auth_attempts').delete().lt('attempted_at', new Date(Date.now() - 2 * 3600e3).toISOString()),
+    sb.from('rigr_password_attempts').delete()
+      .lt('updated_at', new Date(Date.now() - 86400e3).toISOString())
+      .or(`active_until.is.null,active_until.lt.${new Date().toISOString()}`),
   ]);
   const { data: tech } = await sb.from('technician_requests').select('id').eq('status', 'requested').lt('created_at', new Date(Date.now() - 4 * 3600e3).toISOString());
   const { data: usage } = await sb.from('usage_counter').select('calls').eq('month', month).maybeSingle();

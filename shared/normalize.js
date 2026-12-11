@@ -16,16 +16,21 @@ const NUMBER_WORDS = {
   seven: '7', saat: '7', sat: '7', eight: '8', aath: '8', ath: '8', nine: '9', nau: '9', nav: '9',
 };
 
-const DEV_DIGITS = '०१२३४५६७८९';
-const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const NATIVE_DIGIT_ZEROES = '٠۰०০੦૦୦௦౦೦൦';
 const EMOJI_KEYCAP = /([0-9])️?⃣/g;
 const INVISIBLE = /[​-‏‪-‮⁠-⁤﻿­]/g;
 
 export function normalize(input) {
   let t = String(input ?? '').normalize('NFKC').replace(INVISIBLE, '');
   t = t.replace(EMOJI_KEYCAP, '$1');
-  t = t.replace(/[०-९]/g, (c) => String(DEV_DIGITS.indexOf(c)));
-  t = t.replace(/[٠-٩]/g, (c) => String(ARABIC_DIGITS.indexOf(c)));
+  t = t.replace(/\p{Nd}/gu, (character) => {
+    const point = character.codePointAt(0);
+    for (const zero of NATIVE_DIGIT_ZEROES) {
+      const digit = point - zero.codePointAt(0);
+      if (digit >= 0 && digit <= 9) return String(digit);
+    }
+    return character;
+  });
   // number words (English and Hindi, Roman script) become digits
   t = t.replace(/[A-Za-z]+/g, (w) => (NUMBER_WORDS[w.toLowerCase()] !== undefined ? ` ${NUMBER_WORDS[w.toLowerCase()]} ` : w));
   return t;

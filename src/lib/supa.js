@@ -28,8 +28,17 @@ function table(name) {
   };
   return {
     async select(opts = {}) {
-      let q = filt(sb.from(name).select('*'), opts);
+      let q = filt(sb.from(name).select(opts.columns || '*'), opts);
       if (opts.order) q = q.order(opts.order[0], { ascending: opts.order[1] ?? true });
+      if (opts.keyset) {
+        const [column, ascending] = opts.order;
+        const operator = ascending ? 'gt' : 'lt';
+        q = q.order('id', { ascending: !!ascending });
+        if (opts.cursor) {
+          const { value, id } = opts.cursor;
+          q = q.or(`${column}.${operator}.${value},and(${column}.eq.${value},id.${operator}.${id})`);
+        }
+      }
       if (opts.limit) q = q.limit(opts.limit);
       if (Number.isInteger(opts.offset) && opts.offset >= 0) q = q.range(opts.offset, opts.offset + (opts.limit || 1000) - 1);
       let rows = unwrap(await q);
@@ -70,7 +79,7 @@ async function callFn(name, body) {
     const message = json?.error || (res.status >= 500
       ? `The ${name} server function failed (${res.status}). Check the Vercel Function logs for this request.`
       : `Request failed (${res.status})`);
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: res.status, attemptsLeft: json?.attempts_left, retryAfter: json?.retry_after });
   }
   return json;
 }
@@ -116,8 +125,9 @@ export const supa = {
       const verify = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         auth: { storageKey: 'rigr-staff-verification', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       });
-      const { session, user } = unwrap(await verify.auth.signInWithPassword({ email: email.trim().toLowerCase(), password }));
       try {
+        const tokens = await callFn('password-login', { email, password });
+        const { session, user } = unwrap(await verify.auth.setSession(tokens));
         const profile = unwrap(await verify.from('profiles').select('role,status').eq('id', user.id).maybeSingle());
         if (!['admin', 'super_admin'].includes(profile?.role) || profile.status !== 'approved') {
           throw new Error('Staff login is only for approved Admin and Super Admin accounts. Vendors can sign in on the vendor login page.');
@@ -130,7 +140,8 @@ export const supa = {
     },
     async vendorLogin(email, password) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
-      return unwrap(await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })).session;
+      const tokens = await callFn('password-login', { email, password });
+      return unwrap(await sb.auth.setSession(tokens)).session;
     },
     async vendorSignUp(email, password, registration) {
       const normalizedEmail = email.trim().toLowerCase();
@@ -139,7 +150,8 @@ export const supa = {
       try { await callFn('register-vendor', { email: normalizedEmail, password, registration }); }
       catch (error) { createError = error; }
       try {
-        const signedIn = unwrap(await sb.auth.signInWithPassword({ email: normalizedEmail, password }));
+        const tokens = await callFn('password-login', { email: normalizedEmail, password });
+        const signedIn = unwrap(await sb.auth.setSession(tokens));
         if (!createError) return signedIn;
         const [existing] = await table('profiles').select({ eq: { id: signedIn.user.id } });
         const isIncompleteVendor = existing && ['draft', 'rejected'].includes(existing.status) && ['owner', 'vendor'].includes(existing.role);
@@ -245,7 +257,25 @@ export const supa = {
     }
     return signed;
   },
-  subscribe(tables, cb) {
+  subscribe(tables, cb, scope) {
+    if (scope) {
+      const [table] = tables;
+      const { column, value } = scope;
+      let subscribed = false;
+      const channel = sb.channel(`rows-${table}-${column}-${value}-${crypto.randomUUID()}`);
+      const filter = `${column}=eq.${value}`;
+      for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
+        // Postgres Changes does not support filters on delete events.
+        channel.on('postgres_changes', { schema: 'public', table, event, ...(event === 'DELETE' ? {} : { filter }) },
+          (payload) => cb(table, payload));
+      }
+      channel.subscribe((status) => {
+        if (status !== 'SUBSCRIBED') return;
+        if (subscribed || scope.reconcileOnJoin) cb(table, null);
+        subscribed = true;
+      });
+      return () => { void sb.removeChannel(channel); };
+    }
     tables.forEach((t) => {
       if (!rtListeners.has(t)) rtListeners.set(t, new Set());
       rtListeners.get(t).add(cb);

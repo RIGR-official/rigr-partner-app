@@ -523,6 +523,50 @@ a.card:hover {
   min-width: 0;
 }
 
+.equipment-date-field {
+  position: relative;
+}
+
+.sheet .equipment-date-field > input[type="date"] {
+  width: 100%;
+  min-height: 46px;
+  padding-inline-start: 2.65rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.equipment-date-field input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+}
+
+.equipment-date-field.is-empty > input:not(:focus-visible) {
+  color: transparent;
+}
+
+.equipment-date-field > input:focus-visible ~ .equipment-date-placeholder {
+  visibility: hidden;
+}
+
+.equipment-date-icon,
+.equipment-date-placeholder {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.equipment-date-icon {
+  inset-inline-start: .85rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--navy);
+}
+
+.equipment-date-placeholder {
+  inset-inline-start: 2.65rem;
+  color: #000;
+}
+
 .equipment-toolbar > h1 {
   font-size: clamp(1.15rem, 4.5vw, 1.5rem);
   white-space: nowrap;
@@ -4408,7 +4452,10 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 
 .community-thread-channel-simple > div { display: flex; min-width: 0; flex-direction: column; gap: .2rem; }
-.community-thread-channel-simple strong { color: var(--navy); font-size: 1.15rem; }
+.community-thread-channel-simple strong,
+.community-thread-channel-simple h1 { margin: 0; color: var(--navy); font-size: 1.15rem; overflow-wrap: anywhere; }
+.community-thread-channel-simple h1[data-no-translate] { text-transform: none !important; }
+.community-thread-channel-simple span[data-no-translate] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .community-thread-channel-simple[data-channel="Hdd"] strong { font-size: 1rem; font-weight: 500; }
 .community-thread-channel-simple span:not(.community-thread-channel-bubble) { color: var(--muted); font-size: .82rem; }
 .community-thread-channel-bubble { display: grid; place-items: center; width: 58px; height: 46px; flex: none; }
@@ -6017,7 +6064,8 @@ h4 {
 
 .staff-signin {
   background: #eff5f2;
-  color: #10201b;
+  --muted: #000;
+  color: #000;
   display: flex;
   flex: 1;
   padding: clamp(1.25rem, 5vw, 2.25rem);
@@ -6040,8 +6088,8 @@ h4 {
 }
 
 .staff-signin-intro { margin: 1.5rem .2rem 1.25rem; }
-.staff-signin-intro h1 { margin: 0; font-size: clamp(1.4rem, 5vw, 1.9rem); letter-spacing: -.035em; }
-.staff-signin-intro p { margin: .25rem 0 0; color: #445b52; font-size: .88rem; }
+.staff-signin-intro h1 { margin: 0; color: #000; font-size: clamp(1.4rem, 5vw, 1.9rem); letter-spacing: -.035em; }
+.staff-signin-intro p { margin: .25rem 0 0; color: #000; font-size: .88rem; }
 
 .staff-signin-card {
   border-radius: 1.5rem;
@@ -6079,7 +6127,7 @@ h4 {
   position: relative;
   border: 0;
   background: transparent;
-  color: #314c42;
+  color: #000;
   border-radius: 999px;
   cursor: pointer;
   font: inherit;
@@ -6088,7 +6136,6 @@ h4 {
   padding: .5rem .3rem;
 }
 
-.staff-signin-tabs button[aria-pressed="true"] { color: #10201b; }
 .staff-signin-card form { animation: staff-signin-enter 280ms cubic-bezier(.22, 1, .36, 1) both; }
 .staff-signin-email { --signin-entry-offset: -14px; }
 .staff-signin-otp { --signin-entry-offset: 14px; }
@@ -6102,7 +6149,7 @@ h4 {
   .staff-signin-tabs::before { transition: none; }
   .staff-signin-card form { animation: none; }
 }
-.staff-signin-card label { color: #10201b; font-size: .8rem; font-weight: 700; }
+.staff-signin-card label { color: #000; font-size: .8rem; font-weight: 700; }
 .field-error,
 .alert-error,
 [role="alert"],
@@ -6112,11 +6159,12 @@ h4 {
 .staff-signin-card input {
   min-height: 2.75rem;
   background: #eff5f2;
-  color: #10201b;
+  color: #000;
   border: 1px solid #dceae4;
   border-radius: .85rem;
   font-size: .92rem;
 }
+.staff-signin-card input::placeholder { color: #000; opacity: 1; }
 .staff-signin-card .auth-phone-wrap {
   background: #eff5f2;
   border: 1px solid #dceae4;
@@ -6131,13 +6179,14 @@ h4 {
   height: auto;
   background: #e7efeb;
   border-color: #dceae4;
+  color: #000;
 }
 .staff-signin-forgot {
   appearance: none;
   border: 0;
   background: transparent;
   padding: 0 0 .25rem;
-  color: #076047;
+  color: #000;
   cursor: pointer;
   font-size: .78rem;
   font-weight: 700;
@@ -6153,8 +6202,8 @@ h4 {
   font-size: .88rem;
 }
 .staff-signin-card .btn.primary span { margin-left: .35rem; }
-.staff-signin-footer { margin-top: auto; padding: 2rem .2rem 0; font-size: .75rem; color: #445b52; }
-.staff-signin-footer a { color: #163c2f; font-weight: 700; }
+.staff-signin-footer { margin-top: auto; padding: 2rem .2rem 0; font-size: .75rem; color: #000; }
+.staff-signin-footer a { color: #000; font-weight: 700; }
 
 .vendor-signin {
   background:
@@ -6171,7 +6220,7 @@ h4 {
   border-radius: 999px;
   background: #eff5f2;
   box-shadow: inset 0 -3px 9px #2643380b;
-  color: #10201b;
+  color: #000;
 }
 .vendor-signin .login-register-button:hover { background: #e5eeeb; }
 .vendor-signin-footer { justify-content: center; }
@@ -6180,7 +6229,7 @@ h4 {
   align-items: center;
   gap: .4rem;
   padding: .45rem .85rem;
-  color: #14233d;
+  color: #000;
   background: #eeedff;
   border-radius: 999px;
   text-decoration: none;
