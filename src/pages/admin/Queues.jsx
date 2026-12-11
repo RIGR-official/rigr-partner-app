@@ -629,7 +629,8 @@ export function Parking({ me }) {
       </Sheet>}
       {rows.length === 0 ? <Empty /> : rows.map((r) => (
         <article key={r.id} className="card stack">
-          <strong>{locs?.find((l) => l.id === r.location_id)?.name}</strong>
+          <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
+          {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
           <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'} · {fmtDate(r.from_date)} to {fmtDate(r.to_date)}</div>
           <div className="row wrap-r"><input aria-label="Note to owner" placeholder="Note to owner (optional)" value={note[r.id] || ''} onChange={(e) => setNote({ ...note, [r.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} /><button className="btn primary" onClick={() => set(r, 'approved')}>Approve</button><button className="btn" onClick={() => set(r, 'declined')}>Decline</button></div>
         </article>
@@ -638,9 +639,10 @@ export function Parking({ me }) {
       {!assigned || assigned.length === 0 ? <Empty>No assigned parking yet.</Empty> : assigned.map((r) => (
         <article key={r.id} className="card stack" style={{ gap: '.35rem' }}>
           <div className="row between" style={{ alignItems: 'center' }}>
-            <strong>{locs?.find((l) => l.id === r.location_id)?.name || 'Yard'}</strong>
+            <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
             <Chip kind="ok">Assigned</Chip>
           </div>
+          {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
           <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'}</div>
           <div className="small muted">
             <strong>Assigned on:</strong> {fmtDate(r.assigned_at || r.updated_at || r.created_at)} · <strong>Period:</strong> {fmtDate(r.from_date)} to {fmtDate(r.to_date)}

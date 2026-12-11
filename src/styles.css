@@ -4197,6 +4197,22 @@ label.row:has(input[type=checkbox]:not([role])) {
   border-radius: 12px;
 }
 
+.parking-city-fields.is-locked input:disabled {
+  background: #e9edf3;
+  border-color: #d5dde7;
+  color: #59687a;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.parking-city-fields.is-locked input::placeholder {
+  color: #59687a;
+}
+
+.parking-city-fields.is-locked label {
+  color: #59687a;
+}
+
 .mp-req-list {
   display: flex;
   flex-direction: column;

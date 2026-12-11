@@ -273,7 +273,8 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
     if (!(days >= 1)) { setErr('The end date must be after the start date.'); return; }
     if (!useCityDetails && !selectedLoc) { setErr('That yard is no longer listed. Choose another location.'); return; }
     if (selectedLoc && days > selectedLoc.max_days) { setErr(`This yard allows up to ${selectedLoc.max_days} days per request.`); return; }
-    if (useCityDetails && f.pincode && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
+    if (useCityDetails && !f.state.trim()) { setErr('Enter your state.'); return; }
+    if (useCityDetails && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
     setBusy(true);
     try {
       await db.from('parking_requests').insert({
@@ -318,9 +319,9 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
             <div><label htmlFor="pf">From Date</label><input id="pf" type="date" min={today} value={f.from_date} onChange={set('from_date')} /></div>
             <div><label htmlFor="pt">To Date</label><input id="pt" type="date" min={f.from_date} value={f.to_date} onChange={set('to_date')} /></div>
           </div>
-          <div className="grid2">
-            <div><label htmlFor="pst">State</label><input id="pst" type="text" maxLength={60} disabled={!useCityDetails} value={useCityDetails ? f.state : ''} onChange={set('state')} placeholder="e.g. Haryana" /></div>
-            <div><label htmlFor="ppc">Pincode</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} disabled={!useCityDetails} value={useCityDetails ? f.pincode : ''} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
+          <div className={`grid2 parking-city-fields${useCityDetails ? '' : ' is-locked'}`}>
+            <div><label htmlFor="pst">State{useCityDetails ? ' *' : ''}</label><input id="pst" type="text" maxLength={60} required={useCityDetails} disabled={!useCityDetails} value={useCityDetails ? f.state : ''} onChange={set('state')} placeholder="e.g. Haryana" /></div>
+            <div><label htmlFor="ppc">Pincode{useCityDetails ? ' *' : ''}</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" required={useCityDetails} disabled={!useCityDetails} value={useCityDetails ? f.pincode : ''} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
           </div>
           <p className="small muted">Complimentary Parking for RIGR Members.</p>
           {err && <div className="field-error" role="alert">{err}</div>}
