@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { EquipmentForm } from '../Equipment.jsx';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
 import { compressImage } from '../../lib/img.js';
@@ -387,7 +388,7 @@ export function Machines({ me }) {
       {pending.length === 0 ? <Empty /> : pending.map((m) => <Card key={m.id} m={m} review />)}
       <h2>Other machines</h2>
       {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <Card key={m.id} m={m} />)}
-      {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machinery was registered and approved.'); }} />}
+      {adding && <AddMachine me={me} onClose={() => setAdding(false)} />}
     </div>
   );
 }
@@ -402,14 +403,24 @@ function FileAdder({ m, me }) {
     </div>
   );
 }
-function AddMachine({ me, onClose, onAdded }) {
-  const [f, setF] = useState({ owner_id: '', type: EQUIPMENT_TYPES[0], make_model: '', city: 'Delhi', monthly_rate: '', year: '' });
-  const [err, setErr] = useState('');
+function AddMachine({ me, onClose }) {
+  return (
+    <Sheet title="Add machine for an owner" onClose={onClose}>
+      <EquipmentForm
+        onCancel={onClose}
+        renderOwnerPicker={(ownerId, onSelect) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} />}
+        onDraftCreated={(machine) => audit(me, 'admin_add_machine', machine.id)}
+        returnTo="/admin?tab=machines"
+      />
+    </Sheet>
+  );
+}
+
+function AssignedVendorPicker({ ownerId, onSelect }) {
   const [ownerSearch, setOwnerSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef(null);
   const triggerRef = useRef(null);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const [vendors, setVendors] = useState([]);
   const [vendorLoad, setVendorLoad] = useState('loading');
   const [vendorRetry, setVendorRetry] = useState(0);
@@ -434,7 +445,7 @@ function AddMachine({ me, onClose, onAdded }) {
     load();
     return () => { active = false; };
   }, [vendorRetry]);
-  const selectedVendor = vendors.find((vendor) => vendor.id === f.owner_id);
+  const selectedVendor = vendors.find((vendor) => vendor.id === ownerId);
   const query = ownerSearch.trim().toLowerCase().replace(/^@+/, '');
   const matches = vendors.filter((vendor) => vendor.username.toLowerCase().includes(query));
   useEffect(() => {
@@ -445,58 +456,46 @@ function AddMachine({ me, onClose, onAdded }) {
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [pickerOpen]);
-  const save = async (e) => {
-    e.preventDefault(); if (!selectedVendor || !f.make_model.trim()) { setErr('Select a vendor and enter the make and model.'); return; }
-    try { const [row] = await db.from('equipment').insert({ ...f, make_model: f.make_model.trim(), monthly_rate: f.monthly_rate ? Number(f.monthly_rate) : null, year: f.year ? Number(f.year) : null, status: 'live', available: true, added_by_admin: true }); await audit(me, 'admin_add_machine', row.id); onAdded(); } catch (x) { setErr(x.message); }
-  };
   return (
-    <Sheet title="Add machine for an owner" onClose={onClose}>
-      <form onSubmit={save} className="stack">
-        <p className="small muted">It will be registered as approved and show in the owner's app straight away, tagged “Added by RIGR”. You can add photos and proof from the machine card.</p>
-        <div ref={pickerRef} className="machine-owner-picker" onKeyDown={(event) => {
-          if (event.key === 'Escape' && pickerOpen) {
-            event.stopPropagation();
-            setPickerOpen(false);
-            triggerRef.current?.focus();
-          }
-        }}>
-          <label htmlFor="ao">Assign to vendor</label>
-          <button id="ao" ref={triggerRef} type="button" className="machine-owner-trigger" aria-expanded={pickerOpen}
-            onClick={() => { setOwnerSearch(''); setPickerOpen(!pickerOpen); }}>
-            <span>{selectedVendor ? `@${selectedVendor.username}` : 'Select a vendor'}</span>
-            <svg className={pickerOpen ? 'machine-owner-chevron is-open' : 'machine-owner-chevron'} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-          </button>
-          {pickerOpen && <div className="machine-owner-menu">
-            <div className="machine-owner-search-wrap">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
-              <input type="search" aria-label="Search by @username" placeholder="Search by @username" autoFocus
-                value={ownerSearch} onChange={(event) => setOwnerSearch(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
-            </div>
-            <div className="machine-owner-options" role="group" aria-label="Assigned vendor usernames">
-              {vendorLoad === 'loading' ? <p className="machine-owner-empty" role="status">Loading assigned usernames…</p>
-                : vendorLoad === 'error' ? <div className="machine-owner-empty" role="alert">
-                  Could not load assigned usernames. <button type="button" className="btn small" onClick={() => {
-                    setVendorLoad('loading');
-                    setVendorRetry((attempt) => attempt + 1);
-                  }}>Retry</button>
-                </div> : matches.length ? matches.map((vendor) => (
-                <button key={vendor.id} type="button" className="machine-owner-option" aria-pressed={vendor.id === f.owner_id}
-                  onClick={() => {
-                    setF((current) => ({ ...current, owner_id: vendor.id }));
-                    setPickerOpen(false);
-                    triggerRef.current?.focus();
-                  }}>@{vendor.username}</button>
-              )) : <p className="machine-owner-empty">{vendors.length ? 'No matching usernames.' : 'No vendors with assigned usernames.'}</p>}
-            </div>
-          </div>}
+    <div ref={pickerRef} className="machine-owner-picker" onKeyDown={(event) => {
+      if (event.key === 'Escape' && pickerOpen) {
+        event.stopPropagation();
+        setPickerOpen(false);
+        triggerRef.current?.focus();
+      }
+    }}>
+      <label htmlFor="ao">Assign to vendor</label>
+      <button id="ao" ref={triggerRef} type="button" className="machine-owner-trigger" aria-expanded={pickerOpen}
+        onClick={() => { setOwnerSearch(''); setPickerOpen(!pickerOpen); }}>
+        <span>{selectedVendor ? `@${selectedVendor.username}` : 'Select a vendor'}</span>
+        <svg className={pickerOpen ? 'machine-owner-chevron is-open' : 'machine-owner-chevron'} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {pickerOpen && <div className="machine-owner-menu">
+        <div className="machine-owner-search-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
+          <input type="search" aria-label="Search by @username" placeholder="Search by @username" autoFocus
+            value={ownerSearch} onChange={(event) => setOwnerSearch(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
         </div>
-        <div><label htmlFor="at">Type</label><select id="at" value={f.type} onChange={set('type')}>{EQUIPMENT_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div><label htmlFor="am">Make and model</label><input id="am" value={f.make_model} onChange={set('make_model')} /></div>
-        <div className="grid2"><div><label htmlFor="ac">City</label><select id="ac" value={f.city} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select></div><div><label htmlFor="ar">Monthly rate (₹)</label><input id="ar" type="number" value={f.monthly_rate} onChange={set('monthly_rate')} /></div></div>
-        {err && <div className="field-error">{err}</div>}<button className="btn primary block">Add</button>
-      </form>
-    </Sheet>
+        <div className="machine-owner-options" role="group" aria-label="Assigned vendor usernames">
+          {vendorLoad === 'loading' ? <p className="machine-owner-empty" role="status">Loading assigned usernames…</p>
+            : vendorLoad === 'error' ? <div className="machine-owner-empty" role="alert">
+              Could not load assigned usernames. <button type="button" className="btn small" onClick={() => {
+                setVendorLoad('loading');
+                setVendorRetry((attempt) => attempt + 1);
+              }}>Retry</button>
+            </div> : matches.length ? matches.map((vendor) => (
+            <button key={vendor.id} type="button" className="machine-owner-option" aria-pressed={vendor.id === ownerId}
+              onClick={() => {
+                onSelect(vendor.id);
+                setPickerOpen(false);
+                triggerRef.current?.focus();
+              }}>@{vendor.username}</button>
+          )) : <p className="machine-owner-empty">{vendors.length ? 'No matching usernames.' : 'No vendors with assigned usernames.'}</p>}
+        </div>
+      </div>}
+    </div>
+
   );
 }
 
@@ -507,6 +506,16 @@ export function addBusinessHours(start, hours) {
   const open = (x) => x.getDay() !== 0 && x.getHours() >= 9 && x.getHours() < 18;
   while (left > 0) { d.setMinutes(d.getMinutes() + 1); if (open(d)) left -= 1; }
   return d;
+}
+
+const requestTime = new Intl.DateTimeFormat('en-IN', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
+});
+
+function RequestTimestamp({ value, label = 'Submitted' }) {
+  const date = value && new Date(value);
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return <div className="small muted">{label} <time dateTime={value}>{requestTime.format(date)} IST</time></div>;
 }
 
 function RequestQueue({ title, rows, activeStatuses, renderRequest, error }) {
@@ -554,6 +563,7 @@ export function Technician({ me }) {
           <article key={r.id} className="card stack">
             <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip kind={r.status === 'visited' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div></div>
             <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
+            <RequestTimestamp value={r.created_at} />
             {r.details && <p>{r.details}</p>}
             {r.preferred_time && <div className="small">Preferred time: {r.preferred_time}</div>}
             {readOnly && r.technician_name && <div className="small">Technician: {r.technician_name}</div>}
@@ -605,6 +615,7 @@ export function Operator({ me }) {
         <article key={r.id} className="card stack">
           <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><Chip kind={r.status === 'provided' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div>
           <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · Operators: {r.operator_count ?? 1} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
+          <RequestTimestamp value={r.created_at} />
           {r.notes && <p>{r.notes}</p>}
           <div className="small">{r.show_success ? 'Owner agreed to a success story.' : 'No success story.'}</div>
           {!readOnly && <div className="row wrap-r"><button className="btn small" disabled={!!busy} onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" disabled={!!busy} onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" disabled={!!busy} onClick={() => set(r, 'declined')}>Decline</button></div>}
@@ -641,6 +652,7 @@ export function Parking({ me }) {
       {rows.length === 0 ? <Empty /> : rows.map((r) => (
         <article key={r.id} className="card stack">
           <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
+          <RequestTimestamp value={r.created_at} />
           {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
           <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'} · {fmtDate(r.from_date)} to {fmtDate(r.to_date)}</div>
           <div className="row wrap-r"><input aria-label="Note to owner" placeholder="Note to owner (optional)" value={note[r.id] || ''} onChange={(e) => setNote({ ...note, [r.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} /><button className="btn primary" onClick={() => set(r, 'approved')}>Approve</button><button className="btn" onClick={() => set(r, 'declined')}>Decline</button></div>
@@ -653,6 +665,7 @@ export function Parking({ me }) {
             <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
             <Chip kind="ok">Assigned</Chip>
           </div>
+          <RequestTimestamp value={r.created_at} />
           {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
           <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'}</div>
           <div className="small muted">
@@ -825,7 +838,8 @@ export function Chat({ me, heldQueue }) {
   const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };
   const Row = ({ table, x, title }) => (
     <article className="card stack">
-      <div className="small muted">{who(owners, x.author_id)} · {fmtDate(x.created_at)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
+      <div className="small muted">{who(owners, x.author_id)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
+      <RequestTimestamp value={x.created_at} label="Posted" />
       {title && <strong data-no-translate>{title}</strong>}<p data-no-translate>{x.body}</p>
       <div className="row wrap-r"><button type="button" className="btn primary small" disabled={!!busyAction} onClick={() => approve(table, x)}>Approve</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, false)}>Delete</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, true)}>{busyAction === `${table}:${x.id}:strike` ? 'Working...' : 'Delete and strike'}</button></div>
     </article>
@@ -838,7 +852,8 @@ export function Chat({ me, heldQueue }) {
         : !events ? <Spinner /> : events.length === 0 ? <Empty>No blocked messages.</Empty>
         : events.map((event) => (
           <article className="card stack" key={event.id}>
-            <div className="small muted">{who(owners, event.author_id)} · {fmtDate(event.created_at)}</div>
+            <div className="small muted">{who(owners, event.author_id)}</div>
+            <RequestTimestamp value={event.created_at} label="Blocked" />
             <div className="row wrap-r">
               {event.details?.severity && <Chip kind="warn">{event.details.severity}</Chip>}
               {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{type.replace(/_/g, ' ')}</Chip>)}
@@ -867,7 +882,8 @@ export function Chat({ me, heldQueue }) {
                 </span>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: '.86rem', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
-                  <div style={{ fontSize: '.72rem', color: '#8e8e8e' }}>Reported {fmtDate(r.created_at)}{m?.created_at ? ` · Message ${fmtDate(m.created_at)}` : ''}</div>
+                  <RequestTimestamp value={r.created_at} label="Reported" />
+                  <RequestTimestamp value={m?.created_at} label="Posted" />
                 </div>
               </div>
               <span style={{ fontSize: '.72rem', fontWeight: 600, color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>

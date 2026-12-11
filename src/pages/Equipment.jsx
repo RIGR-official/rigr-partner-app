@@ -608,16 +608,17 @@ function OpSheet({ machine, onClose }) {
 }
 
 // ------------------------------------------------------------------ add / edit
-export function EquipmentForm() {
+export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, returnTo = '/app/equipment' }) {
   useLang();
   const location = useLocation();
   const photosSection = useRef(null);
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const nav = useNavigate();
-  const { profile, isAdmin } = useAuth();
-  const { rows: profiles } = useRows('profiles', { limit: 2000 });
-  const { rows: aliases } = useRows('alias_pool');
+  const { profile, isAdmin, mfa } = useAuth();
+  const backTo = location.state?.equipmentReturnTo || returnTo;
+  const { rows: profiles } = useRows('profiles', { limit: 2000 }, [], isNew && isAdmin && !renderOwnerPicker);
+  const { rows: aliases } = useRows('alias_pool', undefined, [], isNew && isAdmin && !renderOwnerPicker);
   const [ownerSearch, setOwnerSearch] = useState('');
   const [assignedOwnerId, setAssignedOwnerId] = useState('');
   const [ownerPickerOpen, setOwnerPickerOpen] = useState(false);
@@ -650,7 +651,7 @@ export function EquipmentForm() {
       db.from('equipment_photos').select({ eq: { equipment_id: id } }),
       db.from('equipment_proofs').select({ eq: { equipment_id: id } }),
     ]);
-    if (!row) { nav('/app/equipment', { replace: true }); return; }
+    if (!row) { nav(backTo, { replace: true }); return; }
     setM(row);
     const rawMake = String(row.make_model || '').replace(/\s*\(\d{4}\)\s*$/, '').trim();
     const matched = EQUIPMENT_BRANDS.find((b) => b !== 'Other' && rawMake.toLowerCase().startsWith(b.toLowerCase()));
@@ -721,7 +722,7 @@ export function EquipmentForm() {
   };
   const valid = () => {
     if (!brandName()) return 'Select or enter the machine make.';
-    if (isNew && isAdmin && !machineOwner) return 'Choose an approved customer to assign this machine to.';
+    if (isNew && isAdmin && !(renderOwnerPicker ? assignedOwnerId : machineOwner)) return 'Choose an approved customer to assign this machine to.';
     if (requireDetails && !String(m.type || '').trim()) return 'Select the vehicle type.';
     if (!m.year) return 'Select the model year.';
     if (requireDetails && !String(m.city || '').trim()) return 'Select the city.';
@@ -756,7 +757,7 @@ export function EquipmentForm() {
     if (!skipConfirm) {
       const ok = await confirm(
         isNew ? 'Save new machine?' : 'Save machine details?',
-          isNew ? `Add ${label} to your fleet?` : hasReplacements
+          isNew ? `Save ${label} as a draft?` : hasReplacements
             ? `Update ${label} and send the replacement document for RIGR review? Your machine stays live with the current document until approval.`
             : `Update details for ${label}?`,
           isNew ? 'Save machine' : hasReplacements ? 'Save & send for review' : 'Save changes',
@@ -777,7 +778,8 @@ export function EquipmentForm() {
       let row;
       if (isNew) {
         [row] = await db.from('equipment').insert({ owner_id: isAdmin ? assignedOwnerId : profile.id, status: 'draft', available: true, added_by_admin: isAdmin, ...clean() });
-        nav(`/app/equipment/${row.id}#machine-photos`, { replace: true });
+        onDraftCreated?.(row);
+        nav(`/app/equipment/${row.id}#machine-photos`, { replace: true, state: { equipmentReturnTo: backTo } });
       }
       else {
         [row] = await db.from('equipment').update(clean(), { eq: { id } });
@@ -802,7 +804,7 @@ export function EquipmentForm() {
           setMsg(m.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
         }
         await reload();
-        if (!skipConfirm) nav('/app/equipment', { replace: true });
+        if (!skipConfirm) nav(backTo, { replace: true });
       }
       setBusy(''); return row;
     } catch (x) { setErr(x.message); setBusy(''); return null; }
@@ -921,7 +923,7 @@ export function EquipmentForm() {
       } else {
         setMsg('Sent to RIGR for review.');
       }
-      if (finishingNewMachine) nav('/app/equipment', { replace: true });
+      if (finishingNewMachine) nav(backTo, { replace: true });
       else await reload();
     }
     catch (x) { setErr(x.message); }
@@ -943,7 +945,7 @@ export function EquipmentForm() {
     setBusy('delete'); setErr('');
     try {
       await db.from('equipment').delete({ eq: { id } });
-      nav('/app/equipment', { replace: true });
+      nav(backTo, { replace: true });
     } catch (x) {
       setErr(x.message);
       setBusy('');
@@ -968,15 +970,15 @@ export function EquipmentForm() {
   return (
     <div className="stack">
       {confirmEl}
-      <div className="row" style={{ gap: '.5rem', alignItems: 'center', marginBottom: '-.25rem' }}>
-        <BackBtn to="/app/equipment" />
+      {!onCancel && <div className="row" style={{ gap: '.5rem', alignItems: 'center', marginBottom: '-.25rem' }}>
+        <BackBtn to={backTo} />
         <h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1>
-      </div>
+      </div>}
       {!isNew && isAdmin && mfa?.aal2 && m.owner_id && <MachineOwnerDetails key={m.owner_id} ownerId={m.owner_id} />}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
       <form id="eq-form" onSubmit={finishingNewMachine ? (event) => event.preventDefault() : save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
         {requireDetails && <p className="hint" style={{ margin: 0 }}>All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.</p>}
-        {isNew && isAdmin && <div className="stack" style={{ gap: '.4rem' }}>
+        {isNew && isAdmin && (renderOwnerPicker ? renderOwnerPicker(assignedOwnerId, setAssignedOwnerId) : <div className="stack" style={{ gap: '.4rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#1a2b4a' }}>Assign to customer</h2>
           <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 700 }}>Customer username</label>
           <div ref={ownerPickerRef} className="machine-owner-picker">
@@ -1028,7 +1030,7 @@ export function EquipmentForm() {
             </div>}
           </div>
           {machineOwner && <p className="hint" style={{ margin: 0 }}>This machine will be approved and added to @{machineOwner.username || machineOwner.business_name || 'customer'}’s Equipment section.</p>}
-        </div>}
+        </div>)}
         <div className="stack" style={{ gap: '.75rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#ea580c' }}>Machine Details</h2>
           <div className="grid2">
@@ -1225,7 +1227,7 @@ export function EquipmentForm() {
       )}
       {isNew ? (
         <div className="row">
-          <button type="button" className="btn grow" disabled={!!busy} onClick={() => nav('/app/equipment')}>{t('Cancel')}</button>
+          <button type="button" className="btn grow" disabled={!!busy} onClick={onCancel || (() => nav(backTo))}>{t('Cancel')}</button>
           <button type="submit" form="eq-form" className="btn primary grow" disabled={!!busy}>{busy === 'save' ? 'Saving…' : t('Save')}</button>
         </div>
       ) : finishingNewMachine ? (
@@ -1271,7 +1273,7 @@ export function EquipmentForm() {
               if (!updated) throw new Error('Machine was not updated. Please try again.');
               setM((current) => ({ ...current, ...(updated || {}), available: next }));
               setMsg(next ? 'Machine is available again.' : 'Machine is now unavailable.');
-              nav('/app/equipment', { replace: true });
+              nav(backTo, { replace: true });
             }
             catch (x) { setErr(x.message); }
             setBusy('');
