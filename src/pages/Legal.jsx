@@ -3,7 +3,7 @@ import { BackBtn } from '../components/ui.jsx';
 // PLACEHOLDER WORDING. These pages must be replaced with text approved by RIGR's lawyer before launch.
 const Page = ({ title, children }) => (
   <main className="wrap nobar stack" style={{ maxWidth: 720, margin: '0 auto' }}>
-    <BackBtn to="/" label="RIGR" />
+    <BackBtn to="/" />
     <h1>{title}</h1>
     <div className="alert-error small" role="note">Draft wording. To be reviewed and replaced by RIGR's legal counsel before launch.</div>
     {children}

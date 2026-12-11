@@ -8,7 +8,7 @@ const staffId = 'a0000000-0000-0000-0000-000000000001';
 const vendorId = 'a0000000-0000-0000-0000-000000000002';
 const aliasId = 'a0000000-0000-0000-0000-000000000003';
 const url = 'https://registration.invalid';
-const registration = { email: 'vendor@example.com', password: 'a-test-password', business_name: 'Example Rentals', pan: 'AAAPA1234A', city: 'Delhi', alias_id: aliasId };
+const registration = { email: 'vendor@example.com', password: 'a-test-password', business_name: 'Example Rentals', pan: 'AAAPA1234A', city: 'Delhi', alias_id: aliasId, mobile: '9876543210' };
 const sessionId = 'a0000000-0000-0000-0000-000000000004';
 const jwt = (sub, aal) => `e30.${Buffer.from(JSON.stringify({ sub, aal, session_id: sessionId })).toString('base64url')}.signature`;
 const json = (value, status = 200) => Response.json(value, { status });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Brand, DemoFlag } from '../../components/ui.jsx';
+import { BackBtn, Brand, DemoFlag } from '../../components/ui.jsx';
 import { db } from '../../lib/db.js';
 
 export function AdminAuthFrame({ title, subtitle, children }) {
@@ -166,7 +166,7 @@ export function AdminPasswordRecovery({ initialEmail, onBack }) {
             <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
           </form>
         )}
-        <button type="button" className="btn small recovery-nav-button recovery-nav-back" disabled={busy} onClick={() => onBack()}>Back to admin login</button>
+        <BackBtn disabled={busy} onClick={() => onBack()} label="Back to admin login" />
       </div>
     </AdminAuthFrame>
   );

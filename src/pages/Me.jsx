@@ -4,7 +4,7 @@ import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { enablePush, hasPhonePush } from '../lib/push.js';
 import { getLang, setLang, t, useLang } from '../lib/i18n.js';
-import { Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
 
 export default function Me() {
   useLang();
@@ -60,7 +60,7 @@ export default function Me() {
       {confirmEl}
       {toastEl}
       <div className="me-heading">
-        <Link to="/app/equipment" className="back-btn profile-back-btn" aria-label="Back"><span>Back</span></Link>
+        <BackBtn to="/app/equipment" />
         <div>
           <h1>{t('Profile')}</h1>
         </div>

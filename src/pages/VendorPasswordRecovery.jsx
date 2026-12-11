@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Brand } from '../components/ui.jsx';
+import { BackBtn, Brand } from '../components/ui.jsx';
 import { db } from '../lib/db.js';
 
 function RecoveryFrame({ title, subtitle, children }) {
@@ -73,7 +73,7 @@ export function ForgotVendorPassword() {
         <button type="button" className="btn small" disabled={busy} onClick={() => { setStep('email'); setError(''); }}>Change email</button>
       </div>}
     </form>
-    <Link className="login-back-link" to="/login">Back to login</Link>
+    <BackBtn to="/login" label="Back to login" />
   </RecoveryFrame>;
 }
 
@@ -112,6 +112,6 @@ export function ResetVendorPassword() {
       {error && <div className="field-error" role="alert">{error}</div>}
       <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Update password'}</button>
     </form>}
-    <Link className="login-back-link" to="/login">Back to login</Link>
+    <BackBtn to="/login" label="Back to login" />
   </RecoveryFrame>;
 }

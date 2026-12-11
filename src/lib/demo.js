@@ -249,7 +249,7 @@ export const demo = {
       if (d.profiles.some((x) => x.email?.toLowerCase() === normalizedEmail)) throw new Error('An account already uses this email.');
       const id = uid();
       const p = {
-        id, mobile: registration.mobile || null, business_name: registration.business_name || '',
+        id, mobile: registration.mobile || null, contact_mobile: registration.contact_mobile || null, business_name: registration.business_name || '',
         pan: registration.pan || '', gstin: registration.gstin || '', email: normalizedEmail,
         alias_id: null, alias_refreshes: 0, status: 'draft', role: 'owner', lang: 'en',
         digest_opt_in: true, strikes: 0, created_at: nowIso(), demo_password_hash: await demoPasswordHash(password),
@@ -311,6 +311,23 @@ export const demo = {
   async rpc(name, args = {}) {
     const d = load();
     const me = sessionUser();
+    if (name === 'cancel_benefit_request') {
+      const requests = {
+        operator: { table: 'operator_requests', allowed: ['requested', 'matching'], status: 'closed' },
+        technician: { table: 'technician_requests', allowed: ['requested', 'assigned'], status: 'closed' },
+        parking: { table: 'parking_requests', allowed: ['requested'], status: 'cancelled' },
+      };
+      const kind = requests[args.request_kind];
+      if (!me || !kind?.table) return false;
+      const row = d[kind.table].find((item) => item.id === args.request_id && item.owner_id === me);
+      if (!row) return false;
+      if (row.status === kind.status) return true;
+      if (!kind.allowed.includes(row.status)) return false;
+      row.status = kind.status;
+      save(d);
+      emit(kind.table);
+      return true;
+    }
     if (name === 'machine_vendor_usernames') {
       if (!d.profiles.some((profile) => profile.id === me && ['admin', 'super_admin'].includes(profile.role))) return [];
       const offset = args.page_offset || 0;

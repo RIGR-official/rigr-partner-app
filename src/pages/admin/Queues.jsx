@@ -6,8 +6,9 @@ import { compressImage } from '../../lib/img.js';
 import { normMobile, validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
+import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LABELS } from '../../../shared/requestStatuses.js';
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
-import { Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
+import { BackBtn, Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
@@ -80,7 +81,12 @@ function Img({ path }) {
   return u ? <img src={u} alt="" loading="lazy" /> : <div className="ph-img" />;
 }
 const useOwners = () => { const { rows } = useRows('profiles'); return useMemo(() => new Map((rows || []).map((p) => [p.id, p])), [rows]); };
-const who = (owners, id) => { const p = owners.get(id); return p ? `${p.business_name || 'Owner'}${p.mobile ? ` (+${p.mobile})` : ''}` : 'Owner'; };
+const who = (owners, id) => {
+  const p = owners.get(id);
+  const number = p?.contact_mobile || p?.mobile;
+  const phone = normMobile(number) || number;
+  return `${p?.business_name || 'Owner'}${phone ? ` (+${String(phone).replace(/^\+/, '')})` : ''}`;
+};
 
 // ------------------------------------------------------------------ owners
 export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
@@ -123,7 +129,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     setAddErr('');
     const mobile = normMobile(f.mobile);
     if (!f.business_name.trim()) { setAddErr('Enter business name.'); return; }
-    if (f.mobile.trim() && !mobile) { setAddErr('Enter a valid 10-digit mobile number, or leave it blank.'); return; }
+    if (!mobile) { setAddErr('Enter a valid 10-digit Indian mobile number.'); return; }
     const email = f.email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
     if (f.password.length < 8) { setAddErr('Password must be at least 8 characters.'); return; }
@@ -197,7 +203,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
           <input aria-label="Password" type="password" autoComplete="new-password" placeholder="Password (8+ characters) *" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={8} required />
           <input aria-label="Confirm password" type="password" autoComplete="new-password" placeholder="Confirm password *" value={f.confirmPassword} onChange={(e) => setF({ ...f, confirmPassword: e.target.value })} required />
         </div>
-        <input aria-label="Mobile number (optional)" type="tel" inputMode="numeric" placeholder="Mobile number (optional)" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} />
+        <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
           <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
@@ -500,67 +506,99 @@ export function addBusinessHours(start, hours) {
   while (left > 0) { d.setMinutes(d.getMinutes() + 1); if (open(d)) left -= 1; }
   return d;
 }
+
+function RequestQueue({ title, rows, activeStatuses, renderRequest, error }) {
+  const active = rows.filter((request) => activeStatuses.includes(request.status));
+  const history = rows.filter((request) => !activeStatuses.includes(request.status));
+  return <div className="stack">
+    <h1>{title}</h1>
+    {error && <div className="field-error" role="alert">{error}</div>}
+    {active.length ? active.map((request) => renderRequest(request, false)) : <Empty />}
+    <h2>History</h2>
+    {history.length ? history.map((request) => renderRequest(request, true)) : <Empty>No finished requests yet.</Empty>}
+  </div>;
+}
+
 export function Technician({ me }) {
-  const { rows } = useRows('technician_requests', { order: ['created_at', false] });
+  const { rows, reload } = useRows('technician_requests', { order: ['created_at', false] });
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
   const [names, setNames] = useState({});
-  const set = async (r, status, extra = {}) => { await db.from('technician_requests').update({ status, ...extra }, { eq: { id: r.id } }); await audit(me, `tech_${status}`, r.id); notify(r.owner_id, status === 'assigned' ? 'A RIGR technician is assigned to your request.' : 'Your technician request was updated.'); };
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState('');
+  const set = async (r, status, extra = {}) => {
+    if (busy) return;
+    setBusy(r.id); setError('');
+    try {
+      const [updated] = await db.from('technician_requests').update({ status, ...extra }, { eq: { id: r.id, status: r.status } });
+      await reload();
+      if (!updated) throw new Error('The request changed. Check its current status.');
+      await audit(me, `tech_${status}`, r.id);
+      notify(r.owner_id, status === 'assigned' ? 'A RIGR technician is assigned to your request.' : 'Your technician request was updated.');
+    } catch (err) { setError(err.message); }
+    finally { setBusy(null); }
+  };
   if (!rows) return <Spinner />;
-  const active = rows.filter((r) => !['closed', 'declined'].includes(r.status));
   return (
-    <div className="stack"><h1>Technician requests</h1>
-      {active.length === 0 ? <Empty /> : active.map((r) => {
+    <RequestQueue title="Technician requests" rows={rows} activeStatuses={ACTIVE_TECHNICIAN_STATUSES} error={error}
+      renderRequest={(r, readOnly) => {
         const ack = addBusinessHours(r.created_at, 2); const visit = new Date(new Date(r.created_at).getTime() + 48 * 3600e3);
         const late = r.status === 'requested' ? ack < new Date() : visit < new Date() && r.status !== 'visited';
         return (
           <article key={r.id} className="card stack">
-            <div className="row between"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip>{r.status}</Chip></div></div>
+            <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip kind={r.status === 'visited' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div></div>
             <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
             {r.details && <p>{r.details}</p>}
-            <div className="small">Acknowledge by {ack.toLocaleString('en-IN')} · Visit by {visit.toLocaleString('en-IN')} {late && <Chip kind="bad">Overdue</Chip>}</div>
-            <div className="row wrap-r">
+            {readOnly && r.technician_name && <div className="small">Technician: {r.technician_name}</div>}
+            <div className="small">Acknowledge by {ack.toLocaleString('en-IN')} · Visit by {visit.toLocaleString('en-IN')} {!readOnly && late && <Chip kind="bad">Overdue</Chip>}</div>
+            {!readOnly && <div className="row wrap-r">
               <input aria-label="Technician name" placeholder="Technician name" value={names[r.id] ?? r.technician_name ?? ''} onChange={(e) => setNames({ ...names, [r.id]: e.target.value })} style={{ maxWidth: 200 }} />
-              <button className="btn small" disabled={!(names[r.id] ?? r.technician_name)} onClick={() => set(r, 'assigned', { technician_name: names[r.id] ?? r.technician_name })}>Assign</button>
-              <button className="btn small" onClick={() => set(r, 'visited')}>Visited</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button>
-            </div>
+              <button className="btn small" disabled={!!busy || !(names[r.id] ?? r.technician_name)} onClick={() => set(r, 'assigned', { technician_name: names[r.id] ?? r.technician_name })}>Assign</button>
+              <button className="btn small" disabled={!!busy} onClick={() => set(r, 'visited')}>Visited</button><button className="btn small" disabled={!!busy} onClick={() => set(r, 'declined')}>Decline</button>
+            </div>}
           </article>
         );
-      })}
-    </div>
+      }} />
   );
 }
 
 // ------------------------------------------------------------------ operator
 export function Operator({ me }) {
-  const { rows } = useRows('operator_requests', { order: ['created_at', false] });
+  const { rows, reload } = useRows('operator_requests', { order: ['created_at', false] });
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState('');
   const set = async (r, status) => {
-    await db.from('operator_requests').update({ status }, { eq: { id: r.id } });
-    await audit(me, `operator_${status}`, r.id);
-    if (status === 'provided' && r.show_success && !r.success_posted) {
-      const m = machines?.find((x) => x.id === r.equipment_id);
-      // Success story: no name, no community name, no salary, no city.
-      await db.from('threads').insert({ room_id: 'general', author_id: null, kind: 'success', pinned: false, status: 'ok', title: `Operator found for a ${m?.type || 'machine'}`, body: `An owner asked RIGR for a ${m?.type || 'machine'} operator, and RIGR connected them. Need one too? Request an operator from your Equipment tab.`, reply_count: 0, last_activity: new Date().toISOString() });
-      await db.from('operator_requests').update({ success_posted: true }, { eq: { id: r.id } });
-    }
-    notify(r.owner_id, status === 'provided' ? 'RIGR has found an operator for you. We will share the details with you.' : 'Your operator request was updated.');
+    if (busy) return;
+    setBusy(r.id); setError('');
+    try {
+      const [updated] = await db.from('operator_requests').update({ status }, { eq: { id: r.id, status: r.status } });
+      await reload();
+      if (!updated) throw new Error('The request changed. Check its current status.');
+      await audit(me, `operator_${status}`, r.id);
+      notify(r.owner_id, status === 'provided' ? 'RIGR has found an operator for you. We will share the details with you.' : 'Your operator request was updated.');
+      if (status === 'provided' && r.show_success && !r.success_posted) {
+        const m = machines?.find((x) => x.id === r.equipment_id);
+        // Success story: no name, no community name, no salary, no city.
+        await db.from('threads').insert({ room_id: 'general', author_id: null, kind: 'success', pinned: false, status: 'ok', title: `Operator found for a ${m?.type || 'machine'}`, body: `An owner asked RIGR for a ${m?.type || 'machine'} operator, and RIGR connected them. Need one too? Request an operator from your Equipment tab.`, reply_count: 0, last_activity: new Date().toISOString() });
+        await db.from('operator_requests').update({ success_posted: true }, { eq: { id: r.id } });
+      }
+    } catch (err) { setError(err.message); }
+    finally { setBusy(null); }
   };
   if (!rows) return <Spinner />;
-  const active = rows.filter((r) => !['closed', 'declined'].includes(r.status));
   return (
-    <div className="stack"><h1>Operator requests</h1>
-      {active.length === 0 ? <Empty /> : active.map((r) => (
+    <RequestQueue title="Operator requests" rows={rows} activeStatuses={ACTIVE_OPERATOR_STATUSES} error={error}
+      renderRequest={(r, readOnly) => (
         <article key={r.id} className="card stack">
-          <div className="row between"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model}</strong><Chip>{r.status}</Chip></div>
-          <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
+          <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><Chip kind={r.status === 'provided' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div>
+          <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · Operators: {r.operator_count ?? 1} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
           {r.notes && <p>{r.notes}</p>}
           <div className="small">{r.show_success ? 'Owner agreed to a success story.' : 'No success story.'}</div>
-          <div className="row wrap-r"><button className="btn small" onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button></div>
+          {!readOnly && <div className="row wrap-r"><button className="btn small" disabled={!!busy} onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" disabled={!!busy} onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" disabled={!!busy} onClick={() => set(r, 'declined')}>Decline</button></div>}
         </article>
-      ))}
-    </div>
+      )} />
   );
 }
 
@@ -1120,9 +1158,11 @@ export function Users({ me }) {
       )}
       <div className="staff-page-heading">
         <div><h1>{showSettings ? 'Staff Settings' : 'Staff'}</h1></div>
-        <button type="button" className={`btn small ${showSettings ? 'staff-back-button' : ''}`} onClick={() => setShowSettings((s) => !s)}>
-          {showSettings ? <><span aria-hidden="true">←</span> Back to Staff</> : <><span className="staff-settings-icon">⚙</span> Settings</>}
-        </button>
+        {showSettings ? <BackBtn onClick={() => setShowSettings(false)} label="Back to Staff" /> : (
+          <button type="button" className="btn small" onClick={() => setShowSettings(true)}>
+            <span className="staff-settings-icon">⚙</span> Settings
+          </button>
+        )}
       </div>
       {!showSettings && <div className="staff-stats" aria-label="Staff totals">
         {[['all', 'total', profiles.length, 'Total'], ['admins', 'admins', adminCount, 'Admins'], ['vendors', 'vendor', profiles.length - adminCount, 'Vendor']].map(([filter, tone, count, label]) => (

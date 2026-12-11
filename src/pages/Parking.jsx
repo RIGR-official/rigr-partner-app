@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
-import { Chip, Sheet, Spinner, fmtDate, statusKind } from '../components/ui.jsx';
+import { Chip, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
 
 const PARK_LABEL = { requested: 'Requested', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled' };
 const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', closed: 'Closed', declined: 'Declined' };
@@ -23,28 +23,38 @@ export default function Parking() {
 
   // Rows for all 3 benefits
   const { rows: locs } = useRows('parking_locations', { eq: { active: true } });
-  const { rows: parkReqs } = useRows('parking_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
-  const { rows: opReqs } = useRows('operator_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
-  const { rows: techReqs } = useRows('technician_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
+  const { rows: parkReqs, reload: reloadParking } = useRows('parking_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
+  const { rows: opReqs, reload: reloadOperators } = useRows('operator_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
+  const { rows: techReqs, reload: reloadTechnicians } = useRows('technician_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
   const { rows: machines } = useRows('equipment', { eq: { owner_id: profile?.id } });
 
   const loc = (id) => locs?.find((l) => l.id === id);
   const mach = (id) => machines?.find((m) => m.id === id)?.make_model;
 
-  const cancelParking = async (r) => {
-    await db.from('parking_requests').update({ status: 'cancelled' }, { eq: { id: r.id } });
-  };
-  const cancelOp = async (r) => {
-    await db.from('operator_requests').update({ status: 'closed' }, { eq: { id: r.id } });
-  };
-  const cancelTech = async (r) => {
-    await db.from('technician_requests').update({ status: 'closed' }, { eq: { id: r.id } });
+  const [cancelling, setCancelling] = useState(null);
+  const [, setToast, toast] = useToast();
+  const cancelRequest = async (r, kind, reload) => {
+    if (cancelling) return;
+    setCancelling(r.id);
+    try {
+      const cancelled = await db.rpc('cancel_benefit_request', { request_kind: kind, request_id: r.id });
+      await reload();
+      setToast(cancelled ? 'Request cancelled.' : 'This request can no longer be cancelled.');
+    } catch (error) {
+      setToast(error.code === 'PGRST202'
+        ? 'Cancellation needs the Benefits database update. Please contact RIGR.'
+        : error.code === 'PT401' ? 'Your session expired. Please sign in again.'
+          : 'Could not cancel the request. Please try again.');
+    } finally {
+      setCancelling(null);
+    }
   };
 
   const activeCount = (list, statuses) => (list || []).filter((x) => statuses.includes(x.status)).length;
 
   return (
     <div className="mp-page stack">
+      {toast}
       {/* VIP Membership Hero */}
       <section className="mp-hero">
         <div className="mp-hero-top">
@@ -120,8 +130,8 @@ export default function Parking() {
                   )}
                   {r.admin_note && <p className="mp-note">RIGR: {r.admin_note}</p>}
                   {r.status === 'requested' && (
-                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelParking(r)}>
-                      {t('Cancel')}
+                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>
+                      {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
                     </button>
                   )}
                   <StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} />
@@ -139,7 +149,7 @@ export default function Parking() {
             <div className="mp-action-card">
               <span className="mp-action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 27v-5a13 13 0 0 1 26 0v5" /><path d="M11 27H8v7h7v-7M37 27h3v7h-7v-7" /><path d="M15 35c2 4 6 6 11 6h4" /><path d="M30 41h3" /></svg></span>
               <span className="mp-action-copy"><h2 id="sec-operator">{t('Request operator')}</h2><p>Let RIGR Help You.</p></span><span className="mp-action-divider" aria-hidden="true" />
-              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'operator', data: machines?.[0] || null })}>+ {t('Request operator')}</button>
+              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'operator' })}>+ {t('Request operator')}</button>
             </div>
           </div>
 
@@ -153,13 +163,15 @@ export default function Parking() {
                   </div>
                   <div className="small muted">
                     Shift: <strong>{r.shift || 'Day'}</strong> · Duration: <strong>{r.duration || 'Long term'}</strong>
+                    {mach(r.equipment_id) ? ` · Machine: ${mach(r.equipment_id)}` : ''}
+                    {` · Operators: ${r.operator_count ?? 1}`}
                     {r.language ? ` · Language: ${r.language}` : ''}
                     {r.start_date ? ` · Starts: ${fmtDate(r.start_date)}` : ''}
                   </div>
                   {r.notes && <p className="small muted" style={{ margin: 0 }}>Note: {r.notes}</p>}
                   {['requested', 'matching'].includes(r.status) && (
-                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelOp(r)}>
-                      {t('Cancel')}
+                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'operator', reloadOperators)}>
+                      {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
                     </button>
                   )}
                   <StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} />
@@ -203,8 +215,8 @@ export default function Parking() {
                   )}
                   {r.details && <p className="small muted" style={{ margin: 0 }}>Details: {r.details}</p>}
                   {r.status === 'requested' && (
-                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={() => cancelTech(r)}>
-                      {t('Cancel')}
+                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>
+                      {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
                     </button>
                   )}
                   <StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} />
@@ -227,7 +239,8 @@ export default function Parking() {
         />
       )}
       {sheet?.type === 'operator' && (
-        <BenefitOpSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
+        <BenefitOpSheet machines={machines?.filter((machine) => machine.status === 'live') || []}
+          profileId={profile?.id} onSaved={reloadOperators} onClose={() => setSheet(null)} />
       )}
       {sheet?.type === 'expert' && (
         <BenefitTechSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
@@ -244,7 +257,8 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const selectedLoc = locations.find((x) => x.id === f.location_id) || loc;
+  const useCityDetails = f.location_id === '';
+  const selectedLoc = locations.find((x) => x.id === f.location_id);
   const selectEquipment = (e) => {
     if (e.target.value === '__add_equipment__') {
       onAddMachine();
@@ -257,8 +271,9 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
     e.preventDefault(); setErr('');
     const days = (new Date(f.to_date) - new Date(f.from_date)) / 86400000 + 1;
     if (!(days >= 1)) { setErr('The end date must be after the start date.'); return; }
+    if (!useCityDetails && !selectedLoc) { setErr('That yard is no longer listed. Choose another location.'); return; }
     if (selectedLoc && days > selectedLoc.max_days) { setErr(`This yard allows up to ${selectedLoc.max_days} days per request.`); return; }
-    if (f.pincode && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
+    if (useCityDetails && f.pincode && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
     setBusy(true);
     try {
       await db.from('parking_requests').insert({
@@ -267,8 +282,8 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
         equipment_id: f.equipment_id || null,
         from_date: f.from_date,
         to_date: f.to_date,
-        state: f.state.trim() || null,
-        pincode: f.pincode.trim() || null,
+        state: useCityDetails ? f.state.trim() || null : null,
+        pincode: useCityDetails ? f.pincode.trim() || null : null,
       });
       setDone(true);
     } catch (x) { setErr(x.message); }
@@ -304,8 +319,8 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
             <div><label htmlFor="pt">To Date</label><input id="pt" type="date" min={f.from_date} value={f.to_date} onChange={set('to_date')} /></div>
           </div>
           <div className="grid2">
-            <div><label htmlFor="pst">State</label><input id="pst" type="text" maxLength={60} value={f.state} onChange={set('state')} placeholder="e.g. Haryana" /></div>
-            <div><label htmlFor="ppc">Pincode</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} value={f.pincode} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
+            <div><label htmlFor="pst">State</label><input id="pst" type="text" maxLength={60} disabled={!useCityDetails} value={useCityDetails ? f.state : ''} onChange={set('state')} placeholder="e.g. Haryana" /></div>
+            <div><label htmlFor="ppc">Pincode</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} disabled={!useCityDetails} value={useCityDetails ? f.pincode : ''} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
           </div>
           <p className="small muted">Complimentary Parking for RIGR Members.</p>
           {err && <div className="field-error" role="alert">{err}</div>}
@@ -317,10 +332,10 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
 }
 
 // ------------------------------------------------------------------ 2. Operator Sheet
-function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
+function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
   const [f, setF] = useState({
-    equipment_id: initialMachine?.id || machines[0]?.id || '',
-    skill: initialMachine?.type || 'Excavator',
+    equipment_id: '',
+    operator_count: '1',
     shift: 'Day',
     start_date: '',
     duration: 'Long term',
@@ -332,21 +347,18 @@ function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
   const [done, setDone] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
-  const onSelectMachine = (e) => {
-    const id = e.target.value;
-    const m = machines.find((x) => x.id === id);
-    setF({ ...f, equipment_id: id, skill: m ? m.type : f.skill });
-  };
-
   const send = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
+    e.preventDefault();
+    const selectedM = machines.find((x) => x.id === f.equipment_id);
+    if (!selectedM) { setErr('Select a live machine.'); return; }
+    setBusy(true); setErr('');
     try {
-      const selectedM = machines.find((x) => x.id === f.equipment_id);
       await db.from('operator_requests').insert({
         owner_id: profileId,
-        equipment_id: f.equipment_id || null,
-        city: selectedM?.city || 'Delhi NCR',
-        skill: f.skill,
+        equipment_id: selectedM.id,
+        operator_count: Number(f.operator_count),
+        city: selectedM.city || 'Delhi NCR',
+        skill: selectedM.type,
         shift: f.shift,
         start_date: f.start_date || null,
         duration: f.duration,
@@ -355,6 +367,7 @@ function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
         show_success: false,
       });
       setDone(true);
+      onSaved();
     } catch (x) { setErr(x.message); }
     setBusy(false);
   };
@@ -368,6 +381,17 @@ function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
         </div>
       ) : (
         <form onSubmit={send} className="stack">
+          <div><label htmlFor="op-machine">Machine</label>
+            <select id="op-machine" required value={f.equipment_id} onChange={set('equipment_id')}>
+              <option value="">{machines.length ? 'Choose your machine' : 'No live machines available'}</option>
+              {machines.map((machine) => <option key={machine.id} value={machine.id}>{machine.make_model}</option>)}
+            </select>
+          </div>
+          <div><label htmlFor="op-count">Operator count</label>
+            <select id="op-count" value={f.operator_count} onChange={set('operator_count')}>
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{count}</option>)}
+            </select>
+          </div>
           <div className="grid2">
             <div>
               <label htmlFor="op-sd">Start Date</label>
@@ -381,7 +405,7 @@ function BenefitOpSheet({ initialMachine, machines, profileId, onClose }) {
             </div>
           </div>
           {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy}>Submit Operator Request</button>
+          <button className="btn primary block" disabled={busy || !f.equipment_id}>Submit Operator Request</button>
         </form>
       )}
     </Sheet>

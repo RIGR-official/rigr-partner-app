@@ -23,7 +23,7 @@ export async function POST(req) {
     if (!business_name || business_name.length > 160) return fail(400, 'Enter a business name of up to 160 characters.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
     if (password.length < 8) return fail(400, 'Password must be at least 8 characters.');
-    if (body.mobile && !mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
+    if (!mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
     if (!validPan(pan)) return fail(400, 'Enter a valid PAN.');
     const gstinError = gstin && validGstin(gstin, pan);
     if (gstinError) return fail(400, gstinError);
@@ -50,7 +50,7 @@ export async function POST(req) {
     stage = 'save vendor profile';
     const { error: profileErr } = await sb.from('profiles').insert({
       id: userId, email, business_name, mobile: null,
-      ...(mobile ? { contact_mobile: mobile } : {}),
+      contact_mobile: mobile,
       pan, gstin: gstin || null, city: String(body.city || ''), alias_id: aliasId,
       digest_opt_in: !!body.digest_opt_in, status: 'draft', role: 'vendor', lang: 'en',
     });

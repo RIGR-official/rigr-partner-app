@@ -77,7 +77,7 @@ export default function EquipmentList() {
   const { profile, isAdmin } = useAuth();
   const nav = useNavigate();
   const [sort, setSort] = useState('latest');
-  const { rows: machines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false], limit: 100 } : { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 100 });
+  const { rows: machines, reload: reloadMachines } = useRows('equipment', isAdmin ? { eq: { status: 'live' }, order: ['created_at', false], limit: 100 } : { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 100 });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const sortedMachines = useMemo(() => sortEquipment(machines || [], sort), [machines, sort]);
   const { rows: photos } = useRows('equipment_photos', machineIds.length ? { eq: { equipment_id: machineIds }, limit: 400 } : { limit: 0 }, [machineIds.join(',')]);
@@ -93,6 +93,7 @@ export default function EquipmentList() {
   useEffect(() => { if (preview) window.scrollTo(0, 0); }, [preview]);
 
   const [opt, setOpt] = useState({});
+  const [changingDisabled, setChangingDisabled] = useState(null);
   const toggle = async (m) => {
     if (availabilityAction(m) === 'awaiting-approval') {
       setToast('Availability can be changed after RIGR approves this machine.');
@@ -132,6 +133,31 @@ export default function EquipmentList() {
       setToast('Could not update. Please try again.');
     }
   };
+  const toggleOwnerDisable = async (m) => {
+    if (changingDisabled || m.status !== 'live' || m.disabled_by_admin || m.owner_id !== profile.id) return;
+    const enable = !!m.disabled_by_owner;
+    const action = enable ? 'Enable' : 'Disable';
+    const ok = await confirm(
+      `${action} this machine?`,
+      enable ? `${m.make_model} will be available for hire again.` : `${m.make_model} will be hidden from new hire enquiries.`,
+      action,
+    );
+    if (!ok) return;
+    setChangingDisabled(m.id);
+    try {
+      const [updated] = await db.from('equipment').update(
+        { disabled_by_owner: !enable, available: enable },
+        { eq: { id: m.id, status: 'live', disabled_by_admin: false } },
+      );
+      if (!updated || updated.disabled_by_owner !== !enable) throw new Error('Machine status could not be changed.');
+      await reloadMachines();
+      setToast(enable ? 'Machine enabled.' : 'Machine disabled.');
+    } catch {
+      setToast('Could not update the machine. Please try again.');
+    } finally {
+      setChangingDisabled(null);
+    }
+  };
   if (!machines) return <div className="stack"><Spinner /><Spinner /></div>;
 
   const open = (list, id) => list?.find((r) => r.equipment_id === id && ['requested', 'assigned', 'visited', 'matching'].includes(r.status));
@@ -150,7 +176,7 @@ export default function EquipmentList() {
     return (
       <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
         <div className="row between" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>Back</button>
+          <BackBtn onClick={() => { setPreview(null); setFullPhoto(null); }} />
           <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
 
@@ -288,7 +314,7 @@ export default function EquipmentList() {
     return (
       <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
         <div className="row between" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn small" onClick={() => { setPreview(null); setFullPhoto(null); }}>Back</button>
+          <BackBtn onClick={() => { setPreview(null); setFullPhoto(null); }} />
           <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
         </div>
 
@@ -354,7 +380,7 @@ export default function EquipmentList() {
 
   return (
           <article key={m.id} className={`eq-card ${isAdmin ? 'is-admin-card' : ''}`}>
-            <div className="eq-card-left">
+            <div className="eq-card-photo">
               <div
                 role="button"
                 tabIndex={0}
@@ -367,14 +393,10 @@ export default function EquipmentList() {
                 {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
                 <span className="eq-thumb-status">
                   <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'green' : m.status === 'pending' ? 'warn' : ''}>
-                    {m.disabled_by_admin ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending' : STATUS_LABEL[m.status]}
+                    {m.disabled_by_admin || m.disabled_by_owner ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending' : STATUS_LABEL[m.status]}
                   </Chip>
                 </span>
               </div>
-              {live && <div className="eq-availability">
-                <button type="button" className={`switch ${isAvail ? 'is-on' : ''}`} onClick={(e) => { e.stopPropagation(); toggle(m); }} role="switch" aria-checked={isAvail} aria-label={`${m.make_model} availability`}><i /></button>
-                <span style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
-              </div>}
             </div>
             <div className="eq-card-right">
               <div
@@ -385,7 +407,7 @@ export default function EquipmentList() {
                 className="eq-card-main"
                 style={{ cursor: 'pointer' }}
               >
-                <div className="row between wrap-r" style={{ gap: '.35rem' }}>
+                <div className="eq-card-heading">
                   <strong className="eq-card-name">{m.make_model}</strong>
                   {m.monthly_rate ? <span className="eq-rate">{fmtMoney(m.monthly_rate)}/mo</span> : <span className="small muted">No rate yet</span>}
                 </div>
@@ -404,8 +426,20 @@ export default function EquipmentList() {
               )}
               <div className="eq-card-rule" />
               <div className="eq-card-footer">
-                {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? 'Enable' : 'Disable'}</button>}
-                <Link to={`/app/equipment/${m.id}`} className="eq-edit-button" style={{ textDecoration: 'none' }}>Edit</Link>
+                {live && <div className="eq-availability">
+                  <button type="button" className={`switch ${isAvail ? 'is-on' : ''}`} onClick={() => toggle(m)} role="switch" aria-checked={isAvail} aria-label={`${m.make_model} availability`}><i /></button>
+                  <span style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
+                </div>}
+                <div className="row" style={{ gap: '.55rem' }}>
+                  {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? 'Enable' : 'Disable'}</button>}
+                  {!isAdmin && live && m.owner_id === profile.id && <button type="button"
+                    className={`btn small ${m.disabled_by_owner ? '' : 'danger'}`}
+                    disabled={!!changingDisabled || m.disabled_by_admin}
+                    onClick={() => toggleOwnerDisable(m)}>
+                    {changingDisabled === m.id ? 'Saving…' : m.disabled_by_owner ? 'Enable' : 'Disable'}
+                  </button>}
+                  <Link to={`/app/equipment/${m.id}`} className="eq-edit-button" style={{ textDecoration: 'none' }}>Edit</Link>
+                </div>
               </div>
               {!isAvail && (
                 <div className="row between eq-next-date">

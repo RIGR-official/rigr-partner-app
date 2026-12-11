@@ -222,7 +222,11 @@ export const supa = {
     async signOutEverywhere() { try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut({ scope: 'global' }); },
   },
   from: table,
-  async rpc(name, args) { return unwrap(await sb.rpc(name, args)); },
+  async rpc(name, args) {
+    const { data, error } = await sb.rpc(name, args);
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
+    return data;
+  },
   async upload(bucket, path, blob, { upsert = true } = {}) {
     if (!blob || blob.size < 10240) throw new Error('File must be at least 10 KB.');
     if (blob.size > 5 * 1048576) throw new Error('File must be under 5 MB.');

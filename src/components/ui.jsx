@@ -51,15 +51,19 @@ export function Brand({ to = '/', admin = false, onLight = false }) {
   );
 }
 
-export function BackBtn({ to, label = '' }) {
-  return (
-    <Link to={to} className={`back-btn ${label ? 'with-label' : ''}`} aria-label={label || 'Back'}>
+export function BackBtn({ to, label, onClick, disabled }) {
+  useLang();
+  const content = (
+    <>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M15 18l-6-6 6-6" />
       </svg>
-      {label && <span>{label}</span>}
-    </Link>
+      <span>{t(label || 'Back')}</span>
+    </>
   );
+  return to != null
+    ? <Link to={to} className="back-btn">{content}</Link>
+    : <button type="button" className="back-btn" onClick={onClick} disabled={disabled}>{content}</button>;
 }
 
 export function LangSwitch() {

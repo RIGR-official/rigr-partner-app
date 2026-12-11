@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from './db.js';
 import { STAFF_ROLES } from './staffRoles.js';
+import { AuthContext } from './authContext.js';
 
-const Ctx = createContext(null);
-export const useAuth = () => useContext(Ctx);
+export { useAuth } from './authContext.js';
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ loading: true, session: null, profile: null, alias: null, mfa: null });
@@ -82,7 +82,7 @@ export function AuthProvider({ children }) {
       isVendor: role === 'owner' || role === 'vendor',
     };
   }, [state, load]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 // Small hook: load rows now and again whenever the table changes (this is what makes things "appear immediately").

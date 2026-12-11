@@ -5,6 +5,7 @@ import { DEMO } from '../../lib/config.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Brand, DemoFlag, Spinner, TabBar, useConfirm, useToast } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
+import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES } from '../../../shared/requestStatuses.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
 import { AdminAuthFrame, AdminPasswordRecovery } from './AdminPasswordRecovery.jsx';
 
@@ -162,7 +163,8 @@ function useAdminCounts(enabled) {
       const c = async (key, table, eq, f) => { try { const r = await db.from(table).select({ eq, filter: f }); n[key] = r.length; } catch { n[key] = 0; } };
       await Promise.all([
         c('owners', 'profiles', { status: 'pending' }), c('machines', 'equipment', { status: 'pending' }),
-        c('tech', 'technician_requests', { status: 'requested' }), c('operator', 'operator_requests', { status: 'requested' }),
+        c('tech', 'technician_requests', { status: ACTIVE_TECHNICIAN_STATUSES }),
+        c('operator', 'operator_requests', { status: ACTIVE_OPERATOR_STATUSES }),
         c('parking', 'parking_requests', { status: 'requested' }),
       ]);
       if (on) setCounts(n);

@@ -1,4 +1,5 @@
 import { fail, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
+import { normMobile } from '../../src/lib/validate.js';
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
@@ -12,11 +13,13 @@ export async function POST(req) {
     const businessName = String(registration.business_name || '').trim();
     const pan = String(registration.pan || '').trim().toUpperCase();
     const gstin = String(registration.gstin || '').trim().toUpperCase();
+    const contactMobile = normMobile(registration.contact_mobile);
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
     if (password.length < 8) return fail(400, 'Use at least 8 characters for your password.');
     if (!businessName || businessName.length > 160) return fail(400, 'Enter a valid business name.');
     if (pan.length > 10 || gstin.length > 15) return fail(400, 'Check the PAN and GSTIN fields.');
+    if (!contactMobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
 
     const sb = sbAdmin();
     stage = 'create Supabase Auth user';
@@ -53,7 +56,7 @@ export async function POST(req) {
     const userId = created.user.id;
     stage = 'insert vendor profile';
     const { error: profileError } = await sb.from('profiles').insert({
-      id: userId, mobile: null, business_name: businessName, pan, gstin, email,
+      id: userId, mobile: null, contact_mobile: contactMobile, business_name: businessName, pan, gstin, email,
       role: 'owner', status: 'draft', digest_opt_in: true,
     });
     if (profileError) {
