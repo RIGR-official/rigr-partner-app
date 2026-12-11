@@ -178,6 +178,16 @@ export function DemoFlag() {
 }
 
 export const Spinner = () => <div className="skel" aria-busy="true" aria-label="Loading" />;
+const requestTime = new Intl.DateTimeFormat('en-IN', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
+});
+
+export function RequestTimestamp({ value, label = 'Submitted' }) {
+  const date = value && new Date(value);
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return <div className="small muted">{label} <time dateTime={value}>{requestTime.format(date)} IST</time></div>;
+}
+
 export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 export const fmtMoney = (n) => (n || n === 0 ? `₹${Number(n).toLocaleString('en-IN')}` : '');
 export function Chip({ kind = '', children }) { return <span className={`chip ${kind}`}>{children}</span>; }

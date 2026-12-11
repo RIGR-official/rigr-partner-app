@@ -9,7 +9,7 @@ import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
 import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LABELS } from '../../../shared/requestStatuses.js';
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
-import { BackBtn, Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
+import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
@@ -506,16 +506,6 @@ export function addBusinessHours(start, hours) {
   const open = (x) => x.getDay() !== 0 && x.getHours() >= 9 && x.getHours() < 18;
   while (left > 0) { d.setMinutes(d.getMinutes() + 1); if (open(d)) left -= 1; }
   return d;
-}
-
-const requestTime = new Intl.DateTimeFormat('en-IN', {
-  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
-});
-
-function RequestTimestamp({ value, label = 'Submitted' }) {
-  const date = value && new Date(value);
-  if (!date || Number.isNaN(date.getTime())) return null;
-  return <div className="small muted">{label} <time dateTime={value}>{requestTime.format(date)} IST</time></div>;
 }
 
 function RequestQueue({ title, rows, activeStatuses, renderRequest, error }) {

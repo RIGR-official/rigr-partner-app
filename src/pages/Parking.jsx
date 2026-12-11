@@ -4,7 +4,7 @@ import { db } from '../lib/db.js';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
-import { Chip, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
+import { Chip, RequestTimestamp, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
 
 const PARK_LABEL = { requested: 'Requested', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled' };
 const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', closed: 'Closed', declined: 'Declined' };
@@ -136,6 +136,7 @@ export default function Parking() {
                       {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
                     </button>
                   )}
+                  <RequestTimestamp value={r.created_at} />
                   <StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} />
                 </div>
               ))}
@@ -176,6 +177,7 @@ export default function Parking() {
                       {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
                     </button>
                   )}
+                  <RequestTimestamp value={r.created_at} />
                   <StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} />
                 </div>
               ))}
@@ -221,6 +223,7 @@ export default function Parking() {
                       {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
                     </button>
                   )}
+                  <RequestTimestamp value={r.created_at} />
                   <StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} />
                 </div>
               ))}

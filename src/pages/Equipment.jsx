@@ -7,7 +7,7 @@ import { EQUIPMENT_TYPES, CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
-import { BackBtn, Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', paused: 'Paused', rejected: 'Needs changes' };
@@ -112,8 +112,8 @@ export default function EquipmentList() {
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const sortedMachines = useMemo(() => sortEquipment(machines || [], sort), [machines, sort]);
   const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);
-  const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id } });
-  const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id } });
+  const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
+  const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const [, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const [sheet, setSheet] = useState(null); // {kind:'tech'|'op', machine}
@@ -516,7 +516,7 @@ export default function EquipmentList() {
               )}
               {m.status === 'rejected' && <div className="small field-error">{m.reject_reason}</div>}
               {(tech || []).filter((r) => r.equipment_id === m.id && r.status !== 'closed').slice(0, 1).map((r) => <RequestLine key={r.id} label="Technician" r={r} />)}
-              {(ops || []).filter((r) => r.equipment_id === m.id && r.status === 'provided').slice(0, 1).map((r) => (<div key={r.id} className="row"><span className="tick" aria-hidden="true">✔</span><Chip kind="ok">Operator provided</Chip></div>))}
+              {(ops || []).filter((r) => r.equipment_id === m.id && r.status === 'provided').slice(0, 1).map((r) => (<div key={r.id}><div className="row"><span className="tick" aria-hidden="true">✔</span><Chip kind="ok">Operator provided</Chip></div><RequestTimestamp value={r.created_at} /></div>))}
               {(ops || []).filter((r) => r.equipment_id === m.id && ['requested', 'matching'].includes(r.status)).slice(0, 1).map((r) => <RequestLine key={r.id} label="Operator" r={r} />)}
             </div>
           </article>
@@ -532,7 +532,7 @@ const TECH_LABEL = { requested: 'Requested. RIGR will acknowledge within 2 busin
 const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', closed: 'Closed', declined: 'Declined' };
 function RequestLine({ label, r }) {
   const text = label === 'Technician' ? TECH_LABEL[r.status] : OP_LABEL[r.status];
-  return <p className="small"><strong>{label}:</strong> {text}{r.technician_name ? ` (${r.technician_name})` : ''}</p>;
+  return <div><p className="small"><strong>{label}:</strong> {text}{r.technician_name ? ` (${r.technician_name})` : ''}</p><RequestTimestamp value={r.created_at} /></div>;
 }
 
 // ------------------------------------------------------------------ technician request
