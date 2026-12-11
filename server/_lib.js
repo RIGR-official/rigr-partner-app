@@ -41,15 +41,25 @@ export async function authed(req, { reportBackendErrors = false } = {}) {
     throw Object.assign(new Error('The server could not verify your session with Supabase.'), { status: 503 });
   }
   if (error || !data?.user) return null;
-  const { data: profile, error: profileError } = await sbAdmin().from('profiles').select('*').eq('id', data.user.id).maybeSingle();
+  let claims;
+  try { claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()); } catch { return null; }
+  const sessionId = claims?.session_id;
+  if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionId)) return null;
+  const [{ data: profile, error: profileError }, { data: deadline, error: sessionError }] = await Promise.all([
+    sbAdmin().from('profiles').select('*').eq('id', data.user.id).maybeSingle(),
+    sbAdmin().rpc('rigr_session_deadline', { p_user: data.user.id, p_session: sessionId }),
+  ]);
+  if (sessionError) {
+    console.error('Supabase session deadline lookup failed', { code: sessionError.code });
+    throw Object.assign(new Error('Could not check the session deadline. Apply the RIGR session migration in Supabase.'), { status: 503 });
+  }
+  if (!(Date.parse(deadline) > Date.now())) return null;
   if (reportBackendErrors && profileError) {
     console.error('Supabase profile lookup failed', { code: profileError.code });
     throw Object.assign(new Error('The server could not read your profile from Supabase.'), { status: 503 });
   }
   if (!profile) return null;
-  let aal = 'aal1';
-  try { aal = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aal || 'aal1'; } catch { /* ignore */ }
-  return { user: data.user, profile, aal, token };
+  return { user: data.user, profile, aal: claims.aal || 'aal1', token };
 }
 export const isStaffRole = (ctx, roles) => !!ctx && roles.includes(ctx.profile.role) && ctx.aal === 'aal2';
 
@@ -93,17 +103,31 @@ export async function audit(actor_id, action, target, { timeoutMs } = {}) {
 // Web push with generic wording only. Failures never break the caller.
 export async function pushTo(userId, title, body, url = '/app/me') {
   try {
-    if (!env('VAPID_PRIVATE_KEY')) return;
+    const privateKey = env('VAPID_PRIVATE_KEY').trim();
+    const browserKey = env('VITE_VAPID_PUBLIC_KEY').trim();
+    const publicKey = env('VAPID_PUBLIC_KEY').trim() || browserKey;
+    if (!privateKey || !publicKey || (browserKey && browserKey !== publicKey)) {
+      console.warn('Web push requires matching browser and server VAPID keys.');
+      return;
+    }
     const webpush = (await import('web-push')).default;
-    webpush.setVapidDetails(env('VAPID_SUBJECT', 'mailto:rent@rigr.in'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
-    const { data: subs } = await sbAdmin().from('push_subscriptions').select('*').eq('user_id', userId);
-    await Promise.all((subs || []).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url })).catch(async (e) => {
+    const vapidDetails = { subject: env('VAPID_SUBJECT', 'mailto:rent@rigr.in').trim(), publicKey, privateKey };
+    const { data: subs, error } = await sbAdmin().from('push_subscriptions').select('id,endpoint,keys').eq('user_id', userId);
+    if (error) {
+      console.error('Web push subscription lookup failed', { code: error.code });
+      return;
+    }
+    await Promise.all((subs || []).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url }), { timeout: 5000, vapidDetails }).catch(async (e) => {
       if (e.statusCode === 404 || e.statusCode === 410) await sbAdmin().from('push_subscriptions').delete().eq('id', s.id);
+      else console.error('Web push delivery failed', { status: e.statusCode, code: e.code });
     })));
-  } catch { /* ignore */ }
+  } catch (error) {
+    console.error('Web push setup failed', { name: error.name, code: error.code });
+  }
 }
 export async function notifyUser(userId, text, kind = 'status', refId = null) {
-  await sbAdmin().from('notifications').insert({ user_id: userId, kind, ref_id: refId, text });
+  const { error } = await sbAdmin().from('notifications').insert({ user_id: userId, kind, ref_id: refId, text });
+  if (error) console.error('In-app notification insert failed', { code: error.code });
   await pushTo(userId, 'RIGR', text, refId && kind === 'reply' ? `/app/community/t/${refId}` : '/app/me');
 }
 

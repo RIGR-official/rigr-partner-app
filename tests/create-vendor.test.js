@@ -9,7 +9,8 @@ const vendorId = 'a0000000-0000-0000-0000-000000000002';
 const aliasId = 'a0000000-0000-0000-0000-000000000003';
 const url = 'https://registration.invalid';
 const registration = { email: 'vendor@example.com', password: 'a-test-password', business_name: 'Example Rentals', pan: 'AAAPA1234A', city: 'Delhi', alias_id: aliasId };
-const jwt = (sub, aal) => `e30.${Buffer.from(JSON.stringify({ sub, aal })).toString('base64url')}.signature`;
+const sessionId = 'a0000000-0000-0000-0000-000000000004';
+const jwt = (sub, aal) => `e30.${Buffer.from(JSON.stringify({ sub, aal, session_id: sessionId })).toString('base64url')}.signature`;
 const json = (value, status = 200) => Response.json(value, { status });
 
 async function submit({ parsed = false, aal = 'aal2' } = {}) {
@@ -34,6 +35,7 @@ test('Vercel Node registration saves approved vendor credentials for verified st
   process.env.SUPABASE_URL = url;
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
   let role = 'admin';
+  let deadline = '2099-01-01T00:00:00Z';
   let aliasTaken = false;
   let profile;
   let authUser;
@@ -42,6 +44,10 @@ test('Vercel Node registration saves approved vendor credentials for verified st
     const method = init.method || 'GET';
     const body = init.body ? JSON.parse(init.body) : null;
     if (pathname === '/auth/v1/user') return json({ id: staffId });
+    if (pathname === '/rest/v1/rpc/rigr_session_deadline') {
+      assert.deepEqual(body, { p_user: staffId, p_session: sessionId });
+      return json(deadline);
+    }
     if (pathname === '/auth/v1/admin/users' && method === 'POST') {
       if (authUser) return json({ code: 'email_exists', message: 'Email exists' }, 422);
       assert.equal(body.email_confirm, true);
@@ -102,6 +108,10 @@ test('Vercel Node registration saves approved vendor credentials for verified st
   assert.equal((await submit()).status, 403);
   role = 'admin';
   assert.equal((await submit({ aal: 'aal1' })).status, 403);
+  deadline = '2000-01-01T00:00:00Z';
+  assert.equal((await submit()).status, 403);
+  assert.equal(authUser, undefined);
+  deadline = '2099-01-01T00:00:00Z';
   aliasTaken = true;
   assert.equal((await submit()).status, 409);
   assert.equal(authUser, undefined);

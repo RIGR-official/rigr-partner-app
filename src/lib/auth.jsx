@@ -7,43 +7,68 @@ export const useAuth = () => useContext(Ctx);
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ loading: true, session: null, profile: null, alias: null, mfa: null });
+  const loadId = useRef(0);
 
   const load = useCallback(async () => {
-    let session = await db.auth.getSession();
+    const id = ++loadId.current;
+    const session = await db.auth.getSession().catch(() => null);
+    if (id !== loadId.current) return;
     if (!session) {
-      try { sessionStorage.removeItem('rigr_login_at'); } catch { /* ignore */ }
       setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
       return;
     }
-    const [profile] = await db.from('profiles').select({ eq: { id: session.user.id } }).catch(() => []);
-    const isStaffRole = !!profile && STAFF_ROLES.includes(profile.role);
-    const maxAgeMs = isStaffRole ? 24 * 3600 * 1000 : 3 * 24 * 3600 * 1000;
-    try {
-      const loginAt = Number(sessionStorage.getItem('rigr_login_at') || 0);
-      if (!loginAt) {
-        sessionStorage.setItem('rigr_login_at', String(Date.now()));
-      } else if (Date.now() - loginAt > maxAgeMs) {
-        sessionStorage.removeItem('rigr_login_at');
-        await db.auth.signOut().catch(() => {});
-        setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
+    let deadline = null;
+    if (db.mode !== 'demo') {
+      try {
+        deadline = await db.auth.sessionDeadline();
+      } catch (error) {
+        if (id === loadId.current) {
+          const sessionError = error.code === 'PGRST202'
+            ? 'Session verification is unavailable until the session deadline migration is applied in Supabase.'
+            : 'Could not verify your session. Please try again.';
+          setState({ loading: false, session: null, profile: null, alias: null, mfa: null, sessionError });
+        }
         return;
       }
-    } catch { /* ignore */ }
+      if (id !== loadId.current) return;
+      if (!(Date.parse(deadline) > Date.now())) {
+        setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
+        await db.auth.expireSession().catch(() => {});
+        return;
+      }
+    }
+    const [profile] = await db.from('profiles').select({ eq: { id: session.user.id } }).catch(() => []);
+    const isStaffRole = !!profile && STAFF_ROLES.includes(profile.role);
     let alias = null;
     if (profile?.alias_id) {
       const [a] = await db.from('alias_pool').select({ eq: { id: profile.alias_id } }).catch(() => []);
       alias = a?.alias || null;
     }
     const mfa = isStaffRole ? await db.auth.mfaState().catch(() => null) : null;
-    setState({ loading: false, session, profile: profile || null, alias, mfa });
+    if (id === loadId.current) setState({ loading: false, session, profile: profile || null, alias, mfa, deadline });
   }, []);
 
   useEffect(() => {
     load();
     const off1 = db.authOnChange(() => { load(); });
     const off2 = db.subscribe(['profiles'], () => load());
-    return () => { off1(); off2(); };
+    const onResume = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('pageshow', onResume);
+    return () => {
+      loadId.current++;
+      off1();
+      off2();
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('pageshow', onResume);
+    };
   }, [load]);
+
+  useEffect(() => {
+    if (!state.deadline) return undefined;
+    const timer = setTimeout(load, Math.max(0, Date.parse(state.deadline) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [load, state.deadline]);
 
   const value = useMemo(() => {
     const role = state.profile?.role || 'vendor';

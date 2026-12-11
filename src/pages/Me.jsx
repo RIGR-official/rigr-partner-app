@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
-import { enablePush } from '../lib/push.js';
+import { enablePush, hasPhonePush } from '../lib/push.js';
 import { getLang, setLang, t, useLang } from '../lib/i18n.js';
 import { Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
 
@@ -16,9 +16,37 @@ export default function Me() {
   const initials = displayName.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   const [, setToast, toastEl] = useToast();
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushEnabledFor, setPushEnabledFor] = useState(null);
+  useEffect(() => {
+    let active = true;
+    hasPhonePush(profile.id).then((enabled) => {
+      if (active && enabled) setPushEnabledFor(profile.id);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [profile.id]);
   const markAll = async () => { await db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { user_id: profile.id, read: false } }); reload(); };
-  const doPush = async () => { setPushBusy(true); const r = await enablePush(profile.id).catch(() => ({ ok: false, reason: 'error' }));
-    setToast(r.ok ? 'Phone notifications are on.' : r.reason === 'unsupported' ? 'This browser cannot show notifications. On iPhone, add RIGR to your Home Screen first.' : r.reason === 'denied' ? 'Notifications are blocked in your browser settings.' : 'Could not turn on notifications.'); setPushBusy(false); };
+  const doPush = async () => {
+    setPushBusy(true);
+    try {
+      const result = await enablePush(profile.id);
+      if (result.ok) {
+        setPushEnabledFor(profile.id);
+        setToast('Phone notifications are on.');
+      } else {
+        const messages = {
+          unsupported: 'On iPhone, open RIGR from its Home Screen icon to turn on notifications.',
+          denied: 'Allow RIGR notifications in your device settings, then try again.',
+          unconfigured: 'Phone notifications are not configured for this deployment.',
+          default: 'Allow notifications when prompted, then try again.',
+        };
+        setToast(messages[result.reason] || 'Could not turn on notifications.');
+      }
+    } catch {
+      setToast('Could not register this device for notifications. Try again.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
   const digest = async (e) => { await db.from('profiles').update({ digest_opt_in: e.target.checked }, { eq: { id: profile.id } }); };
   const [confirm, confirmEl] = useConfirm();
   const out = async () => {
@@ -85,9 +113,9 @@ export default function Me() {
             </div>
           );
         })()}
-        {!(typeof Notification !== 'undefined' && Notification.permission === 'granted') && (
-          <button className="me-push" onClick={doPush} disabled={pushBusy}>Turn On Phone Notifications</button>
-        )}
+        {pushEnabledFor === profile.id
+          ? <p className="small muted" role="status">Phone notifications are on for this device.</p>
+          : <button className="me-push" onClick={doPush} disabled={pushBusy}>{pushBusy ? 'Turning on notifications…' : 'Turn On Phone Notifications'}</button>}
       </section>
 
       <button className="me-logout" onClick={out}>

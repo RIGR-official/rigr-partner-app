@@ -3,6 +3,7 @@ const COUNT_KEY = 'rigr_opens';
 const SESSION_KEY = 'rigr_open_counted';
 const DONE_KEY = 'rigr_install_done';
 let deferred = null;
+let installed = false;
 const subs = new Set();
 
 export const isStandalone = () =>
@@ -12,8 +13,17 @@ export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (nav
 export const isInAppBrowser = () => /FBAN|FBAV|Instagram|WhatsApp|Line\/|Twitter|LinkedInApp|Snapchat/i.test(navigator.userAgent);
 
 export function initInstall() {
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; subs.forEach((f) => f()); });
-  window.addEventListener('appinstalled', () => { try { localStorage.setItem(DONE_KEY, '1'); } catch { /* ignore */ } deferred = null; subs.forEach((f) => f()); });
+  if (isStandalone()) markAlreadyAdded();
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    if (isInstalled()) return;
+    deferred = e;
+    subs.forEach((f) => f());
+  });
+  window.addEventListener('appinstalled', markAlreadyAdded);
+  window.addEventListener('storage', (event) => {
+    if (event.key === DONE_KEY && event.newValue === '1') markAlreadyAdded();
+  });
 }
 export const onInstallChange = (f) => { subs.add(f); return () => subs.delete(f); };
 export const canPromptNatively = () => !!deferred;
@@ -30,26 +40,40 @@ export function countOpen() {
 }
 
 export function shouldShowBanner(openCount) {
-  try { if (localStorage.getItem(DONE_KEY) === '1') return false; } catch { /* ignore */ }
-  if (isStandalone()) return false;
-  return openCount > 0 && openCount % 3 === 0;
+  return !isInstalled() && openCount > 0 && openCount % 3 === 0;
+}
+
+export function isInstalled() {
+  if (installed || isStandalone()) return true;
+  try { return localStorage.getItem(DONE_KEY) === '1'; } catch { return false; }
 }
 
 export async function installNow() {
-  if (!deferred) return false;
-  deferred.prompt();
-  const r = await deferred.userChoice.catch(() => null);
+  const prompt = deferred;
+  if (!prompt) return false;
   deferred = null;
-  if (r?.outcome === 'accepted') { try { localStorage.setItem(DONE_KEY, '1'); } catch { /* ignore */ } }
-  return r?.outcome === 'accepted';
+  try {
+    await prompt.prompt();
+    const choice = await prompt.userChoice;
+    if (choice?.outcome === 'accepted') markAlreadyAdded();
+  } catch { /* A browser can withdraw the install prompt. */ }
+  subs.forEach((f) => f());
+  return isInstalled();
 }
-export function markAlreadyAdded() { try { localStorage.setItem(DONE_KEY, '1'); } catch { /* ignore */ } }
+
+export function markAlreadyAdded() {
+  installed = true;
+  deferred = null;
+  try { localStorage.setItem(DONE_KEY, '1'); } catch { /* ignore */ }
+  subs.forEach((f) => f());
+}
 
 // On Android, ask the browser whether the app is installed even when opened in a normal tab.
 export async function alreadyInstalledOnAndroid() {
   try {
     if (!navigator.getInstalledRelatedApps) return false;
     const apps = await navigator.getInstalledRelatedApps();
-    return apps.length > 0;
+    const manifest = new URL('/manifest.webmanifest', window.location.origin).href;
+    return apps.some((app) => app.platform === 'webapp' && app.url === manifest);
   } catch { return false; }
 }

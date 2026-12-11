@@ -692,6 +692,8 @@ a.card:hover {
 }
 
 .tabbar a svg,
+.tabbar .community-nav-icon,
+.tabbar .equipment-nav-icon,
 .tabbar .staff-nav-icon {
   width: 20px;
   height: 20px;
@@ -708,7 +710,45 @@ a.card:hover {
   mask: url('/icons/staff-nav.png') center / contain no-repeat;
 }
 
+.tabbar .community-nav-icon {
+  --community-icon-mask: url('/icons/community-nav.png');
+  background-color: #fff;
+  mask:
+    var(--community-icon-mask) center / contain no-repeat,
+    var(--community-icon-mask) calc(50% - .75px) center / contain no-repeat,
+    var(--community-icon-mask) calc(50% + .75px) center / contain no-repeat,
+    var(--community-icon-mask) center calc(50% - .75px) / contain no-repeat,
+    var(--community-icon-mask) center calc(50% + .75px) / contain no-repeat;
+}
+
+.tabbar a.active .community-nav-icon {
+  background-color: #000;
+}
+
+.tabbar a.active:has(.community-nav-icon) {
+  background: #fff4e6;
+  box-shadow: inset 0 0 0 1px #f4c48e;
+}
+
+.tabbar .equipment-nav-icon {
+  --equipment-icon-mask: url('/icons/equipment-nav.png');
+  background-color: #fff;
+  mask: var(--equipment-icon-mask) center / contain no-repeat;
+}
+
+.tabbar a.active .equipment-nav-icon {
+  background-color: #000;
+  mask:
+    var(--equipment-icon-mask) center / contain no-repeat,
+    var(--equipment-icon-mask) calc(50% - .45px) center / contain no-repeat,
+    var(--equipment-icon-mask) calc(50% + .45px) center / contain no-repeat,
+    var(--equipment-icon-mask) center calc(50% - .45px) / contain no-repeat,
+    var(--equipment-icon-mask) center calc(50% + .45px) / contain no-repeat;
+}
+
 .tabbar a.active svg,
+.tabbar a.active .community-nav-icon,
+.tabbar a.active .equipment-nav-icon,
 .tabbar a.active .staff-nav-icon {
   color: var(--navy);
   animation: tabPop .38s cubic-bezier(0.22, 1, 0.36, 1);
@@ -5815,6 +5855,28 @@ label.row:has(input[type=checkbox]:not([role])) {
 
   .tabbar a {
     min-height: 56px;
+    font-weight: 850;
+    color: #edf3fd;
+  }
+
+  .tabbar a svg,
+  .tabbar .community-nav-icon,
+  .tabbar .equipment-nav-icon,
+  .tabbar .staff-nav-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tabbar a svg[stroke="currentColor"] {
+    stroke-width: 2.5;
+  }
+
+  .tabbar a.active,
+  .tabbar a.active svg,
+  .tabbar a.active .community-nav-icon,
+  .tabbar a.active .equipment-nav-icon,
+  .tabbar a.active .staff-nav-icon {
+    color: #0b1830;
   }
 
   .admin-content {

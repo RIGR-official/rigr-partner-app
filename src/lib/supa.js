@@ -2,14 +2,16 @@
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, FN } from './config.js';
 import { adminPasswordRecovery } from './adminPasswordRecovery.js';
+import { isStandalone } from './install.js';
 
-// Authentication is scoped to the current browser tab. Shared demo/content data may remain
-// in localStorage, but an auth session must never unlock another tab.
+// Installed apps keep their session across launches in a separate storage namespace.
 export const trustedNow = () => false;
+const sessionStorageTarget = () => isStandalone() ? window.localStorage : window.sessionStorage;
+const sessionKey = (key) => isStandalone() ? `rigr-installed:${key}` : key;
 const trustedStorage = {
-  getItem: (k) => sessionStorage.getItem(k),
-  setItem: (k, v) => sessionStorage.setItem(k, v),
-  removeItem: (k) => sessionStorage.removeItem(k),
+  getItem: (k) => sessionStorageTarget().getItem(sessionKey(k)),
+  setItem: (k, v) => sessionStorageTarget().setItem(sessionKey(k), v),
+  removeItem: (k) => sessionStorageTarget().removeItem(sessionKey(k)),
 };
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -91,6 +93,15 @@ export const supa = {
   mode: 'supabase',
   auth: {
     async getSession() { const { data } = await sb.auth.getSession(); return data.session; },
+    async sessionDeadline() {
+      const { data, error } = await sb.rpc('rigr_current_session_deadline');
+      if (error?.code === 'PT401') return null;
+      if (error) throw error;
+      return data;
+    },
+    async expireSession() {
+      unwrap(await sb.auth.signOut({ scope: 'local' }));
+    },
     onChange(cb) { const { data } = sb.auth.onAuthStateChange((event, s) => cb(s, event)); return () => data.subscription.unsubscribe(); },
     async sendOtp(mobile) { return callFn('send-otp', { mobile }); },
     async verifyOtp(mobile, code, { join = false } = {}) {
@@ -189,7 +200,7 @@ export const supa = {
       });
       return adminPasswordRecovery(client);
     },
-    // Staff sessions remain scoped to sessionStorage so high-privilege tokens never persist in localStorage.
+    // Staff still complete MFA after a fresh sign-in.
     async trustDevice() {
       return false;
     },

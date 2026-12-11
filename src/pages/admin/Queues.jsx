@@ -522,7 +522,7 @@ export function Technician({ me }) {
             <div className="row wrap-r">
               <input aria-label="Technician name" placeholder="Technician name" value={names[r.id] ?? r.technician_name ?? ''} onChange={(e) => setNames({ ...names, [r.id]: e.target.value })} style={{ maxWidth: 200 }} />
               <button className="btn small" disabled={!(names[r.id] ?? r.technician_name)} onClick={() => set(r, 'assigned', { technician_name: names[r.id] ?? r.technician_name })}>Assign</button>
-              <button className="btn small" onClick={() => set(r, 'visited')}>Visited</button><button className="btn small" onClick={() => set(r, 'closed')}>Close</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button>
+              <button className="btn small" onClick={() => set(r, 'visited')}>Visited</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button>
             </div>
           </article>
         );
@@ -557,7 +557,7 @@ export function Operator({ me }) {
           <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
           {r.notes && <p>{r.notes}</p>}
           <div className="small">{r.show_success ? 'Owner agreed to a success story.' : 'No success story.'}</div>
-          <div className="row wrap-r"><button className="btn small" onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" onClick={() => set(r, 'closed')}>Close</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button></div>
+          <div className="row wrap-r"><button className="btn small" onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" onClick={() => set(r, 'declined')}>Decline</button></div>
         </article>
       ))}
     </div>

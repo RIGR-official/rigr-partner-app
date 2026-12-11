@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import { t, useLang, setLang, getLang } from '../lib/i18n.js';
 import { DEMO } from '../lib/config.js';
-import { countOpen, shouldShowBanner, canPromptNatively, installNow, isIos, isInAppBrowser, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
+import { isInstalled, canPromptNatively, installNow, isIos, isInAppBrowser, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
 
 export function Toast({ msg, onDone }) {
   useEffect(() => { if (!msg) return undefined; const id = setTimeout(onDone, 3000); return () => clearTimeout(id); }, [msg, onDone]);
@@ -80,6 +80,8 @@ export function PolicyFooter() {
 }
 
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+const equipmentIcon = <span className="equipment-nav-icon" aria-hidden="true" />;
+const communityIcon = <span className="community-nav-icon" aria-hidden="true" />;
 
 function CrownIcon() {
   return (
@@ -108,15 +110,15 @@ export function TabBar({ unread = 0, profileUnread = 0, isAdmin = false, isSuper
   const loc = useLocation();
   const tabs = isAdmin
     ? [
-        ['/app/equipment', 'Approved', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
-        ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
+        ['/app/equipment', 'Approved', null, equipmentIcon],
+        ['/app/community', 'Community', null, communityIcon],
         ['/admin', 'Admin', 'M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z M9 12l2 2 4-4'],
         ...(isSuperAdmin ? [['/admin?tab=users', 'Staff', null, <span className="staff-nav-icon" aria-hidden="true" />]] : []),
         ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
       ]
     : [
-        ['/app/equipment', 'Equipment', 'M3 17h18M5 17V9l5-3 5 3v8M15 11h4l2 3v3'],
-        ['/app/community', 'Community', 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
+        ['/app/equipment', 'Equipment', null, equipmentIcon],
+        ['/app/community', 'Community', null, communityIcon],
         ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
         ['/app/parking', 'Benefits', null, <CrownIcon />],
         ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0-0-8 4 4 0 0 0 0 8z'],
@@ -136,31 +138,35 @@ export function TabBar({ unread = 0, profileUnread = 0, isAdmin = false, isSuper
   );
 }
 
-// Appears on every third open, only when the app is not installed.
+// Remind users until the browser reports installation or they confirm it.
 export function InstallBanner({ withBar = true }) {
   useLang();
   const [show, setShow] = useState(false);
   const [, force] = useState(0);
   useEffect(() => {
-    const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
-    if (isStandalone) return undefined;
+    if (isInstalled()) return undefined;
     let alive = true;
     let timer;
     const check = async () => {
-      if (await alreadyInstalledOnAndroid()) return;
-      const dismissedAt = Number(localStorage.getItem('rigr_install_dismissed_at') || 0);
+      if (await alreadyInstalledOnAndroid()) { markAlreadyAdded(); return; }
+      if (!alive || isInstalled()) return;
+      let dismissedAt = 0;
+      try { dismissedAt = Number(localStorage.getItem('rigr_install_dismissed_at') || 0); } catch { /* optional storage */ }
       const waitMs = Math.max(0, dismissedAt + 10 * 60 * 1000 - Date.now());
       if (waitMs > 0) {
-        timer = setTimeout(() => { if (alive) setShow(true); }, waitMs);
+        timer = setTimeout(() => { if (alive && !isInstalled()) setShow(true); }, waitMs);
         return;
       }
       if (alive) setShow(true);
     };
     check();
-    const off = onInstallChange(() => force((x) => x + 1));
+    const off = onInstallChange(() => {
+      if (isInstalled()) { clearTimeout(timer); setShow(false); }
+      force((x) => x + 1);
+    });
     return () => { alive = false; clearTimeout(timer); off(); };
   }, []);
-  if (!show) return null;
+  if (!show || isInstalled()) return null;
   const native = canPromptNatively();
   return (
     <div className={`banner ${withBar ? '' : 'nobar'}`} role="dialog" aria-label={t('Add to home screen')}>
@@ -177,7 +183,7 @@ export function InstallBanner({ withBar = true }) {
       <div className="row wrap-r">
         <button className="btn" onClick={() => { localStorage.setItem('rigr_install_dismissed_at', String(Date.now())); setShow(false); }}>{t('Not now')}</button>
         {native && !isIos() && <button className="btn primary" onClick={async () => { const ok = await installNow(); if (ok) setShow(false); }}>{t('Add')}</button>}
-        {!native && <button className="btn primary" onClick={() => { markAlreadyAdded(); setShow(false); }}>{t('Add')}</button>}
+        {!native && <button className="btn primary" onClick={markAlreadyAdded}>Already added</button>}
       </div>
     </div>
   );

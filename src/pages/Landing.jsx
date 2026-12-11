@@ -79,7 +79,7 @@ export default function Landing() {
       <section className="lp-hero">
         <div className="lp-hero-inner">
           <span className="lp-eyebrow">Verified Partner Benefits</span>
-          <h1 className="lp-title">India’s Largest Heavy Equipment Rental</h1>
+          <h1 className="lp-title">India’s Largest Rental Platform</h1>
           <div className="lp-pill-grid">
             {benefits.map((b) => (
               <div key={b} className="lp-pill">
@@ -182,15 +182,15 @@ export default function Landing() {
           <ol className="lp-steps">
             <li>
               <span className="lp-step-num">1</span>
-              <span>Verify Your Mobile Number On WhatsApp.</span>
+              <span>Verify Number on WhatsApp</span>
             </li>
             <li>
               <span className="lp-step-num">2</span>
-              <span>Choose Your Community Name.</span>
+              <span>Choose Your Name</span>
             </li>
             <li>
               <span className="lp-step-num">3</span>
-              <span>Upload PAN, GST, Cancelled Cheque And Address Proof.</span>
+              <span>Upload GST, PAN &amp; Register</span>
             </li>
           </ol>
         </section>

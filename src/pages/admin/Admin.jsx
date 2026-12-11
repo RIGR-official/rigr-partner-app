@@ -20,7 +20,7 @@ const TABS = [
 ];
 
 export default function Admin() {
-  const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh } = useAuth();
+  const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh, sessionError } = useAuth();
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
   const [registrationOpen, setRegistrationOpen] = useState(false);
@@ -38,7 +38,7 @@ export default function Admin() {
   const counts = { ...otherCounts, chat: heldQueue.failed ? null : heldQueue.rows?.length };
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile || !isStaff) {
-    return <StaffLogin notStaff={!!session && !!profile && !isStaff} />;
+    return <StaffLogin notStaff={!!session && !!profile && !isStaff} sessionError={sessionError} retrySession={refresh} />;
   }
   if (!mfa?.aal2) return <TwoStep mfa={mfa} refresh={refresh} />;
   const allowed = TABS.filter((x) => x[3].includes(profile.role));
@@ -212,7 +212,7 @@ function AdminTabs({ allowed, current, setTab, counts }) {
 }
 
 // ------------------------------------------------------------------ step 1: email and password
-function StaffLogin({ notStaff }) {
+function StaffLogin({ notStaff, sessionError, retrySession }) {
   const [mode, setMode] = useState(DEMO ? 'otp' : 'email'); // 'email' | 'otp'
   const [showPassword, setShowPassword] = useState(false);
   const [f, setF] = useState({ email: '', password: '', mobile: '', code: '', sent: false, trust: false });
@@ -276,6 +276,10 @@ function StaffLogin({ notStaff }) {
   return (
     <AdminAuthFrame title="Admin Login" subtitle={mode === 'email' ? 'Operations Console' : (!f.sent ? 'WhatsApp Verification' : `Code sent to +91${f.mobile.replace(/\D/g, '').slice(-10)}`)}>
         <div className="auth-card stack admin-auth-step">
+          {sessionError && <div className="field-error" role="alert">
+            <p>{sessionError}</p>
+            <button type="button" className="btn small" onClick={retrySession}>Retry session check</button>
+          </div>}
           {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
           {resetComplete && <div className="alert-ok small" role="status">Password updated. Sign in with your new password.</div>}
           {true && (

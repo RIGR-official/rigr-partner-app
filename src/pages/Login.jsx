@@ -9,7 +9,7 @@ import { Brand, DemoFlag } from '../components/ui.jsx';
 
 export default function Login() {
   useLang();
-  const { session, profile, loading } = useAuth();
+  const { session, profile, loading, sessionError, refresh } = useAuth();
   const [sp] = useSearchParams();
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
@@ -93,6 +93,10 @@ export default function Login() {
       </section>
       <main className="auth-main">
         <div className="auth-card stack">
+          {sessionError && <div className="field-error" role="alert">
+            <p>{sessionError}</p>
+            <button type="button" className="btn small" onClick={refresh}>Retry session check</button>
+          </div>}
           {loc.state?.passwordResetComplete && <div className="alert-ok" role="status">Your password was updated. Sign in with the new password.</div>}
           {!sp.get('join') && <div className="login-method-switch" role="tablist" aria-label="Login method">
             <button type="button" role="tab" aria-selected={method === 'email'} className={method === 'email' ? 'active' : ''} onClick={() => { setMethod('email'); setErr(''); }}>Email &amp; Password</button>
