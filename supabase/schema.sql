@@ -44,6 +44,7 @@ create table if not exists profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   mobile text unique,
   contact_mobile text,
+  registration_consent_at timestamptz,
   city text,
   business_name text,
   pan text,
@@ -68,6 +69,7 @@ create table if not exists kyc_documents (
   owner_id uuid not null references profiles(id) on delete cascade,
   kind text not null check (kind in ('pan','gst','cheque','address')),
   path text not null,
+  original_name text,
   created_at timestamptz not null default now()
 );
 

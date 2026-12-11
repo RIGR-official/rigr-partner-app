@@ -20,6 +20,7 @@ export async function POST(req) {
     if (!businessName || businessName.length > 160) return fail(400, 'Enter a valid business name.');
     if (pan.length > 10 || gstin.length > 15) return fail(400, 'Check the PAN and GSTIN fields.');
     if (!contactMobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
+    if (registration.consent !== true) return fail(400, 'Agree to the privacy policy and usage terms before submitting.');
 
     const sb = sbAdmin();
     stage = 'create Supabase Auth user';
@@ -35,7 +36,7 @@ export async function POST(req) {
     if (authError || !created?.user) {
       const code = String(authError?.code || '').toLowerCase();
       const message = String(authError?.message || '').toLowerCase();
-      console.error('Vendor Auth creation failed', { status: authError?.status, code: authError?.code, message: authError?.message });
+      console.error('Vendor Auth creation failed', { name: authError?.name, status: authError?.status, code: authError?.code, cause: authError?.originalError?.cause?.code });
       if (['email_exists', 'user_already_exists'].includes(code) || /already (registered|exists|been registered)/.test(message)) {
         return fail(409, 'An account already uses this email. Try logging in or use Forgot password.');
       }
@@ -45,8 +46,11 @@ export async function POST(req) {
       if (['invalid_email', 'email_address_invalid'].includes(code) || /invalid email/.test(message)) {
         return fail(400, 'Supabase rejected this email address. Check that it is valid and try again.');
       }
+      if (authError?.status === 401 || authError?.status === 403) {
+        return fail(503, 'Supabase Auth refused the server credentials. Check the Supabase URL and service role key in Vercel.');
+      }
       if (!authError?.status && !authError?.code) {
-        return fail(503, 'Could not reach Supabase Auth. Check the Supabase URL and service role key configured for this Vercel deployment.');
+        return fail(503, 'The server could not connect to Supabase Auth. Please try again shortly.');
       }
       const safeCode = code ? ` (code: ${code})` : '';
       return fail(authError?.status === 400 || authError?.status === 422 ? 400 : 503,
@@ -57,7 +61,8 @@ export async function POST(req) {
     stage = 'insert vendor profile';
     const { error: profileError } = await sb.from('profiles').insert({
       id: userId, mobile: null, contact_mobile: contactMobile, business_name: businessName, pan, gstin, email,
-      role: 'owner', status: 'draft', digest_opt_in: true,
+      role: 'owner', status: 'draft', digest_opt_in: registration.digest_opt_in !== false,
+      registration_consent_at: new Date().toISOString(),
     });
     if (profileError) {
       console.error('Vendor profile insert failed', { code: profileError.code, message: profileError.message });

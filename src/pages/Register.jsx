@@ -11,6 +11,7 @@ import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
 ];
+const ALIAS_DISPLAY_LIMIT = 5;
 const LOCAL_ALIAS_OPTIONS = [
   'BaahubaliBatman', 'BaahubaliHercules', 'BajrangiLeonardo', 'BajrangiHiccup', 'SultanBlackPanther',
   'SultanStoick', 'SinghamBaymax', 'SinghamSplinter', 'KrrishWoody', 'KrrishGibbs', 'MuraliGobber',
@@ -80,7 +81,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address.');
     if (!initialProfile && !createdSession && f.password.length < 8) return setError('Use at least 8 characters for your password.');
     if (!initialProfile && !createdSession && f.password !== f.confirmPassword) return setError('Passwords do not match.');
-    if (!initialProfile && !createdSession && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
+    if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
     if (!normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number.');
     setStep(2);
   };
@@ -91,6 +92,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       setError('Enter a valid 10-digit Indian mobile number.');
       return;
     }
+    if (!initialProfile && !f.consent) {
+      setStep(1);
+      setError('Please agree to the privacy policy and usage terms.');
+      return;
+    }
     setBusy(true); setError('');
     let activeSession = createdSession;
     try {
@@ -98,6 +104,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       if (!activeSession) {
         const signup = await db.auth.vendorSignUp(f.email.trim().toLowerCase(), f.password, {
           business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.trim().toUpperCase(), contact_mobile: contactMobile,
+          consent: f.consent, digest_opt_in: f.digest_opt_in,
         });
         activeSession = signup.session;
         if (!activeSession?.user?.id) throw new Error('Your account could not be opened. Please submit again.');
@@ -113,15 +120,22 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         email: f.email.trim().toLowerCase(), contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
       });
       setProgress('Uploading your documents…');
-      await Promise.all(DOCS.map(async ([kind]) => {
+      const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
+      const uploads = await Promise.allSettled(DOCS.map(async ([kind]) => {
         const file = files[kind];
         if (!file) throw new Error(`Add your ${kind.toUpperCase()} document before submitting.`);
         const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.82);
         if (blob.size > 5 * 1024 * 1024) throw new Error(`${file.name} is over 5 MB after compression. Please choose a smaller file.`);
         const path = await db.upload('owner-docs', `${ownerId}/${kind}-${Date.now()}`, blob);
-        const rows = await db.from('kyc_documents').insert({ owner_id: ownerId, kind, path });
+        const existingDoc = existingDocs.find((doc) => doc.kind === kind);
+        const record = { owner_id: ownerId, kind, path, original_name: file.name };
+        const rows = existingDoc
+          ? await db.from('kyc_documents').update(record, { eq: { id: existingDoc.id, owner_id: ownerId } })
+          : await db.from('kyc_documents').insert(record);
         if (!rows?.length) throw new Error(`Could not save the ${kind.toUpperCase()} document record.`);
       }));
+      const failedUpload = uploads.find((upload) => upload.status === 'rejected');
+      if (failedUpload) throw failedUpload.reason;
       setProgress('Assigning your community name…');
       await db.rpc('claim_alias_by_name', { p_alias: alias });
       setProgress('Sending your application to the admin team…');
@@ -134,7 +148,10 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       if (/community name.*available|username.*available/i.test(message)) setStep(3);
     } finally { setBusy(false); setProgress(''); }
   };
-  const visibleAliases = LOCAL_ALIAS_OPTIONS.filter((item) => item.toLowerCase().includes(aliasSearch.trim().toLowerCase()));
+  const aliasQuery = aliasSearch.trim().replace(/^@/, '').toLowerCase();
+  const visibleAliases = [...new Set([initialAlias, ...LOCAL_ALIAS_OPTIONS].filter(Boolean))]
+    .filter((item) => item.toLowerCase().includes(aliasQuery))
+    .slice(0, ALIAS_DISPLAY_LIMIT);
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
@@ -150,11 +167,38 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           {!emailLoginReady && <><div><label htmlFor="local-reg-password">Password</label><input id="local-reg-password" type="password" autoComplete="new-password" minLength={8} value={f.password} onChange={setField('password')} /><p className="hint">Use at least 8 characters.</p></div><div><label htmlFor="local-reg-confirm">Confirm password</label><input id="local-reg-confirm" type="password" autoComplete="new-password" minLength={8} value={f.confirmPassword} onChange={setField('confirmPassword')} /></div></>}
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
           {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
-          <button className="btn primary block">Next Page</button>
+          <button className="btn primary block" disabled={!initialProfile && !f.consent}>Next Page</button>
         </form>}
-        {step === 2 && <section className="reg-card stack page-slide"><h1>Business documents</h1><p className="muted">Add one file for each item. Files stay on this page until you submit the final application.</p>{DOCS.map(([kind,label]) => <div key={kind} className={`reg-doc-card ${files[kind] ? 'ok' : ''}`}><div><strong>{label}</strong><div className="small muted">{files[kind]?.name || 'Not selected'}</div></div><label className="btn small">{files[kind] ? 'Change file' : 'Choose file'}<input className="sr" type="file" accept="image/*,application/pdf" onChange={(event) => setFiles((current) => ({ ...current, [kind]: event.target.files?.[0] || null }))} /></label></div>)}<div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!DOCS.every(([kind]) => files[kind])} onClick={() => setStep(3)}>Next Page</button></div></section>}
-        {step === 3 && <section className="reg-card stack page-slide"><h1>Choose your community username</h1><label htmlFor="local-alias-search">Search usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} /><div className="alias-list" role="radiogroup" aria-label="Community usernames">{[...new Set([initialAlias, ...visibleAliases].filter(Boolean))].map((item) => <button key={item} type="button" role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => setAlias(item)}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div><div className="row"><BackBtn onClick={() => setStep(2)} /><button className="btn primary grow" disabled={!alias} onClick={() => setStep(4)}>Next Page</button></div></section>}
-        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>Your account and documents will be sent to RIGR for admin review when you submit. You cannot access the app until an admin approves your application.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button className="btn primary grow" disabled={busy} onClick={submitApplication}>{busy ? 'Sending for review…' : 'Send for admin review'}</button></div></section>}
+        {step === 2 && (
+          <section className="reg-card stack page-slide">
+            <h1>Business documents</h1>
+            <p className="muted">Add one file for each item. Files stay on this page until you submit the final application.</p>
+            {DOCS.map(([kind, label]) => {
+              const file = files[kind];
+              const action = file ? 'Replace' : 'Upload';
+              return (
+                <div key={kind} className={`reg-doc-card ${file ? 'ok' : ''}`}>
+                  <div className="reg-doc-details">
+                    <strong>{label}</strong>
+                    <div className="small muted">{file?.name || 'Not selected'}</div>
+                  </div>
+                  <label className="btn small reg-doc-upload">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
+                    {action}
+                    <input className="sr" type="file" accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
+                      const selected = event.currentTarget.files?.[0];
+                      if (selected) setFiles((current) => ({ ...current, [kind]: selected }));
+                      event.currentTarget.value = '';
+                    }} />
+                  </label>
+                </div>
+              );
+            })}
+            <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!DOCS.every(([kind]) => files[kind])} onClick={() => setStep(3)}>Next Page</button></div>
+          </section>
+        )}
+        {step === 3 && <section className="reg-card stack page-slide"><h1>Choose your community username</h1><label htmlFor="local-alias-search">Search usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} /><div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => setAlias(item)}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div><div className="row"><BackBtn onClick={() => setStep(2)} /><button className="btn primary grow" disabled={!alias} onClick={() => setStep(4)}>Next Page</button></div></section>}
+        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>Your account and documents will be sent to RIGR for admin review when you submit. You cannot access the app until an admin approves your application.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy} onClick={submitApplication}><span>{busy ? 'Sending for review…' : 'Submit'}</span></button></div></section>}
       </main>
     </div>
   );
@@ -246,7 +290,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     try {
       const signup = await db.auth.vendorSignUp(email, password, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
-        gstin: details.gstin.trim().toUpperCase(), mobile: null,
+        gstin: details.gstin.trim().toUpperCase(), mobile: null, consent,
       });
       const id = signup?.user?.id || signup?.session?.user?.id;
       if (!signup?.session || !id) throw new Error('The account was created but could not be signed in. Please try logging in.');
@@ -287,10 +331,10 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     <div><label htmlFor="register-confirm-password">Confirm password</label><input id="register-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></div>
     <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
     {error && <div className="field-error" role="alert">{error}</div>}
-    {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
-    {sent && !verifiedId && <button className="btn primary block" disabled={busy || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
-    {verifiedId && <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Continue registration'}</button>}
-    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy} onClick={registerByEmail}>{busy ? 'Saving and continuing…' : 'Next Page'}</button>}
+    {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0 || !consent} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
+    {sent && !verifiedId && <button className="btn primary block" disabled={busy || !consent || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
+    {verifiedId && <button className="btn primary block" disabled={busy || !consent}>{busy ? 'Saving…' : 'Continue registration'}</button>}
+    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy || !consent} onClick={registerByEmail}>{busy ? 'Saving and continuing…' : 'Next Page'}</button>}
     <BackBtn to="/login" label="Back to login" />
   </form></div></main></div>;
 }
@@ -426,7 +470,7 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
       {!profile.business_name && (<label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
       {err.consent && <p className="field-error">{err.consent}</p>}
       {err.form && <p className="field-error" role="alert">{err.form}</p>}
-      <button className="btn primary block" disabled={busy}>{t('Continue')}</button>
+      <button className="btn primary block" disabled={busy || (!profile.business_name && !f.consent)}>{t('Continue')}</button>
     </form>
   );
 }
@@ -480,7 +524,7 @@ function Alias({ profile, refresh, saveAlias, updateLocalProfile, back, next }) 
   useEffect(() => { db.rpc('offer_aliases').then(setOffers).catch((e) => setErr(e.message)); }, []);
   const more = async () => {
     setBusy(true);
-    try { const r = await db.rpc('more_aliases'); setFresh(r.length - offers.length); setOffers(r); updateLocalProfile({ alias_refreshes: (profile.alias_refreshes || 0) + 1 }); } catch (e) { setErr(e.message); }
+    try { const r = await db.rpc('more_aliases'); setFresh(r.length - offers.length); setOffers(r); if (!r.slice(0, ALIAS_DISPLAY_LIMIT).some((offer) => offer.id === sel)) setSel(null); updateLocalProfile({ alias_refreshes: (profile.alias_refreshes || 0) + 1 }); } catch (e) { setErr(e.message); }
     setBusy(false);
   };
   const choose = async () => {
@@ -497,7 +541,7 @@ function Alias({ profile, refresh, saveAlias, updateLocalProfile, back, next }) 
       {offers && offers.length === 0 && <div className="alert-warn" role="alert"><strong>More Names Coming.</strong> Your details are saved. Please come back soon.</div>}
       {!offers ? <Spinner /> : (
         <div className="alias-list" role="radiogroup" aria-label="Community names">
-          {offers.map((o, i) => (
+          {offers.slice(0, ALIAS_DISPLAY_LIMIT).map((o, i) => (
             <button key={o.id} type="button" role="radio" aria-checked={sel === o.id} className={`alias-opt ${sel === o.id ? 'sel' : ''} ${i < fresh ? 'new' : ''}`} onClick={() => setSel(o.id)}>
               <span aria-hidden="true">{sel === o.id ? '◉' : '○'}</span>{o.alias}
             </button>
@@ -505,7 +549,7 @@ function Alias({ profile, refresh, saveAlias, updateLocalProfile, back, next }) 
         </div>
       )}
       {err && <div className="field-error" role="alert">{err}</div>}
-      <button className="btn block" disabled={busy || left <= 0 || !offers} onClick={more}>{left > 0 ? `Show 3 more (${left} left)` : 'No more refreshes. Pick any of your 9 names.'}</button>
+      <button className="btn block" disabled={busy || left <= 0 || !offers} onClick={more}>{left > 0 ? `Refresh Names (${left} left)` : 'No more refreshes. Pick a name above.'}</button>
       <div className="row"><BackBtn onClick={back} /><button className="btn primary grow" disabled={!sel || busy} onClick={choose}>Confirm name</button></div>
     </div>
   );
