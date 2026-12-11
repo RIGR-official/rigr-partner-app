@@ -6,7 +6,8 @@ test('the password route reports two and one attempts left and stops a locked re
   process.env.SUPABASE_URL = 'https://password-test.invalid';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-backend-key';
   process.env.SUPABASE_AUTH_SECRET_KEY = 'sb_secret_test';
-  process.env.OTP_PEPPER = 'test-pepper';
+  process.env.VERCEL_ENV = 'production';
+  delete process.env.OTP_PEPPER;
 
   let failures = 0;
   let authRequests = 0;

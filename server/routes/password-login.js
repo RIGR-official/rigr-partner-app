@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
+import { createHmac, randomUUID } from 'node:crypto';
+import { env, fail, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
 
 export async function POST(req) {
   let stage = 'validate request';
@@ -13,13 +13,16 @@ export async function POST(req) {
     const ip = ipOf(req);
     if (!throttle(`password-login:${ip}`, 250, 60e3)) return fail(429, 'Too many sign-in requests. Please wait and try again.');
     const key = env('SUPABASE_AUTH_SECRET_KEY').trim() || env('VITE_SUPABASE_ANON_KEY').trim();
+    const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY').trim();
     stage = 'check server configuration';
-    if (!key || !env('SUPABASE_URL').trim()) {
-      console.error('Password sign-in configuration missing', { stage });
+    if (!key || !serviceKey || !env('SUPABASE_URL').trim()) {
+      console.error('Password sign-in configuration missing', {
+        authKey: !key, serviceRoleKey: !serviceKey, supabaseUrl: !env('SUPABASE_URL').trim(),
+      });
       return fail(503, 'Password sign-in is unavailable. The server authentication settings need attention.');
     }
     const url = new URL('/auth/v1/token?grant_type=password', env('SUPABASE_URL'));
-    const subject = hmac(`password-login:${email}`);
+    const subject = createHmac('sha256', env('OTP_PEPPER') || serviceKey).update(`password-login:${email}`).digest('hex');
     const attempt = randomUUID();
     const reserve = (result) => sbAdmin().rpc('rigr_password_attempt', {
       p_subject: subject, p_attempt: attempt, p_result: result,
