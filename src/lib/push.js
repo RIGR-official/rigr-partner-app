@@ -9,12 +9,18 @@ const b64ToU8 = (b64) => {
 
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 export const pushPermission = () => (pushSupported() ? Notification.permission : 'unsupported');
+const usesServerKey = (subscription, key) => {
+  const existing = subscription.options?.applicationServerKey;
+  if (!existing) return true;
+  const bytes = new Uint8Array(existing);
+  return bytes.length === key.length && bytes.every((byte, i) => byte === key[i]);
+};
 
 export async function hasPhonePush(userId) {
   if (DEMO || !VAPID_PUBLIC_KEY || pushPermission() !== 'granted') return false;
   const registration = await navigator.serviceWorker.getRegistration();
   const subscription = await registration?.pushManager.getSubscription();
-  if (!subscription) return false;
+  if (!subscription || !usesServerKey(subscription, b64ToU8(VAPID_PUBLIC_KEY.trim()))) return false;
   const rows = await db.from('push_subscriptions').select({ eq: { user_id: userId, endpoint: subscription.endpoint }, limit: 1 });
   return rows.length > 0;
 }
@@ -38,31 +44,22 @@ export async function enablePush(userId) {
   }
   const applicationServerKey = b64ToU8(VAPID_PUBLIC_KEY.trim());
   let sub = await reg.pushManager.getSubscription();
-  const oldKey = sub?.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
-  if (oldKey && (oldKey.length !== applicationServerKey.length || oldKey.some((byte, i) => byte !== applicationServerKey[i]))) {
+  if (sub && !usesServerKey(sub, applicationServerKey)) {
     await sub.unsubscribe();
     sub = null;
   }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
   const { endpoint, keys } = sub.toJSON();
   const eq = { user_id: userId, endpoint };
-  const rows = await db.from('push_subscriptions').select({ eq, limit: 1 });
-  if (rows.length) await db.from('push_subscriptions').update({ keys }, { eq });
-  else await db.from('push_subscriptions').insert({ ...eq, keys });
-  return { ok: true };
-}
-
-export async function sendMobileNotification(title, body, { url = '/app/me', urgent = false } = {}) {
-  if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const registrations = db.from('push_subscriptions');
+  const rows = await registrations.select({ eq, limit: 1 });
+  if (rows.length) return { ok: true };
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.ready;
-      if (reg?.showNotification) {
-        await reg.showNotification(title, { body, data: { url, urgent }, requireInteraction: !!urgent, tag: urgent ? 'rigr-urgent' : undefined });
-        return;
-      }
-    }
-    const note = new Notification(title, { body, requireInteraction: !!urgent, tag: urgent ? 'rigr-urgent' : undefined });
-    note.onclick = () => { note.close(); window.location.assign(url); };
-  } catch { /* ignore notification errors */ }
+    const [saved] = await registrations.insert({ ...eq, keys });
+    if (!saved?.id) throw new Error('Device subscription could not be confirmed.');
+  } catch (error) {
+    // Another window may have completed the same device registration first.
+    if (!(await registrations.select({ eq, limit: 1 })).length) throw error;
+  }
+  return { ok: true };
 }

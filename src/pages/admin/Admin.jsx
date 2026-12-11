@@ -276,50 +276,41 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
   }
 
   return (
-    <AdminAuthFrame title="Admin Login" subtitle={mode === 'email' ? 'Operations Console' : (!f.sent ? 'WhatsApp Verification' : `Code sent to +91${f.mobile.replace(/\D/g, '').slice(-10)}`)}>
-        <div className="auth-card stack admin-auth-step">
+    <AdminAuthFrame title="Welcome back, Admin" subtitle="Sign in to manage your fleet network.">
+        <div className="staff-signin-card stack">
           {sessionError && <div className="field-error" role="alert">
             <p>{sessionError}</p>
             <button type="button" className="btn small" onClick={retrySession}>Retry session check</button>
           </div>}
           {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
           {resetComplete && <div className="alert-ok small" role="status">Password updated. Sign in with your new password.</div>}
-          {true && (
-            <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: 12 }}>
-              <div aria-hidden="true" style={{ position: 'absolute', top: 4, bottom: 4, left: 4, width: 'calc(50% - 4px)', borderRadius: 9, background: '#fff', boxShadow: '0 1px 3px rgba(15,23,42,0.08)', transform: mode === 'email' ? 'translateX(0%)' : 'translateX(100%)', transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)' }} />
-              <button type="button" onClick={() => { setMode('email'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'email' ? '#0f172a' : '#000', transition: 'color 0.2s ease' }}>Email &amp; Password</button>
-              <button type="button" onClick={() => { setMode('otp'); setErr(''); }} style={{ position: 'relative', zIndex: 1, padding: '.45rem', borderRadius: 9, border: 'none', fontWeight: 700, cursor: 'pointer', background: 'transparent', color: mode === 'otp' ? '#0f172a' : '#000', transition: 'color 0.2s ease' }}>Mobile &amp; OTP</button>
+            <div className="staff-signin-tabs" role="group" aria-label="Sign-in method">
+              <button type="button" aria-pressed={mode === 'email'} disabled={busy} onClick={() => { setMode('email'); setErr(''); }}>Email &amp; Pass</button>
+              <button type="button" aria-pressed={mode === 'otp'} disabled={busy} onClick={() => { setMode('otp'); setErr(''); }}>Mobile &amp; OTP</button>
             </div>
-          )}
           {DEMO && <div className="alert-ok small">Demo Admin: <strong>9999900000</strong> · Super Admin: <strong>9999900001</strong> · Code: <strong>123456</strong></div>}
-          <div style={{ overflow: 'hidden' }}>
-            <div style={{ display: 'flex', width: '200%', transform: mode === 'email' ? 'translateX(0%)' : 'translateX(-50%)', transition: 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)' }}>
-              {(
-                <form onSubmit={submitEmail} className="stack" style={{ width: '50%', flexShrink: 0, paddingRight: 2 }}>
-                  <div><label htmlFor="ae">Email</label><input id="ae" type="email" autoComplete="username" placeholder="admin@rigr.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-                  <div><label htmlFor="ap">Password</label><div className="password-field"><input id="ap" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.2 0 8.7 4 10 8a12.7 12.7 0 0 1-2.3 4.1M6.2 6.2C4.4 7.4 3.2 9.2 2 12c1.3 4 4.8 8 10 8 1.4 0 2.7-.3 3.9-.8" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>}</button></div></div>
+              {mode === 'email' ? (
+                <form key="email" onSubmit={submitEmail} className="stack staff-signin-email">
+                  <div><label htmlFor="ae">Work email</label><input id="ae" type="email" autoComplete="username" placeholder="admin@rigr.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+                  <div><div className="staff-signin-label"><label htmlFor="ap">Password</label><button type="button" className="staff-signin-forgot" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button></div><div className="password-field"><input id="ap" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.2 0 8.7 4 10 8a12.7 12.7 0 0 1-2.3 4.1M6.2 6.2C4.4 7.4 3.2 9.2 2 12c1.3 4 4.8 8 10 8 1.4 0 2.7-.3 3.9-.8" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>}</button></div></div>
                   {err && <div className="field-error" role="alert">{err}</div>}
-                  <button type="button" className="btn small recovery-nav-button recovery-nav-forgot" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button>
-                  <button className="btn primary block" disabled={busy}>{busy ? '...' : 'Continue'}</button>
+
+                  <button className="btn primary block" disabled={busy}>{busy ? 'Signing in…' : 'Sign In to Console'} <span aria-hidden="true">→</span></button>
                 </form>
-              )}
-              <form onSubmit={f.sent ? verifyOtp : sendOtp} className="stack" style={{ width: '50%', flexShrink: 0, paddingLeft: 2 }}>
+              ) : (
+              <form key="otp" onSubmit={f.sent ? verifyOtp : sendOtp} className="stack staff-signin-otp">
                 <div>
                   <label htmlFor="am">Mobile number</label>
                   <div className="auth-phone-wrap">
                     <span className="auth-cc">+91</span>
-                    <input id="am" type="tel" inputMode="numeric" placeholder="98XXXXXXXX" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} />
+                    <input id="am" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} />
                   </div>
                 </div>
-                {f.sent && <div><label htmlFor="ac">6-digit code</label><input id="ac" className="auth-otp-input" inputMode="numeric" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} autoFocus /></div>}
+                {f.sent && <div><label htmlFor="ac">6-digit WhatsApp code</label><input id="ac" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} autoFocus /></div>}
                 {err && <div className="field-error" role="alert">{err}</div>}
                 <button className="btn primary block" disabled={busy}>{busy ? '...' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
               </form>
-            </div>
-          </div>
-          <div className="auth-foot" style={{ display: 'flex', justifyContent: 'center', paddingTop: '.5rem', borderTop: '1px solid #f1f5f9' }}>
-            <Link to="/login" style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', padding: '.45rem .95rem', borderRadius: 999, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '.82rem', fontWeight: 600, textDecoration: 'none' }}>Login</Link>
-          </div>
+              )}
         </div>
     </AdminAuthFrame>
   );
@@ -357,22 +348,22 @@ function TwoStep({ mfa, refresh }) {
     setBusy(false);
   };
   return (
-    <main className="wrap nobar stack admin-auth-step" style={{ maxWidth: 420, margin: '0 auto', paddingTop: '2rem' }}>
-      <DemoFlag />
-      <h1>Two-step verification</h1>
+    <AdminAuthFrame title="Two-step verification" subtitle={enroll ? 'Set up your authenticator app.' : 'Enter the current code from your authenticator app.'}>
+      <div className="staff-signin-card stack">
       {enroll ? (
         <div className="stack">
           <p>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator or similar), then enter the 6-digit code.</p>
           <img alt="QR code to set up the authenticator app" src={enroll.totp?.qr_code} style={{ width: 200, height: 200, background: '#fff' }} />
           <p className="small muted">Cannot scan? Enter this key: <code>{enroll.totp?.secret}</code></p>
         </div>
-      ) : <p>Open your authenticator app and enter the current 6-digit code.</p>}
+      ) : null}
       <form onSubmit={verify} className="stack">
-        <input aria-label="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+        <div><label htmlFor="staff-authenticator-code">6-digit code</label><input id="staff-authenticator-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></div>
         {err && <div className="field-error" role="alert">{err}</div>}
         <button className="btn primary block" disabled={busy || code.length < 6}>Verify</button>
       </form>
-      <button className="linkbtn" onClick={() => db.auth.signOut()}>Use a different account</button>
-    </main>
+      <button type="button" className="staff-signin-forgot" onClick={() => db.auth.signOut()}>Use a different account</button>
+      </div>
+    </AdminAuthFrame>
   );
 }

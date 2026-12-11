@@ -1,8 +1,10 @@
 import { Component, lazy, Suspense, useEffect, useState } from 'react';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
+import { db } from './lib/db.js';
 import { useLang } from './lib/i18n.js';
 import { Brand, DemoFlag, InstallBanner, PolicyFooter, Spinner, TabBar } from './components/ui.jsx';
+import PhonePushReminder from './components/PhonePushReminder.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -56,11 +58,34 @@ function Shell() {
   useLang();
   const { session, profile, loading, isAdmin, isSuperAdmin } = useAuth();
   const loc = useLocation();
+  const navigate = useNavigate();
+  const userId = session?.user?.id;
+  useEffect(() => {
+    if (loading || !userId || profile?.id !== userId || profile.status !== 'approved') return;
+    const params = new URLSearchParams(loc.search);
+    const id = params.get('notification');
+    if (!id) return;
+    let active = true;
+    const markRead = async () => {
+      try {
+        await db.from('notifications').update({ read: true }, { eq: { id, user_id: userId, read: false } });
+        if (!active) return;
+        params.delete('notification');
+        navigate({ pathname: loc.pathname, search: params.toString(), hash: loc.hash }, { replace: true, state: loc.state });
+      } catch { /* Keep the link so an online event or reload can retry. */ }
+    };
+    void markRead();
+    window.addEventListener('online', markRead);
+    return () => {
+      active = false;
+      window.removeEventListener('online', markRead);
+    };
+  }, [loading, userId, profile?.id, profile?.status, loc, navigate]);
   const { rows: unread } = useRows('notifications', { eq: { read: false, user_id: profile?.id || '-' } }, [profile?.id]);
   const inCommunityRoom = loc.pathname.startsWith('/app/community/') && loc.pathname !== '/app/community/fixes';
   const hideTabBar = inCommunityRoom || loc.pathname.startsWith('/app/equipment/') || loc.pathname === '/app/choose-username';
   if (loading) return <div className="wrap"><Spinner /></div>;
-  if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (!session || !profile) return <Navigate to="/login" replace state={{ from: loc.pathname, notificationReturn: new URLSearchParams(loc.search).has('notification') ? loc.pathname + loc.search + loc.hash : undefined }} />;
   if (profile.status !== 'approved') return <Navigate to="/app/status" replace />;
   if ((profile.role === 'admin' || profile.role === 'super_admin') && !profile.alias_id && loc.pathname !== '/app/choose-username') {
     return <Navigate to="/app/choose-username" replace />;
@@ -80,6 +105,7 @@ function Shell() {
         </div>
       </header>
       <main className={`wrap ${hideTabBar ? 'nobar' : ''} ${loc.pathname === '/app/community' ? 'with-community-notice' : ''}`}>
+        {loc.pathname === '/app/equipment' && <PhonePushReminder key={profile.id} userId={profile.id} />}
         <div key={loc.pathname} className="page-flow">
           <PageBoundary resetKey={loc.pathname}>
             <Suspense fallback={<Spinner />}><Outlet /></Suspense>

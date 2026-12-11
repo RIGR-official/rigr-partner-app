@@ -1,16 +1,14 @@
-// "Add to home screen" banner: shown on every third open (3rd, 6th, 9th...), only if the app is not installed.
-const COUNT_KEY = 'rigr_opens';
-const SESSION_KEY = 'rigr_open_counted';
 const DONE_KEY = 'rigr_install_done';
+const DISMISSED_KEY = 'rigr_install_prompt_hidden';
 let deferred = null;
 let installed = false;
+let dismissed = false;
 const subs = new Set();
 
 export const isStandalone = () =>
   (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
   (typeof navigator !== 'undefined' && navigator.standalone === true);
 export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-export const isInAppBrowser = () => /FBAN|FBAV|Instagram|WhatsApp|Line\/|Twitter|LinkedInApp|Snapchat/i.test(navigator.userAgent);
 
 export function initInstall() {
   if (isStandalone()) markAlreadyAdded();
@@ -23,24 +21,20 @@ export function initInstall() {
   window.addEventListener('appinstalled', markAlreadyAdded);
   window.addEventListener('storage', (event) => {
     if (event.key === DONE_KEY && event.newValue === '1') markAlreadyAdded();
+    if (event.key === DISMISSED_KEY && event.newValue === '1') dismissInstallOffer();
   });
 }
 export const onInstallChange = (f) => { subs.add(f); return () => subs.delete(f); };
-export const canPromptNatively = () => !!deferred;
 
-// An "open" is a fresh start of the app (not a tap inside it). Counted once per browser session.
-export function countOpen() {
-  try {
-    if (sessionStorage.getItem(SESSION_KEY)) return Number(localStorage.getItem(COUNT_KEY) || 0);
-    const n = Number(localStorage.getItem(COUNT_KEY) || 0) + 1;
-    localStorage.setItem(COUNT_KEY, String(n));
-    sessionStorage.setItem(SESSION_KEY, '1');
-    return n;
-  } catch { return 0; }
+export function canPromptNatively() {
+  if (!deferred || dismissed || isInstalled()) return false;
+  try { return localStorage.getItem(DISMISSED_KEY) !== '1'; } catch { return true; }
 }
 
-export function shouldShowBanner(openCount) {
-  return !isInstalled() && openCount > 0 && openCount % 3 === 0;
+export function dismissInstallOffer() {
+  dismissed = true;
+  try { localStorage.setItem(DISMISSED_KEY, '1'); } catch { /* ignore */ }
+  subs.forEach((f) => f());
 }
 
 export function isInstalled() {
@@ -56,6 +50,7 @@ export async function installNow() {
     await prompt.prompt();
     const choice = await prompt.userChoice;
     if (choice?.outcome === 'accepted') markAlreadyAdded();
+    else if (choice?.outcome === 'dismissed') dismissInstallOffer();
   } catch { /* A browser can withdraw the install prompt. */ }
   subs.forEach((f) => f());
   return isInstalled();

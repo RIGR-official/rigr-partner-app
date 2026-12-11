@@ -4,7 +4,20 @@ import { BackBtn, Brand } from '../components/ui.jsx';
 import { db } from '../lib/db.js';
 
 function RecoveryFrame({ title, subtitle, children }) {
-  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>{title}</h1><span className="auth-wa-pill">Vendor account</span></div></section><main className="auth-main"><div className="auth-card stack">{subtitle && <p className="muted" style={{ margin: 0 }}>{subtitle}</p>}{children}</div></main></div>;
+  return (
+    <div className="auth-page">
+      <header className="topbar"><Brand /></header>
+      <main className="staff-signin vendor-signin">
+        <div className="staff-signin-shell">
+          <div className="staff-signin-intro">
+            <h1>{title}</h1>
+            <p>{subtitle}</p>
+          </div>
+          <div className="staff-signin-card stack">{children}</div>
+        </div>
+      </main>
+    </div>
+  );
 }
 
 export function ForgotVendorPassword() {
@@ -58,10 +71,11 @@ export function ForgotVendorPassword() {
     code: `If an account uses ${email.trim()}, a code was sent. Check your inbox and spam folder.`,
     password: 'Choose a new password for your vendor account.',
   }[step];
-  return <RecoveryFrame title={step === 'password' ? 'Set a new password' : 'Forgot password?'} subtitle={subtitle}>
-    <form className="stack" onSubmit={submit}>
+  const title = { email: 'Forgot password?', code: 'Verify your email', password: 'Set a new password' }[step];
+  return <RecoveryFrame title={title} subtitle={subtitle}>
+    <form key={step} className="stack" onSubmit={submit}>
       {step === 'email' && <div><label htmlFor="forgot-vendor-email">Registered email</label><input id="forgot-vendor-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>}
-      {step === 'code' && <div><label htmlFor="vendor-recovery-code">Email code</label><input id="vendor-recovery-code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 10))} /></div>}
+      {step === 'code' && <div><label htmlFor="vendor-recovery-code">Email code</label><input id="vendor-recovery-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 10))} /></div>}
       {step === 'password' && <>
         <div><label htmlFor="forgot-vendor-password">New password</label><input id="forgot-vendor-password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} /></div>
         <div><label htmlFor="forgot-vendor-confirm">Confirm new password</label><input id="forgot-vendor-confirm" type="password" autoComplete="new-password" required minLength={8} value={confirmation} onChange={(e) => setConfirmation(e.target.value)} /></div>

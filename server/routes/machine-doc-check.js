@@ -63,9 +63,14 @@ export async function POST(req) {
     const { data: proof } = await sb.from('equipment_proofs').select('id,equipment_id,kind,path').eq('id', proofId).maybeSingle();
     if (!proof || !allowedKinds.has(proof.kind)) return fail(404, 'Document not found.');
     const rejectAndRemove = async (reason) => {
-      await sb.storage.from('machine-photos').remove([proof.path]).catch(() => {});
-      await sb.from('equipment_proofs').delete().eq('id', proof.id).catch(() => {});
-      return json(rejected(reason), 422);
+      const { error: deleteError } = await sb.from('equipment_proofs').delete().eq('id', proof.id);
+      if (deleteError) {
+        console.error('Machine proof cleanup failed', { code: deleteError.code });
+        return fail(503, 'The document check could not be completed. Please try again later.');
+      }
+      const { error: storageError } = await sb.storage.from('machine-photos').remove([proof.path]);
+      if (storageError) console.error('Machine proof storage cleanup failed', { status: storageError.statusCode });
+      return json({ ...rejected(reason), error: reason }, 422);
     };
     const { data: machine } = await sb.from('equipment').select('id,owner_id,make_model,type,year,city,reg_number,serial_number').eq('id', proof.equipment_id).maybeSingle();
     const staff = ['admin', 'super_admin'].includes(ctx.profile.role);
@@ -83,7 +88,7 @@ export async function POST(req) {
     if (!fileUrl) return rejectAndRemove('The document could not be opened for verification.');
     const content = [{ type: 'input_text', text: JSON.stringify({ document_kind: proof.kind.replace(/_pending$/, ''), machine }) }];
     content.push(mime === 'application/pdf'
-      ? { type: 'input_file', file_url: fileUrl, detail: 'high' }
+      ? { type: 'input_file', file_url: fileUrl }
       : { type: 'input_image', image_url: fileUrl, detail: 'high' });
     const res = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST', signal: AbortSignal.timeout(25000),
@@ -95,27 +100,45 @@ export async function POST(req) {
         input: [{ role: 'system', content: [{ type: 'input_text', text: PROMPT }] }, { role: 'user', content }],
         text: { format: { type: 'json_schema', name: 'machine_document_verification', strict: true, schema: OUTPUT_SCHEMA } },
       }),
+    }).catch((error) => {
+      console.error('OpenAI machine document request unavailable', { name: error.name });
+      return null;
     });
+    if (!res) return rejectAndRemove('Document verification is temporarily unavailable. Please try again later.');
     if (!res.ok) {
       let detail = '';
       try { const errorBody = await res.json(); detail = String(errorBody?.error?.code || errorBody?.error?.type || ''); } catch { /* ignore non-JSON errors */ }
       console.error('OpenAI machine document check failed', { status: res.status, code: detail || 'unknown', requestId: res.headers.get('x-request-id') || undefined });
       return rejectAndRemove('The document could not be verified right now. Please try again later.');
     }
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
+    const outputText = data?.output
+      ?.filter((item) => item.type === 'message')
+      .flatMap((item) => item.content || [])
+      .filter((part) => part.type === 'output_text')
+      .map((part) => part.text)
+      .join('');
     let result = null;
-    try { result = JSON.parse(String(data.output_text || '').trim()); } catch { /* strict output should prevent this */ }
-    if (!result || typeof result !== 'object') {
-      console.error('OpenAI machine document check returned no structured result', { requestId: res.headers.get('x-request-id') || undefined });
-      return rejectAndRemove('The document could not be verified. Please upload a clear original file.');
+    try { result = JSON.parse(outputText || ''); } catch { /* Output can be missing on refusals or incomplete responses. */ }
+    if (data?.status !== 'completed' || !result || typeof result !== 'object' || Array.isArray(result)) {
+      console.error('OpenAI machine document check returned no structured result', { status: data?.status, requestId: res.headers.get('x-request-id') || undefined });
+      return rejectAndRemove('Document verification could not finish. Please try again later.');
     }
     const checks = result?.checks || {};
     const names = ['type_and_completeness', 'image_quality', 'no_hidden_fields', 'no_tampering', 'details_match_machine', 'not_expired'];
     const accepted = result?.decision === 'ACCEPT' && names.every((n) => checks[n] === true) && Array.isArray(result.rejection_reasons) && result.rejection_reasons.length === 0;
-    const decision = accepted ? 'ACCEPT' : 'REJECT';
-    const userMessage = accepted ? 'Document verified.' : String(result?.user_message || 'This document could not be verified. Upload a clear, complete, original document.').slice(0, 300);
-    await sb.from('equipment_proofs').update({ ai_decision: decision, ai_reason: accepted ? null : userMessage, backend_verification_required: !!result?.backend_verification_required, ai_checked_at: new Date().toISOString() }).eq('id', proof.id);
-    if (!accepted) { await sb.storage.from('machine-photos').remove([proof.path]); await sb.from('equipment_proofs').delete().eq('id', proof.id); }
-    return json({ ...result, decision, user_message: userMessage, rejection_reasons: accepted ? [] : (result?.rejection_reasons || ['verification_failed']) });
+    if (!accepted) {
+      const reason = String(result.user_message || 'This document could not be verified. Upload a clear, complete, original document.').slice(0, 300);
+      return rejectAndRemove(reason);
+    }
+    const { data: saved, error: saveError } = await sb.from('equipment_proofs')
+      .update({ ai_decision: 'ACCEPT', ai_reason: null, backend_verification_required: !!result.backend_verification_required, ai_checked_at: new Date().toISOString() })
+      .eq('id', proof.id).select('id').maybeSingle();
+    if (saveError) {
+      console.error('Machine proof verification write failed', { code: saveError.code });
+      return rejectAndRemove('The verification result could not be saved. Please try again later.');
+    }
+    if (!saved) return fail(404, 'This document was removed or replaced. Please upload it again.');
+    return json({ ...result, decision: 'ACCEPT', user_message: 'Document verified.', rejection_reasons: [] });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Document verification failed.'); }
 }

@@ -20,7 +20,6 @@ export async function POST(req) {
     if (!ctx) return fail(401, 'Please log in.');
     const { profile, user } = ctx;
     if (profile.status !== 'approved' || !profile.alias_id) return fail(403, 'Your account is not active yet.');
-    if (profile.muted_until && new Date(profile.muted_until) > new Date()) return fail(403, 'You are muted for a while because of the community rules.');
     const sb = sbAdmin();
 
     const b = await readJson(req, 6000);
@@ -114,15 +113,6 @@ export async function POST(req) {
       return fail(503, 'Chat moderation storage is not ready. Check the moderation_events table in Supabase.');
     }
     if (verdict.v === 'block') {
-      if (verdict.c === 'abuse' || verdict.c === 'sexual') {
-        const strikes = (profile.strikes || 0) + 1;
-        const patch = { strikes };
-        if (strikes >= 2) patch.muted_until = new Date(Date.now() + 24 * 3600e3).toISOString();
-        await sb.from('profiles').update(patch).eq('id', user.id);
-        if (strikes === 1) await notifyUser(user.id, 'A reminder about the community rules.', 'warning');
-        if (strikes === 2) await notifyUser(user.id, 'You are muted for 24 hours for breaking the community rules.', 'warning');
-        if (strikes >= 3) await sb.from('audit_log').insert({ actor_id: null, action: 'needs_review', target: user.id });
-      }
       return json({ ok: false, verdict: { v: 'block', c: verdict.c } });
     }
     const status = verdict.v === 'hold' || heldAncestor ? 'held' : 'ok';
@@ -162,15 +152,21 @@ export async function POST(req) {
       return fail(503, 'Chat message saved, but the message limit could not be recorded. Check the post_log table in Supabase.');
     }
 
-    if (status === 'ok' && thread) {
-      const want = new Set([...tagged, thread.author_id, parent?.author_id].filter((x) => x && x !== user.id));
-      const ids = [...want];
-      const [{ data: blockers }, { data: muted }] = await Promise.all([
+    const ids = [...new Set([...tagged, !title && thread?.author_id, parent?.author_id].filter((x) => x && x !== user.id))];
+    if (status === 'ok' && ids.length) {
+      const targetThreadId = title ? id : thread.id;
+      const [{ data: blockers, error: blockError }, { data: muted, error: muteError }] = await Promise.all([
         sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', ids),
-        sb.from('thread_mutes').select('user_id').eq('thread_id', thread.id).in('user_id', ids),
+        sb.from('thread_mutes').select('user_id').eq('thread_id', targetThreadId).in('user_id', ids),
       ]);
-      const skip = new Set([...(blockers || []).map((x) => x.blocker_id), ...(muted || []).map((x) => x.user_id)]);
-      await Promise.all(ids.filter((u) => !skip.has(u)).map((u) => notifyUser(u, tagged.includes(u) && u !== thread.author_id ? 'You were mentioned in a post.' : 'New reply to your post.', 'reply', thread.id)));
+      if (!blockError && !muteError) {
+        const skip = new Set([...(blockers || []).map((x) => x.blocker_id), ...(muted || []).map((x) => x.user_id)]);
+        await Promise.allSettled(ids.filter((u) => !skip.has(u)).map((u) => {
+          const mention = manual.includes(u);
+          return notifyUser(u, mention ? 'You were mentioned in a post.' : 'New reply to your post.',
+            mention ? 'mention' : 'reply', targetThreadId);
+        }));
+      }
     }
     return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
   } catch (e) {

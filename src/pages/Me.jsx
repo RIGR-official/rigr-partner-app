@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
-import { useAuth, useRows } from '../lib/auth.jsx';
+import { useAuth, usePagedRows } from '../lib/auth.jsx';
 import { enablePush, hasPhonePush } from '../lib/push.js';
 import { getLang, setLang, t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
@@ -10,12 +10,13 @@ export default function Me() {
   useLang();
   const { profile, alias, refresh } = useAuth();
   const nav = useNavigate();
-  const { rows: notes, reload } = useRows('notifications', { eq: { user_id: profile.id }, order: ['created_at', false], limit: 20 });
+  const { rows: notes, reload, loadMore, hasMore, loading: notesLoading, error: notesError } = usePagedRows('notifications', { eq: { user_id: profile.id }, order: ['created_at', false] }, 20);
   const displayName = profile.business_name || alias || 'RIGR Member';
   const handle = alias ? `@${alias}` : 'Username unavailable';
   const initials = displayName.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   const [, setToast, toastEl] = useToast();
   const [pushBusy, setPushBusy] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [pushEnabledFor, setPushEnabledFor] = useState(null);
   useEffect(() => {
     let active = true;
@@ -24,7 +25,10 @@ export default function Me() {
     }).catch(() => {});
     return () => { active = false; };
   }, [profile.id]);
-  const markAll = async () => { await db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { user_id: profile.id, read: false } }); reload(); };
+  const markAll = async () => {
+    try { await db.from('notifications').update({ read: true }, { eq: { user_id: profile.id, read: false } }); reload(); }
+    catch { setToast('Could not mark notifications as read.'); }
+  };
   const doPush = async () => {
     setPushBusy(true);
     try {
@@ -49,6 +53,24 @@ export default function Me() {
   };
   const digest = async (e) => { await db.from('profiles').update({ digest_opt_in: e.target.checked }, { eq: { id: profile.id } }); };
   const [confirm, confirmEl] = useConfirm();
+  const clearNotifications = async (id) => {
+    if (clearing) return;
+    if (!id && !(await confirm('Clear all notifications?', 'This permanently deletes your saved notifications, including older ones.', 'Clear all'))) return;
+    setClearing(true);
+    try {
+      const deleted = await db.from('notifications').delete({ eq: { user_id: profile.id, ...(id ? { id } : {}) } });
+      await reload();
+      if (!deleted?.length) {
+        setToast('No notifications were cleared. Refresh and try again.');
+        return;
+      }
+      setToast(id ? 'Notification cleared.' : 'Notifications cleared.');
+    } catch {
+      setToast('Could not clear notifications. Please try again.');
+    } finally {
+      setClearing(false);
+    }
+  };
   const out = async () => {
     const ok = await confirm('Log out?', 'Are you sure you want to log out of RIGR?', 'Log out');
     if (!ok) return;
@@ -86,33 +108,36 @@ export default function Me() {
       </section>
 
       <section className="me-section me-notifications">
-        <div className="me-section-head">
+        <div className="me-section-head row wrap-r">
           <span className="me-label">Notifications <b className="me-count">{(notes || []).filter((n) => !n.read).length}</b></span>
-          {(notes || []).some((n) => !n.read) && (
-            <button type="button" className="me-mark" onClick={markAll}>
-              Mark all read
-            </button>
-          )}
+          {notes?.length > 0 && <div className="row wrap-r">
+            {notes.some((n) => !n.read) && <button type="button" className="me-mark" disabled={clearing} onClick={markAll}>Mark all read</button>}
+            <button type="button" className="me-mark" disabled={clearing} onClick={() => clearNotifications()}>{clearing ? 'Clearing…' : 'Clear all'}</button>
+          </div>}
         </div>
         {!notes ? null : (() => {
-          const visibleNotes = notes.filter((n) => !(n.read && n.read_at && Date.now() - new Date(n.read_at).getTime() > 24 * 3600 * 1000));
-          return visibleNotes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
+          return notes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
             <div className="me-note-list">
-              {visibleNotes.map((n) => (
+              {notes.map((n) => (
+                <div className="me-note-row" key={n.id}>
                 <Link
-                  key={n.id}
-                  to={n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : '/app/equipment'}
-                  onClick={() => { if (!n.read) db.from('notifications').update({ read: true, read_at: new Date().toISOString() }, { eq: { id: n.id } }).catch(() => {}); }}
+                  to={(n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : n.kind?.startsWith('request_') ? '/app/parking' : '/app/equipment') + (n.read ? '' : '?notification=' + encodeURIComponent(n.id))}
                   className={`me-note ${n.read ? 'is-read' : ''}`}
                 >
                   <span className="me-note-dot">●</span>
                   <span className="me-note-body"><strong>{n.text}</strong><small>{n.kind || 'RIGR update'}</small></span>
                   <span className="me-note-time">{fmtDate(n.created_at)}</span>
                 </Link>
+                <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.text}`} disabled={clearing} onClick={() => clearNotifications(n.id)}>Clear</button>
+                </div>
               ))}
             </div>
           );
         })()}
+        {notesError && <button type="button" className="me-mark" onClick={reload}>Retry notifications</button>}
+        {notes?.length > 0 && hasMore && <button type="button" className="me-mark" disabled={notesLoading} onClick={loadMore}>
+          {notesLoading ? 'Loading…' : 'Load older notifications'}
+        </button>}
         {pushEnabledFor === profile.id
           ? <p className="small muted" role="status">Phone notifications are on for this device.</p>
           : <button className="me-push" onClick={doPush} disabled={pushBusy}>{pushBusy ? 'Turning on notifications…' : 'Turn On Phone Notifications'}</button>}

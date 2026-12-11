@@ -100,6 +100,19 @@ export async function audit(actor_id, action, target, { timeoutMs } = {}) {
   }
 }
 
+function trustedPushEndpoint(endpoint) {
+  try {
+    const url = new URL(endpoint);
+    const host = url.hostname;
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password
+      && (host === 'fcm.googleapis.com' || [
+        'push.services.mozilla.com', 'push.apple.com', 'notify.windows.com',
+      ].some((domain) => host === domain || host.endsWith(`.${domain}`)));
+  } catch {
+    return false;
+  }
+}
+
 // Web push with generic wording only. Failures never break the caller.
 export async function pushTo(userId, title, body, url = '/app/me') {
   try {
@@ -117,7 +130,7 @@ export async function pushTo(userId, title, body, url = '/app/me') {
       console.error('Web push subscription lookup failed', { code: error.code });
       return;
     }
-    await Promise.all((subs || []).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url }), { timeout: 5000, vapidDetails }).catch(async (e) => {
+    await Promise.all((subs || []).filter((s) => trustedPushEndpoint(s.endpoint)).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url }), { timeout: 5000, TTL: 86400, urgency: 'high', vapidDetails }).catch(async (e) => {
       if (e.statusCode === 404 || e.statusCode === 410) await sbAdmin().from('push_subscriptions').delete().eq('id', s.id);
       else console.error('Web push delivery failed', { status: e.statusCode, code: e.code });
     })));
@@ -125,10 +138,23 @@ export async function pushTo(userId, title, body, url = '/app/me') {
     console.error('Web push setup failed', { name: error.name, code: error.code });
   }
 }
-export async function notifyUser(userId, text, kind = 'status', refId = null) {
-  const { error } = await sbAdmin().from('notifications').insert({ user_id: userId, kind, ref_id: refId, text });
-  if (error) console.error('In-app notification insert failed', { code: error.code });
-  await pushTo(userId, 'RIGR', text, refId && kind === 'reply' ? `/app/community/t/${refId}` : '/app/me');
+export async function notifyUser(userId, text, kind = 'status', refId = null, eventKey = null) {
+  const table = sbAdmin().from('notifications');
+  const record = { user_id: userId, kind, ref_id: refId, text };
+  const result = eventKey
+    ? await table.upsert({
+      ...record,
+      id: crypto.createHash('sha256').update(`rigr-notification:${userId}:${eventKey}`).digest('hex').slice(0, 32),
+    }, { onConflict: 'id', ignoreDuplicates: true }).select('id')
+    : await table.insert(record).select('id');
+  if (result.error) {
+    console.error('In-app notification insert failed', { code: result.error.code, kind });
+    return false;
+  }
+  if (!result.data?.length) return true;
+  const url = refId && ['reply', 'mention'].includes(kind) ? `/app/community/t/${refId}` : '/app/me';
+  await pushTo(userId, 'RIGR', text, url + '?notification=' + encodeURIComponent(result.data[0].id));
+  return true;
 }
 
 export async function whatsappTemplate(to, template, params, { button = false, lang = 'en' } = {}) {

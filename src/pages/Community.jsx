@@ -10,7 +10,6 @@ import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTabl
 import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.js';
 import { hasPersonalInfo } from '../../shared/normalize.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
-import { sendMobileNotification } from '../lib/push.js';
 
 const MAX = 500;
 const pendingChannelOpens = new Map();
@@ -567,7 +566,7 @@ export function ChannelEntry() {
       <div className="thread-toolbar"><BackBtn to={`/app/community/${roomId}`} label="Back" /></div>
       <ChannelHeading channel={title} />
       {!empty && <div className="channel-entry-status" role="status">
-        {error ? <><span>{error}</span><button type="button" className="btn small" onClick={() => setAttempt((n) => n + 1)}>Try again</button></> : <><Spinner /><span>Opening chat…</span></>}
+        {error ? <><span role="alert">{error}</span><button type="button" className="btn small" onClick={() => setAttempt((n) => n + 1)}>Try again</button></> : <><Spinner /><span>Opening chat…</span></>}
       </div>}
       {empty && roomId === 'general' && MACHINE_CHANNELS.includes(title) && (
         <div className="tw-composer-dock">
@@ -740,11 +739,6 @@ export function ThreadView() {
     await reloadMsgs();
     setPending((p) => p.filter((x) => x.key !== key));
     if (res.verdict?.v === 'hold') setToast('Sent for review.');
-    else {
-      if (tagged?.length > 0) {
-        sendMobileNotification('RIGR Community', `${profile.alias || 'Someone'} mentioned you in a chat`, { url: `/app/community/t/${threadId}` });
-      }
-    }
     return res;
   };
 

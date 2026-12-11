@@ -19,11 +19,25 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data.json(); } catch { /* ignore */ }
   const urgent = d.urgent === true || d.kind === 'breakdown';
-  e.waitUntil(self.registration.showNotification(d.title || 'RIGR', { body: d.body || 'You have a new update.', icon: '/icons/icon-192.png', badge: '/icons/favicon-32x32.png', data: { url: d.url || '/app/me', urgent }, requireInteraction: urgent, tag: urgent ? 'rigr-urgent' : undefined }));
+  e.waitUntil(self.registration.showNotification(d.title || 'RIGR', { body: d.body || 'You have a new update.', icon: '/icons/icon-192.png', badge: '/icons/favicon-32x32.png', data: { url: d.url || '/app/me' }, requireInteraction: false, tag: urgent ? 'rigr-urgent' : undefined }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const rawUrl = e.notification.data?.url;
-  const url = typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/app/me';
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => { const c = cs.find((x) => x.url.includes(self.location.origin)); if (c) { c.navigate(url); return c.focus(); } return self.clients.openWindow(url); }));
+  let url = new URL('/app/me', self.location.origin);
+  try {
+    const target = new URL(rawUrl, self.location.origin);
+    if (target.origin === self.location.origin && target.pathname.startsWith('/app/')) url = target;
+  } catch { /* Use the inbox. */ }
+  e.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window' });
+    const client = clients.find((item) => new URL(item.url).origin === url.origin);
+    if (client) {
+      try {
+        const target = await client.navigate(url.href);
+        if (target) return await target.focus();
+      } catch { /* Open a new window if the existing one cannot be used. */ }
+    }
+    return self.clients.openWindow(url.href);
+  })());
 });

@@ -601,6 +601,7 @@ create trigger equipment_guard before update on equipment for each row execute f
 
 alter table equipment add column if not exists disabled_by_admin boolean not null default false;
 alter table equipment add column if not exists disabled_by_owner boolean not null default false;
+alter table equipment add column if not exists next_available_date date;
 create or replace function guard_equipment_availability() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare staff boolean := is_staff(array['admin']) or coalesce(auth.role() = 'service_role', false);
@@ -792,8 +793,17 @@ drop policy if exists n_own on notifications;
 create policy n_own on notifications for select using (user_id = auth.uid());
 drop policy if exists n_own_update on notifications;
 create policy n_own_update on notifications for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke delete on public.notifications from public, anon;
+grant delete on public.notifications to authenticated;
+drop policy if exists n_own_delete on public.notifications;
+create policy n_own_delete on public.notifications for delete to authenticated using (user_id = (select auth.uid()));
 drop policy if exists ps_own on push_subscriptions;
-create policy ps_own on push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy ps_own on push_subscriptions for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create index if not exists push_subscriptions_user_id_idx on push_subscriptions (user_id);
+revoke all on push_subscriptions from public, anon;
+grant select, insert, update, delete on push_subscriptions to authenticated;
+grant select, delete on push_subscriptions to service_role;
 
 drop policy if exists enq_admin on enquiry_weekly;
 create policy enq_admin on enquiry_weekly for all using (is_staff(array['admin'])) with check (is_staff(array['admin']));
@@ -1352,5 +1362,8 @@ drop trigger if exists parking_request_location_guard on public.parking_requests
 create trigger parking_request_location_guard
 before insert or update of location_id, state, pincode on public.parking_requests
 for each row execute function public.validate_parking_request_location();
+
+create index if not exists notifications_created_at_idx
+  on public.notifications (created_at);
 
 notify pgrst, 'reload schema';

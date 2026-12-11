@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { BackBtn, Brand, DemoFlag } from '../../components/ui.jsx';
 import { db } from '../../lib/db.js';
 
@@ -7,19 +8,16 @@ export function AdminAuthFrame({ title, subtitle, children }) {
     <div className="auth-page">
       <DemoFlag />
       <header className="topbar"><Brand admin /></header>
-      <section className="auth-banner">
-        <div className="auth-banner-inner">
-          <div className="auth-banner-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z" />
-              <path d="M9 12l2 2 4-4" />
-            </svg>
+      <main className="staff-signin">
+        <div className="staff-signin-shell">
+          <div className="staff-signin-intro">
+            <h1>{title}</h1>
+            <p>{subtitle}</p>
           </div>
-          <h1>{title}</h1>
-          <span className="auth-wa-pill">{subtitle}</span>
+          {children}
+          <footer className="staff-signin-footer"><span>Encrypted session</span><Link to="/login">Vendor login</Link></footer>
         </div>
-      </section>
-      <main className="auth-main">{children}</main>
+      </main>
     </div>
   );
 }
@@ -115,7 +113,7 @@ export function AdminPasswordRecovery({ initialEmail, onBack }) {
 
   return (
     <AdminAuthFrame title="Reset admin password" subtitle={stepTitle}>
-      <div key={step} className="auth-card stack admin-auth-step admin-password-recovery">
+      <div key={step} className="staff-signin-card stack admin-auth-step admin-password-recovery">
         {step === 'email' && (
           <form className="stack" onSubmit={verifyEmail}>
             <div className="admin-recovery-email">

@@ -518,6 +518,19 @@ export const demo = {
       return { approved: true };
     }
     if (name === 'notify') {
+      if (body.receipt) {
+        const { type, event } = body.receipt;
+        if (!['parking', 'operator', 'technician'].includes(type) || !['received', 'cancelled'].includes(event)) throw new Error('Invalid receipt.');
+        const request = d[`${type}_requests`].find((row) => row.id === body.refId && row.owner_id === me);
+        if (!request) throw new Error('Request unavailable.');
+        const kind = `request_${event}`;
+        if (!d.notifications.some((n) => n.user_id === me && n.kind === kind && n.ref_id === request.id)) {
+          d.notifications.push({ id: uid(), user_id: me, kind, ref_id: request.id, text: `Your ${type} request was ${event}.`, read: false, created_at: nowIso() });
+          save(d);
+          emit('notifications');
+        }
+        return { ok: true };
+      }
       d.notifications.push({ id: uid(), user_id: body.userId, kind: body.kind || 'status', ref_id: body.refId || null, text: body.text, read: false, created_at: nowIso() });
       save(d); emit('notifications'); return { ok: true };
     }

@@ -12,6 +12,7 @@ import { BackBtn, Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfir
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
+const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
 const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
 const Empty = ({ children = 'Nothing waiting.' }) => <p className="muted center card">{children}</p>;
 
@@ -341,8 +342,8 @@ export function Machines({ me }) {
             <div key={`upd-${p.id}`} className="row between" style={{ gap: '.45rem', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
               <span className="small"><strong>{baseKind.toUpperCase()}</strong> update pending</span>
               <div className="row" style={{ gap: '.35rem' }}>
-                <button type="button" className="btn primary small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { equipment_id: m.id, kind: baseKind } }); await db.from('equipment_proofs').update({ kind: baseKind }, { eq: { id: p.id } }); await audit(me, 'approve_doc_update', m.id); reload?.(); }}>Approve</button>
-                <button type="button" className="btn small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { id: p.id } }); await audit(me, 'reject_doc_update', m.id); reload?.(); }}>Reject</button>
+                <button type="button" className="btn primary small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { equipment_id: m.id, kind: baseKind } }); const [updated] = await db.from('equipment_proofs').update({ kind: baseKind }, { eq: { id: p.id } }); if (!updated) return; await audit(me, 'approve_doc_update', m.id); notify(m.owner_id, 'Your machine document update was approved.'); reload?.(); }}>Approve</button>
+                <button type="button" className="btn small" onClick={async () => { const [removed] = await db.from('equipment_proofs').delete({ eq: { id: p.id } }); if (!removed) return; await audit(me, 'reject_doc_update', m.id); notify(m.owner_id, 'Your machine document update was declined.'); reload?.(); }}>Reject</button>
               </div>
             </div>
           );
@@ -367,7 +368,7 @@ export function Machines({ me }) {
                   </>
                 )}
                 {m.status === 'live' && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => setStatus(m, 'paused')}>Pause</button>}
-                {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alert(e.message))}>Send to review</button>}
+                {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
               </div>
               {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
             </div>
@@ -391,8 +392,8 @@ export function Machines({ me }) {
 }
 function FileAdder({ m, me }) {
   const [busy, setBusy] = useState(false);
-  const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alert(e.message); } setBusy(false); };
-  const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path }); } catch (e) { alert(e.message); } setBusy(false); };
+  const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alertError(e.message); } setBusy(false); };
+  const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path }); } catch (e) { alertError(e.message); } setBusy(false); };
   return (
     <div className="adm-mc-files small">
       <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhoto([...e.target.files])} /></label>
@@ -534,7 +535,11 @@ export function Technician({ me }) {
       await reload();
       if (!updated) throw new Error('The request changed. Check its current status.');
       await audit(me, `tech_${status}`, r.id);
-      notify(r.owner_id, status === 'assigned' ? 'A RIGR technician is assigned to your request.' : 'Your technician request was updated.');
+      notify(r.owner_id, {
+        assigned: 'A RIGR technician is assigned to your request.',
+        visited: 'Your RIGR technician visit was marked complete.',
+        declined: 'Your technician request was declined.',
+      }[status] || 'Your technician request was updated.');
     } catch (err) { setError(err.message); }
     finally { setBusy(null); }
   };
@@ -577,7 +582,11 @@ export function Operator({ me }) {
       await reload();
       if (!updated) throw new Error('The request changed. Check its current status.');
       await audit(me, `operator_${status}`, r.id);
-      notify(r.owner_id, status === 'provided' ? 'RIGR has found an operator for you. We will share the details with you.' : 'Your operator request was updated.');
+      notify(r.owner_id, {
+        matching: 'RIGR is matching an operator to your request.',
+        provided: 'RIGR has found an operator for you. We will share the details with you.',
+        declined: 'Your operator request was declined.',
+      }[status] || 'Your operator request was updated.');
       if (status === 'provided' && r.show_success && !r.success_posted) {
         const m = machines?.find((x) => x.id === r.equipment_id);
         // Success story: no name, no community name, no salary, no city.
@@ -925,7 +934,12 @@ export function Orders({ me }) {
   const owners = useOwners();
   const [adding, setAdding] = useState(false);
   const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.'); };
-  const upd = (o, patch) => db.from('orders').update(patch, { eq: { id: o.id } });
+  const upd = async (o, patch) => {
+    const [updated] = await db.from('orders').update(patch, { eq: { id: o.id } });
+    if (!updated) return;
+    if (updated.order_status !== o.order_status) notify(o.owner_id, `Your order is now ${updated.order_status.replace(/_/g, ' ')}.`);
+    if (updated.payment_status !== o.payment_status) notify(o.owner_id, `Your order payment is now ${updated.payment_status}.`);
+  };
   if (!rows) return <Spinner />;
   return (
     <div className="stack"><div className="row between"><h1>Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
@@ -951,7 +965,7 @@ function AddOrder({ me, owners, machines, onClose }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const mine = machines.filter((m) => m.owner_id === f.owner_id);
   const save = async (e) => { e.preventDefault(); if (!f.owner_id || !f.order_no.trim()) { setErr('Choose an owner and enter the order number.'); return; }
-    try { const [row] = await db.from('orders').insert({ ...f, equipment_id: f.equipment_id || null, start_date: f.start_date || null, end_date: f.end_date || null, amount: f.amount ? Number(f.amount) : null }); await audit(me, 'add_order', row.id); onClose(); } catch (x) { setErr(x.message); } };
+    try { const [row] = await db.from('orders').insert({ ...f, equipment_id: f.equipment_id || null, start_date: f.start_date || null, end_date: f.end_date || null, amount: f.amount ? Number(f.amount) : null }); await audit(me, 'add_order', row.id); notify(row.owner_id, 'A new order was added to your account.'); onClose(); } catch (x) { setErr(x.message); } };
   return (
     <Sheet title="Add order" onClose={onClose}>
       <form onSubmit={save} className="stack">
@@ -1131,7 +1145,7 @@ export function Users({ me }) {
       await audit(me, 'remove_user', p.id);
       reloadProfiles();
     } catch (e) {
-      alert(e.message || 'Could not remove user.');
+      alertError(e.message || 'Could not remove user.');
     }
   };
   const activeRoleUser = roleMenu ? profiles?.find((p) => p.id === roleMenu) : null;

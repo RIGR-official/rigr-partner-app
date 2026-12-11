@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import { t, useLang, setLang, getLang } from '../lib/i18n.js';
 import { DEMO } from '../lib/config.js';
-import { isInstalled, canPromptNatively, installNow, isIos, isInAppBrowser, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
+import { isInstalled, canPromptNatively, dismissInstallOffer, installNow, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
 
 export function Toast({ msg, onDone }) {
   useEffect(() => { if (!msg) return undefined; const id = setTimeout(onDone, 3000); return () => clearTimeout(id); }, [msg, onDone]);
@@ -142,7 +142,7 @@ export function TabBar({ unread = 0, profileUnread = 0, isAdmin = false, isSuper
   );
 }
 
-// Remind users until the browser reports installation or they confirm it.
+// Only offer installation when the browser has provided its native prompt.
 export function InstallBanner({ withBar = true }) {
   useLang();
   const [show, setShow] = useState(false);
@@ -150,44 +150,24 @@ export function InstallBanner({ withBar = true }) {
   useEffect(() => {
     if (isInstalled()) return undefined;
     let alive = true;
-    let timer;
     const check = async () => {
       if (await alreadyInstalledOnAndroid()) { markAlreadyAdded(); return; }
-      if (!alive || isInstalled()) return;
-      let dismissedAt = 0;
-      try { dismissedAt = Number(localStorage.getItem('rigr_install_dismissed_at') || 0); } catch { /* optional storage */ }
-      const waitMs = Math.max(0, dismissedAt + 10 * 60 * 1000 - Date.now());
-      if (waitMs > 0) {
-        timer = setTimeout(() => { if (alive && !isInstalled()) setShow(true); }, waitMs);
-        return;
-      }
       if (alive) setShow(true);
     };
     check();
     const off = onInstallChange(() => {
-      if (isInstalled()) { clearTimeout(timer); setShow(false); }
       force((x) => x + 1);
     });
-    return () => { alive = false; clearTimeout(timer); off(); };
+    return () => { alive = false; off(); };
   }, []);
-  if (!show || isInstalled()) return null;
-  const native = canPromptNatively();
+  if (!show || !canPromptNatively()) return null;
   return (
     <div className={`banner ${withBar ? '' : 'nobar'}`} role="dialog" aria-label={t('Add to home screen')}>
       <strong>{t('Add to home screen')}</strong>
-      {isInAppBrowser() ? (
-        <p className="small">Open this page in Chrome or Safari to add RIGR to your home screen.</p>
-      ) : isIos() ? (
-        <p className="small">Tap Share, then “Add to Home Screen”.</p>
-      ) : native ? (
-        <p className="small">Open RIGR in one tap, like an app, from your home screen.</p>
-      ) : (
-        <p className="small">Open the browser menu, then tap “Install App”.</p>
-      )}
+      <p className="small">Open RIGR in one tap from your home screen.</p>
       <div className="row wrap-r">
-        <button className="btn" onClick={() => { localStorage.setItem('rigr_install_dismissed_at', String(Date.now())); setShow(false); }}>{t('Not now')}</button>
-        {native && !isIos() && <button className="btn primary" onClick={async () => { const ok = await installNow(); if (ok) setShow(false); }}>{t('Add')}</button>}
-        {!native && <button className="btn primary" onClick={markAlreadyAdded}>Already added</button>}
+        <button className="btn" onClick={dismissInstallOffer}>{t('Not now')}</button>
+        <button className="btn primary" onClick={installNow}>{t('Add')}</button>
       </div>
     </div>
   );

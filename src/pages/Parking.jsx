@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
 import { Chip, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
@@ -38,6 +39,7 @@ export default function Parking() {
     setCancelling(r.id);
     try {
       const cancelled = await db.rpc('cancel_benefit_request', { request_kind: kind, request_id: r.id });
+      if (cancelled) sendRequestReceipt(kind, 'cancelled', r.id);
       await reload();
       setToast(cancelled ? 'Request cancelled.' : 'This request can no longer be cancelled.');
     } catch (error) {
@@ -277,7 +279,7 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
     if (useCityDetails && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
     setBusy(true);
     try {
-      await db.from('parking_requests').insert({
+      const [request] = await db.from('parking_requests').insert({
         owner_id: profileId,
         location_id: selectedLoc?.id || null,
         equipment_id: f.equipment_id || null,
@@ -286,6 +288,7 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
         state: useCityDetails ? f.state.trim() || null : null,
         pincode: useCityDetails ? f.pincode.trim() || null : null,
       });
+      sendRequestReceipt('parking', 'received', request?.id);
       setDone(true);
     } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -354,7 +357,7 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
     if (!selectedM) { setErr('Select a live machine.'); return; }
     setBusy(true); setErr('');
     try {
-      await db.from('operator_requests').insert({
+      const [request] = await db.from('operator_requests').insert({
         owner_id: profileId,
         equipment_id: selectedM.id,
         operator_count: Number(f.operator_count),
@@ -367,6 +370,7 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
         notes: f.notes,
         show_success: false,
       });
+      sendRequestReceipt('operator', 'received', request?.id);
       setDone(true);
       onSaved();
     } catch (x) { setErr(x.message); }
@@ -430,7 +434,7 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       const selectedM = machines.find((x) => x.id === f.equipment_id);
-      await db.from('technician_requests').insert({
+      const [request] = await db.from('technician_requests').insert({
         owner_id: profileId,
         equipment_id: f.equipment_id || null,
         city: selectedM?.city || 'Delhi NCR',
@@ -438,6 +442,7 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
         urgency: f.urgency,
         details: f.details,
       });
+      sendRequestReceipt('technician', 'received', request?.id);
       setDone(true);
     } catch (x) { setErr(x.message); }
     setBusy(false);

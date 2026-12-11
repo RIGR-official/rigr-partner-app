@@ -9,7 +9,11 @@ export async function compressImage(file, max = 1600, quality = 0.8) {
   const h = Math.round(bmp.height * scale);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
-  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  try {
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  } finally {
+    bmp.close();
+  }
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
   return blob || file;
 }

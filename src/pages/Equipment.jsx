@@ -8,6 +8,7 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
+import { sendRequestReceipt } from '../lib/requestNotifications.js';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', paused: 'Paused', rejected: 'Needs changes' };
 const BRAND_VEHICLES = {
@@ -90,6 +91,28 @@ export default function EquipmentList() {
   const [fullPhoto, setFullPhoto] = useState(null);
   const [disabledPopup, setDisabledPopup] = useState(null);
   const [dateSheet, setDateSheet] = useState(null);
+  const [savingDate, setSavingDate] = useState(false);
+  const [dateError, setDateError] = useState('');
+  const now = new Date();
+  const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const saveNextDate = async (date) => {
+    if (savingDate || !dateSheet) return;
+    setSavingDate(true);
+    setDateError('');
+    try {
+      const [saved] = await db.from('equipment').update(
+        { next_available_date: date },
+        { eq: { id: dateSheet.machine.id } },
+      );
+      if (!saved || (saved.next_available_date ?? null) !== date) throw new Error('The available date was not saved.');
+      await reloadMachines();
+      setDateSheet(null);
+    } catch (error) {
+      setDateError(error.message || 'Could not save the next available date.');
+    } finally {
+      setSavingDate(false);
+    }
+  };
   useEffect(() => { if (preview) window.scrollTo(0, 0); }, [preview]);
 
   const [opt, setOpt] = useState({});
@@ -247,24 +270,27 @@ export default function EquipmentList() {
       {toastEl}
       {confirmEl}
       {dateSheet && (
-        <Sheet title="Next Available Date" onClose={() => setDateSheet(null)}>
-          <div className="stack" style={{ gap: '.75rem' }}>
+        <Sheet title="Next Available Date" closeDisabled={savingDate} onClose={() => setDateSheet(null)}>
+          <form className="stack" style={{ gap: '.75rem' }} onSubmit={(event) => {
+            event.preventDefault();
+            void saveNextDate(dateSheet.value);
+          }}>
             <input
               type="date"
-              min={new Date().toISOString().slice(0, 10)}
+              aria-label="Next available date"
+              min={localToday}
+              required
+              disabled={savingDate}
               value={dateSheet.value}
               onChange={(e) => setDateSheet((s) => ({ ...s, value: e.target.value }))}
               style={{ width: '100%' }}
             />
+            {dateError && <div className="field-error" role="alert">{dateError}</div>}
             <div className="row" style={{ gap: '.5rem' }}>
-              <button type="button" className="btn block" onClick={async () => {
-                try { await db.from('equipment').update({ next_available_date: null }, { eq: { id: dateSheet.machine.id } }); setDateSheet(null); } catch { setToast('Could not save date.'); }
-              }}>Clear</button>
-              <button type="button" className="btn primary block" onClick={async () => {
-                try { await db.from('equipment').update({ next_available_date: dateSheet.value || null }, { eq: { id: dateSheet.machine.id } }); setDateSheet(null); } catch { setToast('Could not save date.'); }
-              }}>Save</button>
+              <button type="button" className="btn block" disabled={savingDate} onClick={() => saveNextDate(null)}>Clear</button>
+              <button type="submit" className="btn primary block" disabled={savingDate || !dateSheet.value}>{savingDate ? 'Saving…' : 'Save'}</button>
             </div>
-          </div>
+          </form>
         </Sheet>
       )}
       {disabledPopup && (
@@ -387,7 +413,6 @@ export default function EquipmentList() {
                 onClick={() => setPreview(m)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPreview(m); } }}
                 className="eq-thumb"
-                style={{ position: 'relative', cursor: 'pointer' }}
                 aria-label={`View ${m.make_model}`}
               >
                 {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
@@ -444,8 +469,8 @@ export default function EquipmentList() {
               {!isAvail && (
                 <div className="row between eq-next-date">
                   <span className="small">Next available date</span>
-                  <button type="button" className="btn small" onClick={() => setDateSheet({ machine: m, value: m.next_available_date || '' })}>
-                    {m.next_available_date ? fmtDate(m.next_available_date) : 'Select date'}
+                  <button type="button" className="btn small" onClick={() => { setDateError(''); setDateSheet({ machine: m, value: m.next_available_date || '' }); }}>
+                    {m.next_available_date ? fmtDate(`${m.next_available_date}T00:00:00`) : 'Select date'}
                   </button>
                 </div>
               )}
@@ -480,7 +505,8 @@ function TechSheet({ machine, onClose }) {
   const send = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
-      await db.from('technician_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f });
+      const [request] = await db.from('technician_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f });
+      sendRequestReceipt('technician', 'received', request?.id);
       setDone(true);
     } catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
     setBusy(false);
@@ -512,7 +538,11 @@ function OpSheet({ machine, onClose }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const send = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
-    try { await db.from('operator_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f, start_date: f.start_date || null }); setDone(true); }
+    try {
+      const [request] = await db.from('operator_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f, start_date: f.start_date || null });
+      sendRequestReceipt('operator', 'received', request?.id);
+      setDone(true);
+    }
     catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
     setBusy(false);
   };
@@ -554,6 +584,8 @@ export function EquipmentForm() {
   const [make, setMake] = useState(EQUIPMENT_BRANDS[0]);
   const [customMake, setCustomMake] = useState('');
   const [photos, setPhotos] = useState([]);
+  const [photoProgress, setPhotoProgress] = useState(null);
+  const photoUploadInFlight = useRef(false);
   const [proofs, setProofs] = useState([]);
   const [proofNames, setProofNames] = useState({});
   const [proofFiles, setProofFiles] = useState({});
@@ -572,15 +604,19 @@ export function EquipmentForm() {
       setAssignedOwnerId(profile.id);
       return;
     }
-    const [row] = await db.from('equipment').select({ eq: { id } });
+    const [[row], machinePhotos, machineProofs] = await Promise.all([
+      db.from('equipment').select({ eq: { id } }),
+      db.from('equipment_photos').select({ eq: { equipment_id: id } }),
+      db.from('equipment_proofs').select({ eq: { equipment_id: id } }),
+    ]);
     if (!row) { nav('/app/equipment', { replace: true }); return; }
     setM(row);
     const rawMake = String(row.make_model || '').replace(/\s*\(\d{4}\)\s*$/, '').trim();
     const matched = EQUIPMENT_BRANDS.find((b) => b !== 'Other' && rawMake.toLowerCase().startsWith(b.toLowerCase()));
     if (matched) { setMake(matched); setCustomMake(''); }
     else if (rawMake) { setMake('Other'); setCustomMake(rawMake); }
-    setPhotos(await db.from('equipment_photos').select({ eq: { equipment_id: id } }));
-    setProofs(await db.from('equipment_proofs').select({ eq: { equipment_id: id } }));
+    setPhotos(machinePhotos);
+    setProofs(machineProofs);
   };
   useEffect(() => { reload(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -734,20 +770,40 @@ export function EquipmentForm() {
   };
 
   const addPhotos = async (files) => {
-    const list = [...files]; if (!list.length) return;
+    const list = [...files];
+    if (!list.length || busy || photoUploadInFlight.current) return;
     if (photos.length + list.length > 8) { setErr('You can add up to 8 photos.'); return; }
+    photoUploadInFlight.current = true;
     setBusy('photo'); setErr('');
-    try {
-      for (const f of list) {
-        const blob = await compressImage(f, 1600, 0.8);
+    setPhotoProgress({ completed: 0, total: list.length });
+    const errors = new Set();
+    const uploadAndCheck = async (file) => {
+      try {
+        const blob = await compressImage(file, 1600, 0.8);
         const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
         const [row] = await db.from('equipment_photos').insert({ equipment_id: id, path });
-        const chk = await db.callFn('photo-check', { photoId: row.id }).catch(() => ({}));
-        if (chk.rejected) setErr('One photo was removed. Upload a normal machine photo.');
+        const check = await db.callFn('photo-check', { photoId: row.id });
+        if (check.rejected) errors.add('A photo was removed. Upload a normal machine photo.');
+      } catch (error) {
+        errors.add(error.message || 'A photo could not be uploaded or checked. Please try again.');
+      } finally {
+        setPhotoProgress((progress) => ({ ...progress, completed: progress.completed + 1 }));
+      }
+    };
+    try {
+      const parallelUploads = 3;
+      for (let offset = 0; offset < list.length; offset += parallelUploads) {
+        await Promise.all(list.slice(offset, offset + parallelUploads).map(uploadAndCheck));
       }
       await reload();
-    } catch (x) { setErr(x.message); }
-    setBusy('');
+    } catch (error) {
+      errors.add(error.message || 'Could not refresh the photos.');
+    } finally {
+      photoUploadInFlight.current = false;
+      setPhotoProgress(null);
+      setBusy('');
+      if (errors.size) setErr([...errors].join(' '));
+    }
   };
   const removePhoto = async (p) => { await db.from('equipment_photos').delete({ eq: { id: p.id } }); reload(); };
   const addProof = async (kind, file) => {
@@ -1017,12 +1073,17 @@ export function EquipmentForm() {
               {photos.map((p) => (
                 <div key={p.id} className="photo">
                   <Thumb path={p.path} alt="Machine" />
-                  {m.status !== 'live' && <button type="button" className="x" aria-label="Remove photo" onClick={() => removePhoto(p)}>✕</button>}
+                  {m.status !== 'live' && <button type="button" className="x" aria-label="Remove photo" disabled={!!photoProgress} onClick={() => removePhoto(p)}>✕</button>}
                   {p.flagged && <span className="chip warn">Under review</span>}
                 </div>
               ))}
-              {photos.length < 8 && (<label className="photo add">{busy === 'photo' ? '...' : '+ Add'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhotos(e.target.files)} /></label>)}
+              {photos.length < 8 && (<label className="photo add">{photoProgress ? 'Processing…' : '+ Add'}<input className="sr" type="file" accept="image/*" multiple disabled={!!busy} onChange={(e) => {
+                const files = [...e.currentTarget.files];
+                e.currentTarget.value = '';
+                void addPhotos(files);
+              }} /></label>)}
             </div>
+            {photoProgress && <p className="hint" role="status">{photoProgress.completed} of {photoProgress.total} photos processed</p>}
             <p className="hint">{m.status === 'live' ? 'Approved photos are locked. You can still add new photos.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>
 
