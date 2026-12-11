@@ -306,6 +306,7 @@ export function Machines({ me }) {
           <div className="adm-mc-title">
             <strong>{m.make_model}</strong>
             <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
+            <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
             <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}>
               <span className="adm-mc-tag">{m.type}</span>
               <span className="adm-mc-tag">{m.city}</span>
