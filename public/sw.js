@@ -1,5 +1,5 @@
 /* RIGR service worker: fast repeat loads, offline shell, and phone notifications. Never caches data, documents or API calls. */
-const CACHE = 'rigr-shell-v1';
+const CACHE = 'rigr-shell-v2';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png']).catch(() => {})).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 
@@ -8,7 +8,17 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;         // Supabase and other hosts are never cached
   if (url.pathname.startsWith('/api/')) return;                                     // server functions are never cached
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) { // hashed files: cache first
-    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return res; })));
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      const type = res.headers.get('content-type') || '';
+      if (res.ok && !type.includes('text/html')) {
+        try { await cache.put(req, res.clone()); } catch { /* Serve the response even if caching fails. */ }
+      }
+      return res;
+    })());
     return;
   }
   if (req.mode === 'navigate') {                                                    // pages: network first, offline falls back to the shell
