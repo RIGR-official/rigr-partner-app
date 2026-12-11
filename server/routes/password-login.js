@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
 
 export async function POST(req) {
+  let stage = 'validate request';
   try {
     const { email: address, password } = (await readJson(req, 4096)) ?? {};
     const email = typeof address === 'string' ? address.trim().toLowerCase() : '';
@@ -12,13 +13,18 @@ export async function POST(req) {
     const ip = ipOf(req);
     if (!throttle(`password-login:${ip}`, 250, 60e3)) return fail(429, 'Too many sign-in requests. Please wait and try again.');
     const key = env('SUPABASE_AUTH_SECRET_KEY').trim() || env('VITE_SUPABASE_ANON_KEY').trim();
-    if (!key) return fail(503, 'Password sign-in is temporarily unavailable.');
+    stage = 'check server configuration';
+    if (!key || !env('SUPABASE_URL').trim()) {
+      console.error('Password sign-in configuration missing', { stage });
+      return fail(503, 'Password sign-in is unavailable. The server authentication settings need attention.');
+    }
     const url = new URL('/auth/v1/token?grant_type=password', env('SUPABASE_URL'));
     const subject = hmac(`password-login:${email}`);
     const attempt = randomUUID();
     const reserve = (result) => sbAdmin().rpc('rigr_password_attempt', {
       p_subject: subject, p_attempt: attempt, p_result: result,
     });
+    stage = 'check attempt limit';
     const { data: gate, error } = await reserve('start');
     if (error) throw error;
     const limited = (seconds) => json({
@@ -44,6 +50,7 @@ export async function POST(req) {
     } catch {
       status = 503;
     }
+    stage = 'record attempt';
     const { data: completed, error: recordError } = await reserve(result);
     if (recordError || !completed) throw recordError || new Error('Password attempt expired');
     if (result === 'invalid') {
@@ -54,7 +61,11 @@ export async function POST(req) {
     if (result !== 'success') return fail(status >= 500 ? 503 : 403, 'Could not sign in. Check your account details and try again.');
     return json({ access_token: auth.access_token, refresh_token: auth.refresh_token });
   } catch (error) {
-    return fail(error.status === 400 || error.status === 413 ? error.status : 503,
-      error.status === 400 || error.status === 413 ? 'Invalid sign-in request.' : 'Password sign-in is temporarily unavailable. Please try again.');
+    if (error.status === 400 || error.status === 413) return fail(error.status, 'Invalid sign-in request.');
+    console.error('Password sign-in could not complete', { stage, code: error.code, status: error.status });
+    if (['PGRST202', '42883', '42P01'].includes(error.code)) {
+      return fail(503, 'Password sign-in is unavailable until the password sign-in migration is applied in Supabase.');
+    }
+    return fail(503, 'Password sign-in is temporarily unavailable. Please try again.');
   }
 }
