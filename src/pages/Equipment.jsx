@@ -907,7 +907,9 @@ export function EquipmentForm() {
     const row = await save(null, true); if (isNew || !row) return;
     setBusy('submit');
     try {
-      await db.from('equipment').update({ status: staffApproval ? 'live' : 'pending' }, { eq: { id } });
+      const nextStatus = staffApproval ? 'live' : 'pending';
+      const [updated] = await db.from('equipment').update({ status: nextStatus }, { eq: { id } });
+      if (updated?.status !== nextStatus) throw new Error('The machine was not submitted. Please try again.');
       if (staffApproval) {
         await db.callFn('notify', {
           userId: m.owner_id,
@@ -919,7 +921,8 @@ export function EquipmentForm() {
       } else {
         setMsg('Sent to RIGR for review.');
       }
-      await reload();
+      if (finishingNewMachine) nav('/app/equipment', { replace: true });
+      else await reload();
     }
     catch (x) { setErr(x.message); }
     setBusy('');
@@ -958,6 +961,8 @@ export function EquipmentForm() {
   const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...readiness(m, photos, proofs), proof: proofReady };
   const has = (k) => proofs.some((p) => p.kind === k);
   const canSubmit = !isNew && r.ready && ['draft', 'rejected', 'paused'].includes(m.status);
+  const finishingNewMachine = !isNew && m.status === 'draft' && location.hash === '#machine-photos';
+  const reviewLabel = isAdmin && m.added_by_admin ? 'Approve and go live' : 'Send for review';
 
 
   return (
@@ -969,7 +974,7 @@ export function EquipmentForm() {
       </div>
       {!isNew && isAdmin && mfa?.aal2 && m.owner_id && <MachineOwnerDetails key={m.owner_id} ownerId={m.owner_id} />}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
-      <form id="eq-form" onSubmit={save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
+      <form id="eq-form" onSubmit={finishingNewMachine ? (event) => event.preventDefault() : save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
         {requireDetails && <p className="hint" style={{ margin: 0 }}>All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.</p>}
         {isNew && isAdmin && <div className="stack" style={{ gap: '.4rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#1a2b4a' }}>Assign to customer</h2>
@@ -1213,14 +1218,25 @@ export function EquipmentForm() {
             </ul>
             {m.status === 'pending' && <p className="small muted center" style={{ margin: 0 }}>RIGR is checking this machine. You will be told when it is live.</p>}
             {m.status === 'live' && <p className="small muted center" style={{ margin: 0 }}>Changes need a quick RIGR check.</p>}
-            {canSubmit && <button className="btn primary block" disabled={!!busy} onClick={submit}>{isAdmin && m.added_by_admin ? 'Approve and go live' : 'Send for review'}</button>}
+            {canSubmit && !finishingNewMachine && <button className="btn primary block" disabled={!!busy} onClick={submit}>{reviewLabel}</button>}
             {!r.ready && m.status !== 'live' && <p className="small muted">Finish the checklist to send this machine for review.</p>}
           </section>
         </>
       )}
-      <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
-        {busy === 'save' ? '...' : isNew ? 'Save and add photos' : hasReplacements ? 'Save & send for review' : t('Save')}
-      </button>
+      {isNew ? (
+        <div className="row">
+          <button type="button" className="btn grow" disabled={!!busy} onClick={() => nav('/app/equipment')}>{t('Cancel')}</button>
+          <button type="submit" form="eq-form" className="btn primary grow" disabled={!!busy}>{busy === 'save' ? 'Saving…' : t('Save')}</button>
+        </div>
+      ) : finishingNewMachine ? (
+        <button type="button" className="btn primary block" disabled={!canSubmit || !!busy} onClick={submit}>
+          {busy === 'submit' || busy === 'save' ? 'Submitting…' : reviewLabel}
+        </button>
+      ) : (
+        <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
+          {busy === 'save' ? '...' : hasReplacements ? 'Save & send for review' : t('Save')}
+        </button>
+      )}
       {!isNew && m.status === 'draft' && (
         <button type="button" className="btn danger block" disabled={!!busy} onClick={removeMachine}>
           {busy === 'delete' ? '...' : 'Delete machinery'}
