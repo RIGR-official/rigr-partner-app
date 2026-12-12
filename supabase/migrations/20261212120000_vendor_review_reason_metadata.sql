@@ -25,21 +25,27 @@ update public.profiles p
 set registration_attempts = greatest(
   coalesce(p.registration_attempts, 0),
   (select count(*)::integer from public.vendor_review_attempts a where a.owner_id = p.id)
-);
+)
+where p.registration_attempts = 0
+  and p.status in ('pending', 'approved', 'rejected')
+  and p.role in ('owner', 'vendor')
+  and p.created_by is null;
 
 create index if not exists profiles_reviewed_by_idx on public.profiles(reviewed_by);
 create index if not exists profiles_created_by_idx on public.profiles(created_by);
 
-create or replace function public.count_vendor_review_attempt() returns trigger
+create or replace function public.count_vendor_registration_submission() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  update public.profiles
-  set registration_attempts = coalesce(registration_attempts, 0) + 1
-  where id = new.owner_id;
+  if new.status = 'pending' and old.status is distinct from 'pending'
+     and new.role in ('owner', 'vendor') and new.created_by is null then
+    new.registration_attempts := coalesce(old.registration_attempts, 0) + 1;
+  end if;
   return new;
 end $$;
 
 drop trigger if exists vendor_review_attempt_count on public.vendor_review_attempts;
-create trigger vendor_review_attempt_count
-after insert on public.vendor_review_attempts
-for each row execute function public.count_vendor_review_attempt();
+drop trigger if exists vendor_registration_submission_count on public.profiles;
+create trigger vendor_registration_submission_count
+before update of status on public.profiles
+for each row execute function public.count_vendor_registration_submission();

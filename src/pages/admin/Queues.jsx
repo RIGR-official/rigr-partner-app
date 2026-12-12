@@ -1232,11 +1232,12 @@ export function Users({ me }) {
         const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
         const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
         const open = selected === rowKey;
+        const registrationAttempts = Number(p.registration_attempts || 0) || (['pending', 'approved', 'rejected'].includes(p.status) && ['owner', 'vendor'].includes(p.role) && !p.created_by ? 1 : 0);
         const roleColors = curRole === 'super_admin'
-          ? { bg: '#fff7ed', fg: '#ea580c', bd: '#fed7aa' }
+          ? { bg: '#fff7ed', fg: '#17345f', bd: '#fed7aa' }
           : curRole === 'admin'
-            ? { bg: '#eff6ff', fg: '#2563eb', bd: '#bfdbfe' }
-            : { bg: '#f1f5f9', fg: '#000', bd: '#e2e8f0' };
+            ? { bg: '#f1f5f9', fg: '#17345f', bd: '#dbe3ed' }
+            : { bg: '#f1f5f9', fg: '#17345f', bd: '#dbe3ed' };
         const label = p.business_name || p.mobile || p.email || 'User';
         return (
           <React.Fragment key={rowKey}>
@@ -1251,40 +1252,45 @@ export function Users({ me }) {
                 <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '.85rem', flexShrink: 0 }}>
                   {String(label).slice(0, 2).toUpperCase()}
                 </span>
-                <span style={{ minWidth: 0 }}>
+                <span className="staff-member-info">
                   <strong style={{ display: 'block', color: 'var(--navy)' }}>{label}</strong>
-                  <span className="small muted">{p.mobile || p.email} · Joined {fmtDate(p.created_at)}</span>
+                  <span className="staff-contact-chips">
+                    {(p.mobile || p.contact_mobile) && <span className="staff-contact-chip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6.6 3.5 9.2 3l2.1 5-2.1 1.7a15.2 15.2 0 0 0 5.1 5.1l1.7-2.1 5 2.1-.5 2.6c-.2 1-1.1 1.7-2.1 1.7A15.5 15.5 0 0 1 4.9 5.6c0-1 .7-1.9 1.7-2.1Z" /></svg>{p.mobile || p.contact_mobile}</span>}
+                    {p.email && <span className="staff-contact-chip"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></svg>{String(p.email).toLowerCase()}</span>}
+                  </span>
                 </span>
               </button>
               <div className="staff-member-actions">
                 <span className={`staff-status-badge ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-rejected' : 'is-pending'}`}>{p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending'}</span>
-                {me.role === 'super_admin' && p.id !== me.id && <button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove member</button>}
               </div>
             </div>
             <div className="staff-access-row">
               <span>Access level</span>
-              <button type="button" className="staff-role-pill" aria-expanded={roleMenu === rowKey} onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}>
-                <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
-                <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-              </button>
+              <span className="staff-access-actions">
+                {me.role === 'super_admin' && p.id !== me.id && <button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove</button>}
+                <button type="button" className="staff-role-pill" aria-expanded={roleMenu === rowKey} onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}>
+                  <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
+                  <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+                </button>
+              </span>
             </div>
             {open && (
-              <div className="grid2 small" style={{ gap: '.45rem .75rem', padding: '.75rem', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div className="staff-details-grid small">
                 <div><span className="muted">Business:</span> <b>{p.business_name || '—'}</b></div>
                 <div><span className="muted">Mobile:</span> <b>{p.mobile || '—'}</b></div>
-                <div><span className="muted">Email:</span> <b>{p.email || '—'}</b></div>
+                <div><span className="muted">Email:</span> <b>{p.email ? String(p.email).toLowerCase() : '—'}</b></div>
                 <div><span className="muted">City:</span> <b>{p.city || '—'}</b></div>
                 <div><span className="muted">PAN:</span> <b>{p.pan || '—'}</b></div>
-                <div><span className="muted">GST:</span> <b>{p.gst || '—'}</b></div>
+                <div><span className="muted">GST:</span> <b>{p.gstin || '—'}</b></div>
                 <div><span className="muted">Status:</span> <b>{p.status || '—'}</b></div>
-                <div><span className="muted">Registration attempts:</span> <b>{Number(p.registration_attempts || 0)}</b></div>
+                <div><span className="muted">Joined:</span> <b>{fmtDate(p.created_at)}</b></div>
+                <div><span className="muted">Registration attempts:</span> <b>{registrationAttempts}</b></div>
                 {p.status === 'rejected' && <div className="staff-rejection-reason"><span className="muted">Rejection reason:</span> <b>{p.rejection_source === 'ai' ? 'AI verification: ' : p.rejection_source === 'admin' ? 'Admin review: ' : ''}{p.reject_reason || 'Reason not provided'}</b></div>}
                 {p.created_by && <div><span className="muted">Added by RIGR:</span> <b>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${profileById.get(p.created_by).mobile}` : ''}</b></div>}
                 {p.reviewed_by && <div><span className="muted">Reviewed by:</span> <b>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${profileById.get(p.reviewed_by).mobile}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</b></div>}
-                <div className="staff-documents-row"><span className="muted">Documents:</span> <b>{userDocs.length > 0 ? userDocs.map((d) => d.kind).join(', ') : 'None'}</b></div>
                 {userDocs.length > 0 && <div className="staff-document-buttons">{Object.entries(KYC_LABEL).map(([kind, label]) => {
                   const doc = userDocs.find((item) => item.kind === kind);
-                  return <button key={kind} type="button" className="btn small" disabled={!doc} onClick={() => doc && openDoc('owner-docs', doc.path)}>{label} · View</button>;
+                  return <div key={kind} className="staff-document-row"><strong>{label}</strong><button type="button" className="btn small" disabled={!doc} onClick={() => doc && openDoc('owner-docs', doc.path)}>{doc ? 'View' : 'Missing'}</button></div>;
                 })}</div>}
               </div>
             )}
