@@ -71,6 +71,9 @@ export async function underCap() {
 export async function moderate(raw, recent = [], context = '', recentFlags = 0) {
   const text = String(raw || '').slice(0, 700);
   const cleaned = normalize(text);
+  // Greetings and basic acknowledgements are explicitly safe. Keeping these out of
+  // the model avoids false positives such as classifying "hi" as a location request.
+  if (/^(?:hi|hello|hey|h(?:i|ello) there|good morning|good afternoon|good evening|thanks|thank you|ok|okay|yes|no)[.!\s]*$/iu.test(cleaned)) return allow;
   const digits = digitView(text);
   const local = [];
   if (/\S+@\S+\.\S+|\b(?:gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\.|dot|\s)\s*com\b/i.test(cleaned)) local.push('email');
@@ -143,6 +146,7 @@ export function moderationEvent(authorId, text, verdict) {
   return {
     author_id: authorId, verdict: verdict.v, category: verdict.c,
     masked_text: verdict.v === 'block' ? maskText(text) : null,
+    original_text: verdict.v === 'block' ? String(text || '').slice(0, 700) : null,
     details: verdict.v === 'block' ? { types: verdict.types, severity: verdict.severity } : null,
   };
 }

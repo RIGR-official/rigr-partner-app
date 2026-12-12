@@ -851,7 +851,7 @@ export function Chat({ me, heldQueue }) {
               {event.details?.severity && <Chip kind="warn">{event.details.severity}</Chip>}
               {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{type.replace(/_/g, ' ')}</Chip>)}
             </div>
-            {event.masked_text && <p style={{ overflowWrap: 'anywhere' }}>{event.masked_text.replace(/\S/g, '*')}</p>}
+            {(event.original_text || event.masked_text) && <p style={{ overflowWrap: 'anywhere' }}>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
           </article>
         ))}
       <h2>Held for review</h2>

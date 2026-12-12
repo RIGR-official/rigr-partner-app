@@ -312,11 +312,12 @@ create table if not exists blocks (
   primary key (blocker_id, blocked_id)
 );
 
--- Blocked messages are never stored with their text visible to staff: only a masked copy and category.
+-- Blocked messages keep a masked copy for general audit data and the original text for Admin/Super Admin review only.
 create table if not exists moderation_events (
   id uuid primary key default gen_random_uuid(),
   author_id uuid references profiles(id),
   masked_text text,
+  original_text text,
   verdict text not null check (verdict in ('allow','hold','block')),
   category text,
   details jsonb,
@@ -796,7 +797,7 @@ drop policy if exists blk_own on blocks;
 create policy blk_own on blocks for all using (blocker_id = auth.uid()) with check (blocker_id = auth.uid());
 
 drop policy if exists mod_staff on moderation_events;
-create policy mod_staff on moderation_events for select using (is_staff(array['admin','moderator']));
+create policy mod_staff on moderation_events for select using (is_staff(array['admin']));
 drop policy if exists rep_insert on reports;
 create policy rep_insert on reports for insert with check (reporter_id = auth.uid() and is_approved());
 drop policy if exists rep_staff on reports;
