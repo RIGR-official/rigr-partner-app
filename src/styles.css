@@ -3058,6 +3058,56 @@ table.table {
   outline-offset: 2px;
 }
 
+/* Reference equipment card layout for tablets and desktop. Mobile keeps the stacked card above. */
+@media (min-width: 768px) {
+  .eq-card {
+    grid-template-columns: minmax(230px, 38%) minmax(0, 1fr);
+    min-height: 250px;
+    border-radius: 20px;
+    box-shadow: 0 8px 22px rgba(13, 27, 46, .08);
+  }
+
+  .eq-card-photo {
+    min-height: 250px;
+    background: #e5eaf0;
+    border-inline-end: 1px solid #d5dfeb;
+  }
+
+  .eq-card-photo .eq-thumb {
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .eq-card-right {
+    display: flex;
+    flex-direction: column;
+    padding: 1.1rem 1.25rem;
+  }
+
+  .eq-card-main {
+    flex: 0 0 auto;
+  }
+
+  .eq-card-name {
+    font-size: 1.15rem;
+  }
+
+  .eq-card-meta {
+    font-size: .9rem;
+  }
+
+  .eq-card-footer {
+    margin-top: auto;
+  }
+
+  .eq-next-date {
+    margin-top: .7rem;
+    padding: .5rem .6rem;
+    border: 1px solid #ffd4ca;
+    border-radius: 10px;
+  }
+}
+
 .eq-next-date {
   gap: .5rem;
   margin-top: .65rem;
