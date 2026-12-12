@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
 import { sortEquipment } from '../../shared/equipmentSort.js';
-import { EQUIPMENT_TYPES, CITIES, STATES, RIGR_WHATSAPP } from '../lib/config.js';
+import { EQUIPMENT_TYPES, CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
@@ -144,9 +144,9 @@ export default function EquipmentList() {
     order: ['created_at', false], limit: 100,
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
-  const locations = [...new Set([...STATES, ...(machines || []).map((machine) => machine.state).filter(Boolean)])].sort();
+  const locations = [...new Set([...CITIES, ...(machines || []).map((machine) => machine.city).filter(Boolean)])].sort();
   const sortedMachines = useMemo(() => sortEquipment((machines || []).filter((machine) =>
-    (!cityFilter || machine.state === cityFilter) &&
+    (!cityFilter || machine.city === cityFilter) &&
     (!machineFilter || machine.type === machineFilter),
   ), sort), [machines, sort, cityFilter, machineFilter]);
   const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);

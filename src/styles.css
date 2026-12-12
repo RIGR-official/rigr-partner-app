@@ -3061,20 +3061,23 @@ table.table {
 /* Reference equipment card layout for tablets and desktop. Mobile keeps the stacked card above. */
 @media (min-width: 768px) {
   .eq-card {
-    grid-template-columns: minmax(230px, 38%) minmax(0, 1fr);
-    min-height: 250px;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
     border-radius: 20px;
     box-shadow: 0 8px 22px rgba(13, 27, 46, .08);
   }
 
   .eq-card-photo {
-    min-height: 250px;
+    min-height: 0;
     background: #e5eaf0;
-    border-inline-end: 1px solid #d5dfeb;
+    border-inline-end: 0;
+    border-bottom: 1px solid #d5dfeb;
   }
 
   .eq-card-photo .eq-thumb {
-    height: 100%;
+    position: relative;
+    height: 195px;
+    aspect-ratio: auto;
     border-radius: 0;
   }
 
