@@ -2415,9 +2415,65 @@ details summary {
 
 .staff-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: .35rem;
   margin: .7rem 0 .4rem;
+}
+
+.staff-stat-stack {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+}
+
+.staff-stat-total {
+  position: relative;
+  min-height: 118px;
+  justify-content: space-between;
+  padding: .65rem .75rem;
+  border: 2px solid #4c4cff;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.staff-stat-total span,
+.staff-stat-total strong {
+  color: #10106b;
+}
+
+.staff-stat-total strong {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 1.55rem;
+}
+
+.staff-stat-stack .staff-stat {
+  min-height: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: .45rem .7rem;
+  border-radius: 10px;
+}
+
+.staff-stat-stack .staff-stat strong {
+  font-size: 1rem;
+}
+
+.staff-stat.vendor {
+  background: #fff;
+}
+
+.staff-stat.rejected {
+  border-color: #fecaca;
+  background: #fff1f2;
+}
+
+.staff-stat.rejected span,
+.staff-stat.rejected strong {
+  color: #991b1b;
 }
 
 .staff-search {
@@ -2533,6 +2589,33 @@ details summary {
   gap: .3rem;
   position: relative;
   flex-shrink: 0;
+}
+
+.staff-status-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 25px;
+  padding: .2rem .6rem;
+  border: 1px solid #dbe3ed;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: var(--navy);
+  font-size: .64rem;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.staff-status-badge.is-approved {
+  border-color: #bbf7d0;
+  background: #ecfdf3;
+  color: #166534;
+}
+
+.staff-status-badge.is-rejected {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #b42318;
 }
 
 .staff-member-top {

@@ -65,9 +65,16 @@ export async function POST(req) {
     return json({ access_token: auth.access_token, refresh_token: auth.refresh_token });
   } catch (error) {
     if (error.status === 400 || error.status === 413) return fail(error.status, 'Invalid sign-in request.');
-    console.error('Password sign-in could not complete', { stage, code: error.code, status: error.status });
+    const detail = String(error?.message || '');
+    console.error('Password sign-in could not complete', { stage, code: error.code, status: error.status, message: detail });
     if (['PGRST202', '42883', '42P01'].includes(error.code)) {
       return fail(503, 'Password sign-in is unavailable until the password sign-in migration is applied in Supabase.');
+    }
+    if (/function .*rigr_password_attempt|does not exist|schema cache/i.test(detail)) {
+      return fail(503, 'Password sign-in is unavailable until the password sign-in migration is applied in Supabase.');
+    }
+    if (/fetch failed|network|econn|enotfound|timeout/i.test(detail)) {
+      return fail(503, 'Could not reach Supabase from the local server. Check SUPABASE_URL and your network connection.');
     }
     return fail(503, 'Password sign-in is temporarily unavailable. Please try again.');
   }

@@ -1155,8 +1155,11 @@ export function Users({ me }) {
     return rank(a) - rank(b);
   });
   const adminCount = groupedProfiles.filter((p) => ['super_admin', 'admin'].includes(p.role)).length;
+  const rejectedCount = groupedProfiles.filter((p) => p.status === 'rejected').length;
+  const vendorCount = groupedProfiles.filter((p) => !['super_admin', 'admin'].includes(p.role) && p.status !== 'rejected').length;
   const visibleProfiles = groupedProfiles.filter((p) => {
     if (staffFilter === 'admins') return ['super_admin', 'admin'].includes(p.role);
+    if (staffFilter === 'rejected') return p.status === 'rejected';
     if (staffFilter === 'vendors') return !['super_admin', 'admin'].includes(p.role);
     return true;
   });
@@ -1205,11 +1208,20 @@ export function Users({ me }) {
         )}
       </div>
       {!showSettings && <div className="staff-stats" aria-label="Staff totals">
-        {[['all', 'total', profiles.length, 'Total'], ['admins', 'admins', adminCount, 'Admins'], ['vendors', 'vendor', profiles.length - adminCount, 'Vendor']].map(([filter, tone, count, label]) => (
-          <button key={filter} type="button" className={`staff-stat ${tone} ${staffFilter === filter ? 'is-selected' : ''}`} onClick={() => setStaffFilter(filter)} aria-pressed={staffFilter === filter}>
-            <strong>{count}</strong><span>{label}</span>
+        <button type="button" className={`staff-stat staff-stat-total ${staffFilter === 'all' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('all')} aria-pressed={staffFilter === 'all'}>
+          <span>Total Staff</span><strong>{profiles.length}</strong>
+        </button>
+        <div className="staff-stat-stack">
+          <button type="button" className={`staff-stat admins ${staffFilter === 'admins' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('admins')} aria-pressed={staffFilter === 'admins'}>
+            <span>Admins</span><strong>{adminCount}</strong>
           </button>
-        ))}
+          <button type="button" className={`staff-stat vendor ${staffFilter === 'vendors' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('vendors')} aria-pressed={staffFilter === 'vendors'}>
+            <span>Vendor</span><strong>{vendorCount}</strong>
+          </button>
+          <button type="button" className={`staff-stat rejected ${staffFilter === 'rejected' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('rejected')} aria-pressed={staffFilter === 'rejected'}>
+            <span>Rejected</span><strong>{rejectedCount}</strong>
+          </button>
+        </div>
       </div>}
       <div key={showSettings ? 'settings' : 'staff'} className="tw-node stack staff-list">
         {showSettings ? <Settings me={me} onlyParking={false} /> : visibleProfiles.map((p, idx) => {
@@ -1238,10 +1250,11 @@ export function Users({ me }) {
                 </span>
                 <span style={{ minWidth: 0 }}>
                   <strong style={{ display: 'block', color: 'var(--navy)' }}>{label}</strong>
-                  <span className="small muted">{p.mobile || p.email} · {p.status || 'pending'} · Joined {fmtDate(p.created_at)}</span>
+                  <span className="small muted">{p.mobile || p.email} · Joined {fmtDate(p.created_at)}</span>
                 </span>
               </button>
               <div className="staff-member-actions">
+                <span className={`staff-status-badge ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-rejected' : 'is-pending'}`}>{p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending'}</span>
                 {me.role === 'super_admin' && p.id !== me.id && <button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove member</button>}
               </div>
             </div>
