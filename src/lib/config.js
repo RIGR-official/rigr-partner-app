@@ -12,6 +12,21 @@ export const EQUIPMENT_TYPES = [
   'Compressor', 'Passenger hoist', 'Other',
 ];
 export const CITIES = ['Delhi', 'Gurugram', 'Noida', 'Ghaziabad', 'Faridabad', 'Jaipur', 'Lucknow', 'Chandigarh', 'Mumbai', 'Pune', 'Bengaluru', 'Hyderabad', 'Chennai', 'Kolkata', 'Ahmedabad', 'Other'];
+export const INDIAN_CITIES = [...new Set([
+  ...CITIES,
+  'Agra', 'Ajmer', 'Aligarh', 'Amravati', 'Amritsar', 'Asansol', 'Aurangabad', 'Bareilly',
+  'Belagavi', 'Bhilai', 'Bhiwandi', 'Bhopal', 'Bhubaneswar', 'Bikaner', 'Bilaspur', 'Bokaro',
+  'Burhanpur', 'Dhanbad', 'Dehradun', 'Durgapur', 'Erode', 'Firozabad', 'Gandhinagar',
+  'Gaya', 'Gorakhpur', 'Guntur', 'Guwahati', 'Gwalior', 'Hisar', 'Hubballi', 'Imphal',
+  'Indore', 'Jabalpur', 'Jalandhar', 'Jalgaon', 'Jammu', 'Jamnagar', 'Jamshedpur', 'Jhansi',
+  'Jodhpur', 'Kakinada', 'Kalyan-Dombivli', 'Kanpur', 'Kochi', 'Kolhapur', 'Kota', 'Kozhikode',
+  'Kurnool', 'Ludhiana', 'Madurai', 'Mangaluru', 'Meerut', 'Moradabad', 'Mysuru', 'Nashik',
+  'Navi Mumbai', 'Nellore', 'Patiala', 'Patna', 'Prayagraj', 'Raipur', 'Rajahmundry', 'Rajkot',
+  'Ranchi', 'Rourkela', 'Saharanpur', 'Salem', 'Sangli', 'Siliguri', 'Srinagar', 'Surat',
+  'Thane', 'Thiruvananthapuram', 'Tiruchirappalli', 'Tirunelveli', 'Tiruppur', 'Udaipur',
+  'Ujjain', 'Vadodara', 'Varanasi', 'Vasai-Virar', 'Vellore', 'Vijayawada', 'Visakhapatnam',
+  'Warangal', 'Other',
+].filter(Boolean))].sort();
 export const STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat',
   'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh',

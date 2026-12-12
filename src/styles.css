@@ -6124,6 +6124,46 @@ html, body {
   }
 }
 
+/* Tablet Admin layout uses the compact navigation, so the content must use the full tablet width. */
+@media (min-width: 760px) and (max-width: 899px) {
+  .admin .admin-sidebar {
+    display: none;
+  }
+
+  .admin .admin-content {
+    width: 100%;
+    max-width: 680px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 1rem 1.1rem 6.5rem;
+  }
+
+  .admin-dashboard {
+    width: 100%;
+    padding-inline: 0;
+  }
+
+  .admin-dashboard-heading,
+  .admin-owner-heading,
+  .admin-queue-panel,
+  .admin-content > .admin-panel,
+  .admin-content > .stack,
+  .staff-page-heading,
+  .staff-stats,
+  .staff-search,
+  .staff-list {
+    width: 100%;
+  }
+
+  .staff-page-heading h1 {
+    font-size: 1.35rem;
+  }
+
+  .staff-member-card {
+    min-height: 132px;
+  }
+}
+
 /* Keep every heading in Title Case, including page-specific heading styles. */
 h1,
 h2,

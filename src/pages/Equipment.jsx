@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
 import { sortEquipment } from '../../shared/equipmentSort.js';
-import { EQUIPMENT_TYPES, CITIES, RIGR_WHATSAPP } from '../lib/config.js';
+import { EQUIPMENT_TYPES, CITIES, INDIAN_CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
@@ -144,7 +144,7 @@ export default function EquipmentList() {
     order: ['created_at', false], limit: 100,
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
-  const locations = [...new Set([...CITIES, ...(machines || []).map((machine) => machine.city).filter(Boolean)])].sort();
+  const locations = [...new Set([...INDIAN_CITIES, ...(machines || []).map((machine) => machine.city).filter(Boolean)])].sort();
   const sortedMachines = useMemo(() => sortEquipment((machines || []).filter((machine) =>
     (!cityFilter || machine.city === cityFilter) &&
     (!machineFilter || machine.type === machineFilter),
@@ -743,7 +743,6 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   if (!m) return <Spinner />;
 
   const set = (k) => (e) => setM({ ...m, [k]: e.target.value });
-  const brandVehicles = BRAND_VEHICLES[make] || BRAND_VEHICLES.Other;
   const machineOwners = (profiles || []).filter((owner) =>
     ['owner', 'vendor'].includes(owner.role) && owner.status === 'approved',
   ).map((owner) => ({
@@ -1151,8 +1150,6 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                 onChange={(e) => {
                   const nextBrand = e.target.value;
                   setMake(nextBrand);
-                  const list = BRAND_VEHICLES[nextBrand] || BRAND_VEHICLES.Other;
-                  if (!list.includes(m.type)) setM({ ...m, type: list[0] });
                 }}
               >
                 {EQUIPMENT_BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
@@ -1160,8 +1157,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             </div>
             <div>
               <label htmlFor="ty" className="small muted" style={{ fontWeight: 700 }}>Vehicle type</label>
-              <select id="ty" required={requireDetails} value={brandVehicles.includes(m.type) ? m.type : brandVehicles[0]} onChange={set('type')}>
-                {brandVehicles.map((x) => <option key={x} value={x}>{x}</option>)}
+              <select id="ty" required={requireDetails} value={m.type || ''} onChange={set('type')}>
+                <option value="">Select machine</option>
+                {EQUIPMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
               </select>
             </div>
           </div>
