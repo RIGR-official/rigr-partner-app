@@ -2446,15 +2446,15 @@ details summary {
   position: absolute;
   top: .65rem;
   left: .75rem;
-  font-size: .7rem;
+  font-size: .82rem;
 }
 
 .staff-stat-total > .staff-total-icon {
   top: .65rem;
   right: .75rem;
   left: auto;
-  width: 1rem;
-  height: 1rem;
+  width: 1.35rem;
+  height: 1.35rem;
   color: #4c4cff;
 }
 
@@ -2565,6 +2565,7 @@ details summary {
 .staff-stat.is-selected { box-shadow: 0 0 0 2px rgba(249, 115, 22, .22); }
 
 .staff-stat strong { color: var(--navy); font-size: 1rem; line-height: 1; }
+.staff-stat.staff-stat-total strong { font-size: 2.3rem; }
 .staff-stat span { color: var(--muted); font-size: .6rem; }
 .staff-stat.total { color: #fff; background: var(--navy); border-color: var(--navy); }
 .staff-stat.total strong, .staff-stat.total span { color: #fff; }
