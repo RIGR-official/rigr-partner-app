@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
 import { sortEquipment } from '../../shared/equipmentSort.js';
-import { EQUIPMENT_TYPES, CITIES, RIGR_WHATSAPP } from '../lib/config.js';
+import { EQUIPMENT_TYPES, CITIES, STATES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
@@ -137,18 +137,18 @@ export default function EquipmentList() {
   const nav = useNavigate();
   const [sort, setSort] = useState('latest');
   const [cityFilter, setCityFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
+  const [machineFilter, setMachineFilter] = useState('');
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
-    columns: 'id,owner_id,make_model,type,year,city,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
+    columns: 'id,owner_id,make_model,type,year,city,state,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
     eq: isAdmin ? { status: 'live' } : { owner_id: profile.id },
     order: ['created_at', false], limit: 100,
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
-  const cities = [...new Set((machines || []).map((machine) => machine.city).filter(Boolean))].sort();
-  const machineTypes = [...new Set((machines || []).map((machine) => machine.type).filter(Boolean))].sort();
+  const locations = [...new Set([...STATES, ...(machines || []).map((machine) => machine.state).filter(Boolean)])].sort();
   const sortedMachines = useMemo(() => sortEquipment((machines || []).filter((machine) =>
-    (!cityFilter || machine.city === cityFilter) && (!typeFilter || machine.type === typeFilter),
-  ), sort), [machines, sort, cityFilter, typeFilter]);
+    (!cityFilter || machine.state === cityFilter) &&
+    (!machineFilter || machine.type === machineFilter),
+  ), sort), [machines, sort, cityFilter, machineFilter]);
   const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
@@ -398,19 +398,19 @@ export default function EquipmentList() {
         </div>
       </div>
       <div className="equipment-filters">
-        <EquipmentLocationFilter cities={cities} value={cityFilter} onChange={setCityFilter} />
+        <EquipmentLocationFilter cities={locations} value={cityFilter} onChange={setCityFilter} />
         <div>
-          <label htmlFor="equipment-machine-type">Machine type</label>
-          <select id="equipment-machine-type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+          <label htmlFor="equipment-machine-type">Machine</label>
+          <select id="equipment-machine-type" value={machineFilter} onChange={(event) => setMachineFilter(event.target.value)}>
             <option value="">All machines</option>
-            {machineTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+            {EQUIPMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
           </select>
         </div>
       </div>
       {machines.length > 0 && !sortedMachines.length && (
         <div className="card center stack">
           <p>No machines match these filters.</p>
-          <button type="button" className="btn small" onClick={() => { setCityFilter(''); setTypeFilter(''); }}>Clear filters</button>
+          <button type="button" className="btn small" onClick={() => { setCityFilter(''); setMachineFilter(''); }}>Clear filters</button>
         </div>
       )}
       {machines.length === 0 && (

@@ -1,4 +1,4 @@
-/* RIGR Owners app. Same navy and orange look as the RIGR premium site, mobile first. System fonts keep the first load tiny. */
+/* RIGR Owners app. Same navy and orange look as the RIGR premium site, mobile first. */
 :root {
   --navy: #1a2b4a;
   --dark: #0d1b2e;
@@ -13,7 +13,7 @@
   --ok: #18583e;
   --ok-bg: #edf7f1;
   --warn-bg: #fff8e6;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif;
+  --sans: "Saira", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif;
   --tab-h: 62px;
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
