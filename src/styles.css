@@ -39,9 +39,24 @@ body::-webkit-scrollbar {
 body {
   margin: 0;
   font: 16px/1.5 var(--sans);
+  font-family: "Saira", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif;
   color: var(--dark);
   background: var(--paper);
   -webkit-overflow-scrolling: touch;
+}
+
+#root,
+#root * {
+  font-family: "Saira", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif;
+}
+
+.auth-page,
+.auth-page *,
+.staff-signin,
+.staff-signin *,
+.vendor-signin,
+.vendor-signin * {
+  font-family: "Saira", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif;
 }
 
 h1,
@@ -4486,6 +4501,18 @@ label.row:has(input[type=checkbox]:not([role])) {
 .me-note-body small { color: #000; font-size: .66rem; line-height: 1.35; }
 .me-note-time { color: #000; font-size: .62rem; white-space: nowrap; }
 .me-note.is-read .me-note-dot { color: #cbd5e1; }
+.me-note.is-read {
+  background: #f7f8fa;
+  color: #667085;
+}
+.me-note.is-read .me-note-body strong {
+  color: #667085;
+  font-weight: 500;
+}
+.me-note.is-read .me-note-body small,
+.me-note.is-read .me-note-time {
+  color: #98a2b3;
+}
 .me-push { width: 100%; margin-top: .65rem; padding: .55rem; border: 1px solid var(--navy); border-radius: 9px; background: #fff; color: var(--navy); cursor: pointer; font-size: .78rem; font-weight: 700; }
 .me-language-row { display: flex; gap: .55rem; align-items: center; margin-bottom: .6rem; }
 .me-language-icon { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #d8d2d4; border-radius: 8px; font-size: .8rem; }

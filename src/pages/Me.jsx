@@ -30,6 +30,14 @@ export default function Me() {
     try { await db.from('notifications').update({ read: true }, { eq: { user_id: profile.id, read: false } }); reload(); }
     catch { setToast('Could not mark notifications as read.'); }
   };
+  const markNotificationRead = async (id) => {
+    try {
+      await db.from('notifications').update({ read: true }, { eq: { id, user_id: profile.id, read: false } });
+      reload();
+    } catch {
+      setToast('Could not mark the notification as read.');
+    }
+  };
   const doPush = async () => {
     if (pushBusy) return;
     setPushBusy(true);
@@ -144,6 +152,7 @@ export default function Me() {
                 <Link
                   to={(n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : n.kind?.startsWith('request_') ? '/app/parking' : '/app/equipment') + (n.read ? '' : '?notification=' + encodeURIComponent(n.id))}
                   className={`me-note ${n.read ? 'is-read' : ''}`}
+                  onClick={() => { if (!n.read) void markNotificationRead(n.id); }}
                 >
                   <span className="me-note-dot">●</span>
                   <span className="me-note-body"><strong>{n.text}</strong><small>{n.kind || 'RIGR update'}</small></span>
