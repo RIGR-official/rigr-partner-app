@@ -977,7 +977,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
       {!isNew && isAdmin && mfa?.aal2 && m.owner_id && <MachineOwnerDetails key={m.owner_id} ownerId={m.owner_id} />}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
       <form id="eq-form" onSubmit={finishingNewMachine ? (event) => event.preventDefault() : save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
-        {requireDetails && <p className="hint" style={{ margin: 0 }}>All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.</p>}
+        {requireDetails && <p className="hint" style={{ margin: 0 }}>{onCancel ? 'Scroll down to complete Ownership Details, then select Save to continue to photos and documents.' : 'All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.'}</p>}
         {isNew && isAdmin && (renderOwnerPicker ? renderOwnerPicker(assignedOwnerId, setAssignedOwnerId) : <div className="stack" style={{ gap: '.4rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#1a2b4a' }}>Assign to customer</h2>
           <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 700 }}>Customer username</label>

@@ -1183,6 +1183,23 @@ a.card:hover {
   height: 0;
 }
 
+.sheet.machine-create-sheet {
+  max-height: min(85dvh, calc(100dvh - 2rem - var(--safe-b)));
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+.sheet.machine-create-sheet::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+}
+
+.sheet.machine-create-sheet::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #9aa9bc;
+}
+
 .sheet h2 {
   font-size: 1rem;
   font-weight: 800;

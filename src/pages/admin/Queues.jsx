@@ -406,7 +406,7 @@ function FileAdder({ m, me }) {
 }
 function AddMachine({ me, onClose }) {
   return (
-    <Sheet title="Add machine for an owner" onClose={onClose}>
+    <Sheet title="Add machine for an owner" className="machine-create-sheet" onClose={onClose}>
       <EquipmentForm
         onCancel={onClose}
         renderOwnerPicker={(ownerId, onSelect) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} />}

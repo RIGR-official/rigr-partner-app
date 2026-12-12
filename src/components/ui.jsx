@@ -13,7 +13,7 @@ export function useToast() {
   return [msg, setMsg, <Toast key="t" msg={msg} onDone={() => setMsg('')} />];
 }
 
-export function Sheet({ title, onClose, closeDisabled = false, children }) {
+export function Sheet({ title, onClose, closeDisabled = false, className = '', children }) {
   const ref = useRef(null);
   const [closing, setClosing] = useState(false);
   const handleClose = () => {
@@ -29,7 +29,7 @@ export function Sheet({ title, onClose, closeDisabled = false, children }) {
   }, [closing, closeDisabled, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={`sheet-back ${closing ? 'closing' : ''}`} onClick={handleClose}>
-      <div className={`sheet ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
+      <div className={`sheet ${className} ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" aria-hidden="true" />
         <div className="row between" style={{ marginBottom: '.4rem' }}>
           <h2 style={{ margin: 0 }}>{title}</h2>
