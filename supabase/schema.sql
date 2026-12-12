@@ -54,6 +54,11 @@ create table if not exists profiles (
   alias_refreshes int not null default 0,
   status text not null default 'draft' check (status in ('draft','pending','approved','rejected','suspended')),
   reject_reason text,
+  rejection_source text check (rejection_source in ('ai','admin') or rejection_source is null),
+  reviewed_by uuid references profiles(id),
+  reviewed_at timestamptz,
+  created_by uuid references profiles(id),
+  registration_attempts integer not null default 0 check (registration_attempts >= 0),
   role text not null default 'owner' check (role in ('owner','vendor','admin','super_admin','kyc','moderator','expert')),
   lang text not null default 'en' check (lang in ('en','hi')),
   digest_opt_in boolean not null default true,
@@ -470,7 +475,8 @@ begin
     select 1 from unnest(required_kinds) kind
     where not exists (select 1 from kyc_documents d where d.owner_id = me and d.kind = kind)
   ) then raise exception 'Upload all required business documents before submitting'; end if;
-  update profiles set status = 'pending', reject_reason = null where id = me;
+  update profiles set status = 'pending', reject_reason = null, rejection_source = null,
+    reviewed_by = null, reviewed_at = null where id = me;
 end $$;
 revoke all on function submit_owner_for_review() from public, anon, authenticated;
 
@@ -1555,6 +1561,19 @@ create index if not exists vendor_review_attempts_fingerprints_idx
 create index if not exists vendor_review_attempts_owner_idx
   on public.vendor_review_attempts (owner_id, submitted_at desc);
 
+create or replace function public.count_vendor_review_attempt() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.profiles
+  set registration_attempts = coalesce(registration_attempts, 0) + 1
+  where id = new.owner_id;
+  return new;
+end $$;
+drop trigger if exists vendor_review_attempt_count on public.vendor_review_attempts;
+create trigger vendor_review_attempt_count
+after insert on public.vendor_review_attempts
+for each row execute function public.count_vendor_review_attempt();
+
 create or replace function public.vendor_review_fingerprints(
   p_email text, p_mobile text, p_pan text, p_gstin text
 ) returns text[]
@@ -1634,7 +1653,8 @@ begin
     );
 
   insert into public.vendor_review_attempts(owner_id, fingerprints) values (p.id, identifiers) returning id into attempt;
-  update public.profiles set status = 'pending', reject_reason = null where id = p.id;
+  update public.profiles set status = 'pending', reject_reason = null, rejection_source = null,
+    reviewed_by = null, reviewed_at = null where id = p.id;
   if repeat_submission then return jsonb_build_object('mode', 'manual'); end if;
   return jsonb_build_object('mode', 'ai', 'attempt_id', attempt);
 end $$;
@@ -1657,7 +1677,10 @@ begin
     update public.profiles set
       status = case when p_approved then 'approved' else 'rejected' end,
       role = case when p_approved then 'vendor' else p.role end,
-      reject_reason = case when p_approved then null else p_reason end
+      reject_reason = case when p_approved then null else p_reason end,
+      rejection_source = case when p_approved then null else 'ai' end,
+      reviewed_by = null,
+      reviewed_at = now()
     where id = p_owner returning * into p;
     applied := true;
   end if;

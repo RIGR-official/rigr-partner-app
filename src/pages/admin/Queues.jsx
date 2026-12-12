@@ -123,8 +123,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [addOk, setAddOk] = useState('');
   const [addStage, setAddStage] = useState('');
   const addingVendor = useRef(false);
-  const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
-  const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
+  const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null, rejection_source: null, reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
+  const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why, rejection_source: 'admin', reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   const addVendor = async (e) => {
     e.preventDefault();
     if (addingVendor.current) return;
@@ -1132,6 +1132,7 @@ function RoleSelect({ value, onChange }) {
 export function Users({ me }) {
   const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false], limit: 100 });
   const { rows: docs, reload: reloadDocs } = useRows('kyc_documents', { limit: 200 });
+  const profileById = useMemo(() => new Map((profiles || []).map((profile) => [profile.id, profile])), [profiles]);
   const [selected, setSelected] = useState(null);
   const [roleMenu, setRoleMenu] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -1237,7 +1238,7 @@ export function Users({ me }) {
                 </span>
                 <span style={{ minWidth: 0 }}>
                   <strong style={{ display: 'block', color: 'var(--navy)' }}>{label}</strong>
-                  <span className="small muted">{p.mobile || p.email} · {p.status || 'pending'}</span>
+                  <span className="small muted">{p.mobile || p.email} · {p.status || 'pending'} · Joined {fmtDate(p.created_at)}</span>
                 </span>
               </button>
               <div className="staff-member-actions">
@@ -1260,6 +1261,10 @@ export function Users({ me }) {
                 <div><span className="muted">PAN:</span> <b>{p.pan || '—'}</b></div>
                 <div><span className="muted">GST:</span> <b>{p.gst || '—'}</b></div>
                 <div><span className="muted">Status:</span> <b>{p.status || '—'}</b></div>
+                <div><span className="muted">Registration attempts:</span> <b>{Number(p.registration_attempts || 0)}</b></div>
+                {p.status === 'rejected' && <div className="staff-rejection-reason"><span className="muted">Rejection reason:</span> <b>{p.rejection_source === 'ai' ? 'AI verification: ' : p.rejection_source === 'admin' ? 'Admin review: ' : ''}{p.reject_reason || 'Reason not provided'}</b></div>}
+                {p.created_by && <div><span className="muted">Added by RIGR:</span> <b>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${profileById.get(p.created_by).mobile}` : ''}</b></div>}
+                {p.reviewed_by && <div><span className="muted">Reviewed by:</span> <b>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${profileById.get(p.reviewed_by).mobile}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</b></div>}
                 <div><span className="muted">Documents:</span> <b>{userDocs.length > 0 ? userDocs.map((d) => d.kind).join(', ') : 'None'}</b></div>
               </div>
             )}

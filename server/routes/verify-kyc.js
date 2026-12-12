@@ -130,7 +130,8 @@ async function evaluateDocuments(parts, apiKey) {
   if (verdict.decision === 'ACCEPT' && CHECKS.every((check) => verdict.checks[check]) && !verdict.rejection_reasons.length) {
     return { approved: true };
   }
-  return { approved: false, reason: REASONS[verdict.rejection_reasons[0]] || REASONS.other };
+  const reasons = [...new Set(verdict.rejection_reasons.map((reason) => REASONS[reason]).filter(Boolean))];
+  return { approved: false, reason: reasons.length ? reasons.join(' ') : REASONS.other };
 }
 
 export async function POST(req) {
@@ -190,6 +191,14 @@ export async function POST(req) {
     if (saveError) {
       console.error('Vendor AI verdict could not be saved', { code: saveError.code });
       return json(MANUAL);
+    }
+    if (saved?.applied) {
+      const { error: provenanceError } = await sb.from('profiles').update({
+        rejection_source: verdict.approved ? null : 'ai',
+        reviewed_by: null,
+        reviewed_at: new Date().toISOString(),
+      }, { eq: { id: profile.id } });
+      if (provenanceError) console.error('Vendor AI rejection provenance could not be saved', { code: provenanceError.code });
     }
     if (saved?.applied) {
       await audit(profile.id, verdict.approved ? 'ai_approve_kyc' : 'ai_reject_kyc', profile.id, { timeoutMs: 1500 });

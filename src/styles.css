@@ -2514,6 +2514,11 @@ details summary {
   box-shadow: none !important;
 }
 
+.staff-rejection-reason {
+  grid-column: 1 / -1;
+  color: #982c13;
+}
+
 .staff-list {
   width: 100%;
   align-items: stretch;

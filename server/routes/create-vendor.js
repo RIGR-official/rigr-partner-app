@@ -52,7 +52,7 @@ export async function POST(req) {
       id: userId, email, business_name, mobile: null,
       contact_mobile: mobile,
       pan, gstin: gstin || null, city: String(body.city || ''), alias_id: aliasId,
-      digest_opt_in: !!body.digest_opt_in, status: 'draft', role: 'vendor', lang: 'en',
+      digest_opt_in: !!body.digest_opt_in, status: 'draft', role: 'vendor', lang: 'en', created_by: ctx.user.id,
     });
     if (profileErr) {
       if (profileErr.code === 'PGRST204') {
