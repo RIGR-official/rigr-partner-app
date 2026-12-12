@@ -8,14 +8,44 @@ import { isStandalone } from './install.js';
 export const trustedNow = () => false;
 const sessionStorageTarget = () => isStandalone() ? window.localStorage : window.sessionStorage;
 const sessionKey = (key) => isStandalone() ? `rigr-installed:${key}` : key;
-const trustedStorage = {
-  getItem: (k) => sessionStorageTarget().getItem(sessionKey(k)),
-  setItem: (k, v) => sessionStorageTarget().setItem(sessionKey(k), v),
-  removeItem: (k) => sessionStorageTarget().removeItem(sessionKey(k)),
+const cookieName = (key, index = '') => `rigr_auth_${encodeURIComponent(sessionKey(key))}${index}`;
+const cookieMetaName = (key) => cookieName(key, '_count');
+const readCookie = (name) => document.cookie.split('; ').find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) || null;
+const cookieStorage = {
+  getItem: (key) => {
+    const first = readCookie(cookieMetaName(key));
+    if (first) {
+      const count = Number(first);
+      const value = Array.from({ length: Number.isInteger(count) && count > 0 ? count : 1 }, (_, index) => readCookie(cookieName(key, index ? String(index) : '')) || '').join('');
+      try { return decodeURIComponent(value); } catch { return null; }
+    }
+    // Migrate an existing tab or installed-app session into the cookie once.
+    try { return sessionStorageTarget().getItem(sessionKey(key)); } catch { return null; }
+  },
+  setItem: (key, value) => {
+    const encoded = encodeURIComponent(value);
+    const chunkSize = 3000;
+    const chunks = Array.from({ length: Math.ceil(encoded.length / chunkSize) }, (_, index) => encoded.slice(index * chunkSize, (index + 1) * chunkSize));
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${cookieMetaName(key)}=${chunks.length}; Max-Age=2592000; Path=/; SameSite=Lax${secure}`;
+    chunks.forEach((chunk, index) => { document.cookie = `${cookieName(key, index ? String(index) : '')}=${chunk}; Max-Age=2592000; Path=/; SameSite=Lax${secure}`; });
+    try { sessionStorageTarget().removeItem(sessionKey(key)); } catch { /* optional legacy storage */ }
+  },
+  removeItem: (key) => {
+    const first = readCookie(cookieMetaName(key));
+    const count = Number(first);
+    const total = Number.isInteger(count) && count > 0 ? count : 1;
+    document.cookie = `${cookieMetaName(key)}=; Max-Age=0; Path=/; SameSite=Lax`;
+    for (let index = 0; index < total; index += 1) {
+      const suffix = index ? String(index) : '';
+      document.cookie = `${cookieName(key, suffix)}=; Max-Age=0; Path=/; SameSite=Lax`;
+    }
+    try { sessionStorageTarget().removeItem(sessionKey(key)); } catch { /* optional legacy storage */ }
+  },
 };
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true, storage: typeof window !== 'undefined' ? trustedStorage : undefined },
+  auth: { persistSession: true, autoRefreshToken: true, storage: typeof window !== 'undefined' ? cookieStorage : undefined },
 });
 
 const unwrap = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
@@ -59,8 +89,8 @@ async function authHeader() {
 async function callFn(name, body) {
   const isPublicRead = name === 'teaser';
   const res = await fetch(`${FN}/${name}`, isPublicRead
-    ? { method: 'GET' }
-    : { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(body || {}) });
+    ? { method: 'GET', credentials: 'include' }
+    : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(body || {}) });
   const raw = await res.text();
   let json = null;
   try { json = raw ? JSON.parse(raw) : null; } catch { /* A missing API route may return an HTML page. */ }

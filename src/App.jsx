@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import { Component, Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
 import { db } from './lib/db.js';
@@ -27,18 +27,18 @@ const ChooseUsername = lazy(() => import('./pages/ChooseUsername.jsx'));
 const Admin = lazy(() => import('./pages/admin/Admin.jsx'));
 
 class PageBoundary extends Component {
-  constructor(props) { super(props); this.state = { err: null }; }
+  constructor(props) { super(props); this.state = { err: null, retry: 0 }; }
   static getDerivedStateFromError(err) { return { err }; }
   componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.err) this.setState({ err: null }); }
   render() {
-    if (!this.state.err) return this.props.children;
+    if (!this.state.err) return <Fragment key={this.state.retry}>{this.props.children}</Fragment>;
     return (
       <div className="card stack" role="alert">
         <strong>Something went wrong on this screen.</strong>
         <p className="small muted" style={{ margin: 0 }}>{this.state.err.message || 'Unexpected error'}</p>
         <div className="row" style={{ gap: '.5rem' }}>
-          <button type="button" className="btn primary small" onClick={() => this.setState({ err: null })}>Try again</button>
-          <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button>
+          <button type="button" className="btn primary small" onClick={() => this.setState((state) => ({ err: null, retry: state.retry + 1 }))}>Try again</button>
+          <button type="button" className="btn small" onClick={() => { this.setState((state) => ({ err: null, retry: state.retry + 1 })); window.location.reload(); }}>Reload</button>
         </div>
       </div>
     );
