@@ -1,6 +1,12 @@
 export function sortEquipment(machines, sort) {
   if (sort === 'latest') return machines;
   return [...machines].sort((a, b) => {
+    if (sort === 'location') {
+      const cityA = (a.city || '').trim();
+      const cityB = (b.city || '').trim();
+      if (!cityA || !cityB) return Number(!cityA) - Number(!cityB);
+      return cityA.localeCompare(cityB, 'en-IN', { sensitivity: 'base' });
+    }
     if (sort === 'alphabetical') {
       return String(a.make_model || a.type || '').localeCompare(String(b.make_model || b.type || ''), 'en', { sensitivity: 'base', numeric: true });
     }

@@ -389,7 +389,7 @@ export function Machines({ me }) {
       {pending.length === 0 ? <Empty /> : pending.map((m) => <Card key={m.id} m={m} review />)}
       <h2>Other machines</h2>
       {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <Card key={m.id} m={m} />)}
-      {adding && <AddMachine me={me} onClose={() => setAdding(false)} />}
+      {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machine added to the vendor’s account.'); }} />}
     </div>
   );
 }
@@ -404,14 +404,16 @@ function FileAdder({ m, me }) {
     </div>
   );
 }
-function AddMachine({ me, onClose }) {
+function AddMachine({ me, onClose, onAdded }) {
+  const [submitting, setSubmitting] = useState(false);
   return (
-    <Sheet title="Add machine for an owner" className="machine-create-sheet" onClose={onClose}>
+    <Sheet title="Add machine for an owner" className="machine-create-sheet" onClose={onClose} closeDisabled={submitting}>
       <EquipmentForm
         onCancel={onClose}
+        onSubmitting={setSubmitting}
+        onAdded={onAdded}
         renderOwnerPicker={(ownerId, onSelect) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} />}
         onDraftCreated={(machine) => audit(me, 'admin_add_machine', machine.id)}
-        returnTo="/admin?tab=machines"
       />
     </Sheet>
   );

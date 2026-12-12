@@ -98,19 +98,57 @@ export function readiness(m, photos, proofs) {
   };
 }
 
+function EquipmentLocationFilter({ cities, value, onChange }) {
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(false);
+  const trigger = useRef(null);
+  const query = search.trim().toLowerCase();
+  const matches = cities.filter((city) => city.toLowerCase().includes(query));
+  const close = () => { setOpen(false); setSearch(''); };
+  const choose = (city) => { onChange(city); close(); trigger.current?.focus(); };
+
+  return <div className="equipment-filter-location"
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
+    onKeyDown={(event) => { if (open && event.key === 'Escape') { close(); trigger.current?.focus(); } }}>
+    <label htmlFor="equipment-city">Location</label>
+    <button ref={trigger} id="equipment-city" className="machine-owner-trigger" type="button"
+      aria-expanded={open} aria-controls="equipment-city-options" onClick={() => open ? close() : setOpen(true)}>
+      <span>{value || 'All locations'}</span>
+      <svg className="machine-owner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    </button>
+    {open && <div className="machine-owner-menu" id="equipment-city-options">
+      <div className="machine-owner-search-wrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
+        <input type="search" aria-label="Search locations" placeholder="Search locations" autoFocus value={search} onChange={(event) => setSearch(event.target.value)} />
+      </div>
+      <div className="machine-owner-options">
+        {!query && <button type="button" className="machine-owner-option" aria-pressed={!value} onClick={() => choose('')}>All locations</button>}
+        {matches.map((city) => <button type="button" key={city} className="machine-owner-option" aria-pressed={city === value} onClick={() => choose(city)}>{city}</button>)}
+        {!matches.length && query && <p className="machine-owner-empty">No matching locations.</p>}
+      </div>
+    </div>}
+  </div>;
+}
+
 // ------------------------------------------------------------------ list
 export default function EquipmentList() {
   useLang();
   const { profile, isAdmin, mfa } = useAuth();
   const nav = useNavigate();
   const [sort, setSort] = useState('latest');
+  const [cityFilter, setCityFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
     columns: 'id,owner_id,make_model,type,year,city,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
     eq: isAdmin ? { status: 'live' } : { owner_id: profile.id },
     order: ['created_at', false], limit: 100,
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
-  const sortedMachines = useMemo(() => sortEquipment(machines || [], sort), [machines, sort]);
+  const cities = [...new Set((machines || []).map((machine) => machine.city).filter(Boolean))].sort();
+  const machineTypes = [...new Set((machines || []).map((machine) => machine.type).filter(Boolean))].sort();
+  const sortedMachines = useMemo(() => sortEquipment((machines || []).filter((machine) =>
+    (!cityFilter || machine.city === cityFilter) && (!typeFilter || machine.type === typeFilter),
+  ), sort), [machines, sort, cityFilter, typeFilter]);
   const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
@@ -355,9 +393,26 @@ export default function EquipmentList() {
           <option value="price-high">Price ↑</option>
           <option value="price-low">Price ↓</option>
           <option value="alphabetical">Alphabetical</option>
+          <option value="location">Location (A–Z)</option>
         </select>
         </div>
       </div>
+      <div className="equipment-filters">
+        <EquipmentLocationFilter cities={cities} value={cityFilter} onChange={setCityFilter} />
+        <div>
+          <label htmlFor="equipment-machine-type">Machine type</label>
+          <select id="equipment-machine-type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+            <option value="">All machines</option>
+            {machineTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+          </select>
+        </div>
+      </div>
+      {machines.length > 0 && !sortedMachines.length && (
+        <div className="card center stack">
+          <p>No machines match these filters.</p>
+          <button type="button" className="btn small" onClick={() => { setCityFilter(''); setTypeFilter(''); }}>Clear filters</button>
+        </div>
+      )}
       {machines.length === 0 && (
         <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
       )}
@@ -608,7 +663,9 @@ function OpSheet({ machine, onClose }) {
 }
 
 // ------------------------------------------------------------------ add / edit
-export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, returnTo = '/app/equipment' }) {
+const OWNERSHIP_DOCUMENTS = [['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']];
+
+export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onAdded, onSubmitting, returnTo = '/app/equipment' }) {
   useLang();
   const location = useLocation();
   const photosSection = useRef(null);
@@ -627,6 +684,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
   const [make, setMake] = useState(EQUIPMENT_BRANDS[0]);
   const [customMake, setCustomMake] = useState('');
   const [photos, setPhotos] = useState([]);
+  const [selectedPhotos, setSelectedPhotos] = useState([]);
+  const ownerDraft = useRef(null);
   const [photoProgress, setPhotoProgress] = useState(null);
   const photoUploadInFlight = useRef(false);
   const [proofs, setProofs] = useState([]);
@@ -636,7 +695,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
   const [err, setErr] = useState('');
   const [step, setStep] = useState(0);
   const [confirm, confirmEl] = useConfirm();
-  const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: null, capacity_unit: 't', year: MODEL_YEARS[0], city: 'Delhi', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
+  const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: null, capacity_unit: 't', year: MODEL_YEARS[0], city: '', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
 
   const reload = async () => {
     if (isNew) {
@@ -712,7 +771,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
       type: m.type,
       make_model: m.year ? `${b} (${m.year})` : b,
       year: m.year === '' ? null : Number(m.year),
-      city: m.city,
+      city: m.city.trim(),
       monthly_rate: m.monthly_rate === '' ? null : Number(m.monthly_rate),
       reg_number: formatRegistration(m.reg_number) || null,
       serial_number: formatSerial(m.serial_number) || null,
@@ -725,7 +784,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
     if (isNew && isAdmin && !(renderOwnerPicker ? assignedOwnerId : machineOwner)) return 'Choose an approved customer to assign this machine to.';
     if (requireDetails && !String(m.type || '').trim()) return 'Select the vehicle type.';
     if (!m.year) return 'Select the model year.';
-    if (requireDetails && !String(m.city || '').trim()) return 'Select the city.';
+    if (!String(m.city || '').trim()) return 'Select the city.';
     if (requireDetails && (!Number.isFinite(Number(m.monthly_rate)) || Number(m.monthly_rate) <= 0)) return 'Enter a monthly rental rate greater than zero.';
     if (requireDetails && !String(m.reg_number || '').trim()) return 'Enter the registration number.';
     if (requireDetails && !validRegistration(formatRegistration(m.reg_number))) return 'Enter a valid registration number, for example HR55AB1234.';
@@ -778,7 +837,6 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
       let row;
       if (isNew) {
         [row] = await db.from('equipment').insert({ owner_id: isAdmin ? assignedOwnerId : profile.id, status: 'draft', available: true, added_by_admin: isAdmin, ...clean() });
-        onDraftCreated?.(row);
         nav(`/app/equipment/${row.id}#machine-photos`, { replace: true, state: { equipmentReturnTo: backTo } });
       }
       else {
@@ -810,6 +868,12 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
     } catch (x) { setErr(x.message); setBusy(''); return null; }
   };
 
+  const uploadMachinePhoto = async (machine, file) => {
+    const blob = await compressImage(file, 1600, 0.8);
+    const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
+    const [row] = await db.from('equipment_photos').insert({ equipment_id: machine.id, path, original_name: file.name });
+    return db.callFn('photo-check', { photoId: row.id });
+  };
   const addPhotos = async (files) => {
     const list = [...files];
     if (!list.length || busy || photoUploadInFlight.current) return;
@@ -820,10 +884,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
     const errors = new Set();
     const uploadAndCheck = async (file) => {
       try {
-        const blob = await compressImage(file, 1600, 0.8);
-        const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
-        const [row] = await db.from('equipment_photos').insert({ equipment_id: id, path, original_name: file.name });
-        const check = await db.callFn('photo-check', { photoId: row.id });
+        const check = await uploadMachinePhoto(m, file);
         if (check.rejected) errors.add('A photo was removed. Upload a normal machine photo.');
       } catch (error) {
         errors.add(error.message || 'A photo could not be uploaded or checked. Please try again.');
@@ -963,6 +1024,52 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
   const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...readiness(m, photos, proofs), proof: proofReady };
   const has = (k) => proofs.some((p) => p.kind === k);
   const canSubmit = !isNew && r.ready && ['draft', 'rejected', 'paused'].includes(m.status);
+  const addForOwner = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const error = valid();
+    if (error || photos.length + selectedPhotos.length < 3 || !proofReady) {
+      setErr(error || 'Add at least 3 photos and the required proof of ownership.');
+      return;
+    }
+    setErr('');
+    setBusy('submit');
+    onSubmitting?.(true);
+    try {
+      if (!ownerDraft.current) {
+        const duplicateError = await duplicateIdentifierError();
+        if (duplicateError) throw new Error(duplicateError);
+        const [draft] = await db.from('equipment').insert({
+          ...clean(), owner_id: assignedOwnerId, status: 'draft', available: true, added_by_admin: true,
+        });
+        ownerDraft.current = draft;
+        onDraftCreated?.(draft);
+      }
+      const draft = ownerDraft.current;
+      for (const file of selectedPhotos) {
+        const check = await uploadMachinePhoto(draft, file);
+        setSelectedPhotos((current) => current.filter((photo) => photo !== file));
+        if (check.rejected) throw new Error('A photo was rejected. Add a clear machine photo and try again.');
+        setPhotos((current) => [...current, file]);
+      }
+      for (const [kind, file] of Object.entries(proofFiles)) {
+        const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
+        const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}`, blob);
+        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name });
+        setProofs((current) => [...current, proof]);
+        clearProofFile(kind);
+      }
+      const [updated] = await db.from('equipment').update({ status: 'live' }, { eq: { id: draft.id } });
+      if (updated?.status !== 'live') throw new Error('The machine could not go live. Check the required photos and documents.');
+      void db.callFn('notify', { userId: draft.owner_id, text: 'A machine was added to your account and approved by RIGR.', kind: 'status', refId: draft.id }).catch(() => {});
+      onAdded();
+    } catch (failure) {
+      setErr(failure.message || 'Could not add the machine. Please try again.');
+    } finally {
+      setBusy('');
+      onSubmitting?.(false);
+    }
+  };
   const finishingNewMachine = !isNew && m.status === 'draft' && location.hash === '#machine-photos';
   const reviewLabel = isAdmin && m.added_by_admin ? 'Approve and go live' : 'Send for review';
 
@@ -976,8 +1083,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
       </div>}
       {!isNew && isAdmin && mfa?.aal2 && m.owner_id && <MachineOwnerDetails key={m.owner_id} ownerId={m.owner_id} />}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
-      <form id="eq-form" onSubmit={finishingNewMachine ? (event) => event.preventDefault() : save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
-        {requireDetails && <p className="hint" style={{ margin: 0 }}>{onCancel ? 'Scroll down to complete Ownership Details, then select Save to continue to photos and documents.' : 'All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.'}</p>}
+      <form id="eq-form" onSubmit={onCancel ? addForOwner : finishingNewMachine ? (event) => event.preventDefault() : save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
+        <fieldset disabled={!!onCancel && (!!busy || !!ownerDraft.current)} className="equipment-details-fields">
+        {requireDetails && <p className="hint" style={{ margin: 0 }}>{onCancel ? 'Complete the machine details and attach the required photos and ownership documents.' : 'All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.'}</p>}
         {isNew && isAdmin && (renderOwnerPicker ? renderOwnerPicker(assignedOwnerId, setAssignedOwnerId) : <div className="stack" style={{ gap: '.4rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#1a2b4a' }}>Assign to customer</h2>
           <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 700 }}>Customer username</label>
@@ -1072,8 +1180,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
               </select>
             </div>
             <div>
-              <label htmlFor="ci" className="small muted" style={{ fontWeight: 700 }}>City</label>
-              <select id="ci" required={requireDetails} value={m.city || ''} onChange={set('city')}>{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
+              <label htmlFor="ci" className="small muted" style={{ fontWeight: 700 }}>Location (City)</label>
+              <select id="ci" required value={m.city || ''} onChange={set('city')}><option value="">Select city</option>{m.city && !CITIES.includes(m.city) && <option value={m.city}>{m.city}</option>}{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
             </div>
           </div>
         </div>
@@ -1104,7 +1212,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
           </div>
         </div>
 
-        {err && <div className="field-error" role="alert">{err}</div>}
+        </fieldset>
+        {!onCancel && err && <div className="field-error" role="alert">{err}</div>}
         {msg && <div className="alert-ok" role="status">{msg}</div>}
       </form>
 
@@ -1136,7 +1245,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, ret
             <div className="small" style={{ color: 'var(--navy)', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '.55rem .7rem' }}>
               <strong>Accepted combinations:</strong> RC alone <span className="muted">or</span> Insurance + Invoice
             </div>
-            {[['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']].map(([k, label]) => {
+            {OWNERSHIP_DOCUMENTS.map(([k, label]) => {
               const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const pending = proofs.some((x) => x.kind === `${k}_pending`);
               const replacement = proofFiles[k];
