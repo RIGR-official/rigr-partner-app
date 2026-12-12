@@ -125,13 +125,16 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
       const uploadKinds = DOCS.filter(([kind]) => kind !== 'gst' || f.gst_choice === 'have')
         .filter(([kind]) => kind !== 'address' || f.gst_choice === 'none' || files[kind]);
-      const uploads = await Promise.allSettled(uploadKinds.map(async ([kind]) => {
-        const file = files[kind];
+      const uploadItems = uploadKinds.flatMap(([kind]) => {
+        const selected = kind === 'address' ? (Array.isArray(files[kind]) ? files[kind] : files[kind] ? [files[kind]] : []) : files[kind] ? [files[kind]] : [];
+        return selected.map((file, index) => ({ kind, file, index }));
+      });
+      const uploads = await Promise.allSettled(uploadItems.map(async ({ kind, file, index }) => {
         if (!file) throw new Error(`Add your ${kind.toUpperCase()} document before submitting.`);
         const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.82);
         if (blob.size > 5 * 1024 * 1024) throw new Error(`${file.name} is over 5 MB after compression. Please choose a smaller file.`);
         const path = await db.upload('owner-docs', `${ownerId}/${kind}-${Date.now()}`, blob);
-        const existingDoc = existingDocs.find((doc) => doc.kind === kind);
+        const existingDoc = existingDocs.filter((doc) => doc.kind === kind)[index];
         const record = { owner_id: ownerId, kind, path, original_name: file.name };
         const rows = existingDoc
           ? await db.from('kyc_documents').update(record, { eq: { id: existingDoc.id, owner_id: ownerId } })
@@ -164,7 +167,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     .filter((item) => item.toLowerCase().includes(aliasQuery))
     .slice(0, ALIAS_DISPLAY_LIMIT);
   const requiredDocKinds = f.gst_choice === 'have' ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
-  const requiredDocsReady = requiredDocKinds.every((kind) => files[kind]);
+  const hasFile = (kind) => kind === 'address' ? (Array.isArray(files[kind]) ? files[kind].length > 0 : !!files[kind]) : !!files[kind];
+  const requiredDocsReady = requiredDocKinds.every(hasFile);
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
@@ -199,14 +203,14 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
                       <button type="button" className={`gst-switch ${f.gst_choice === 'have' ? 'is-on' : ''}`} role="switch" aria-checked={f.gst_choice === 'have'} aria-label="Toggle GST registration" onClick={() => setF((current) => ({ ...current, gst_choice: current.gst_choice === 'have' ? 'none' : 'have' }))}><span aria-hidden="true" /></button>
                     </div>}
                     {kind === 'address' && <small className="reg-doc-help">Upload any one: Electricity Bill, Rent Agreement, or MSME Certificate.</small>}
-                    <div className="small muted">{file?.name || 'Not selected'}</div>
+                    <div className="small muted">{kind === 'address' && Array.isArray(files[kind]) ? (files[kind].map((item) => item.name).join(', ') || 'Not selected') : file?.name || 'Not selected'}</div>
                   </div>
                   {kind === 'gst' && f.gst_choice === 'none' ? <span className="gst-not-registered">Not registered</span> : <label className="btn small reg-doc-upload">
                       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
                       {action}
-                      <input className="sr" type="file" accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
-                        const selected = event.currentTarget.files?.[0];
-                        if (selected) setFiles((current) => ({ ...current, [kind]: selected }));
+                      <input className="sr" type="file" multiple={kind === 'address'} accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
+                        const selected = [...(event.currentTarget.files || [])];
+                        if (selected.length) setFiles((current) => ({ ...current, [kind]: kind === 'address' ? selected.slice(0, 3) : selected[0] }));
                         event.currentTarget.value = '';
                       }} />
                     </label>}
