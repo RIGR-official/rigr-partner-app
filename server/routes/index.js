@@ -19,6 +19,7 @@ import * as translate from './translate.js';
 import * as translateInterface from './translate-interface.js';
 import * as verifyKyc from './verify-kyc.js';
 import * as verifyOtp from './verify-otp.js';
+import * as updateVendor from './update-vendor.js';
 
 export default {
   'auth-email': authEmail,
@@ -27,6 +28,6 @@ export default {
   'password-login': passwordLogin,
   'push-confirmation': pushConfirmation,
   'photo-check': photoCheck, post, 'register-vendor': registerVendor, 'send-otp': sendOtp, teaser, translate,
-  'translate-interface': translateInterface,
+  'translate-interface': translateInterface, 'update-vendor': updateVendor,
   'verify-kyc': verifyKyc, 'verify-otp': verifyOtp,
 };

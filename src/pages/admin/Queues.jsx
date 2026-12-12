@@ -1129,6 +1129,95 @@ function RoleSelect({ value, onChange }) {
   );
 }
 
+function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
+  const [f, setF] = useState(() => ({
+    business_name: profile.business_name || '',
+    mobile: profile.contact_mobile || profile.mobile || '',
+    email: String(profile.email || '').toLowerCase(),
+    password: '',
+    confirmPassword: '',
+    pan: profile.pan || '',
+    gstin: profile.gstin || '',
+    city: profile.city || CITIES[0],
+  }));
+  const [files, setFiles] = useState({});
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+
+  const save = async (event) => {
+    event.preventDefault();
+    setErr('');
+    const email = f.email.trim().toLowerCase();
+    const mobile = normMobile(f.mobile);
+    const pan = f.pan.trim().toUpperCase();
+    const gstin = f.gstin.trim().toUpperCase();
+    if (!f.business_name.trim()) return setErr('Enter business name.');
+    if (!mobile) return setErr('Enter a valid 10-digit Indian mobile number.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setErr('Enter a valid email address.');
+    if (f.password && f.password.length < 8) return setErr('Password must be at least 8 characters.');
+    if (f.password !== f.confirmPassword) return setErr('Passwords do not match.');
+    if (!validPan(pan)) return setErr('Enter a valid PAN.');
+    if (gstin && validGstin(gstin, pan)) return setErr(validGstin(gstin, pan));
+    setBusy('Saving vendor details…');
+    try {
+      await db.callFn('update-vendor', {
+        id: profile.id, business_name: f.business_name.trim(), mobile, email,
+        password: f.password || undefined, pan, gstin: gstin || null, city: f.city,
+      });
+      const selected = Object.entries(files).filter(([, file]) => file);
+      for (const [kind, file] of selected) {
+        setBusy(`Saving ${KYC_LABEL[kind]}…`);
+        const path = `${profile.id}/${kind}-${Date.now()}-${file.name}`;
+        await db.upload('owner-docs', path, file, { upsert: false });
+        const existing = documents.find((doc) => doc.kind === kind);
+        const record = { owner_id: profile.id, kind, path, original_name: file.name };
+        if (existing) await db.from('kyc_documents').update(record, { eq: { id: existing.id, owner_id: profile.id } });
+        else await db.from('kyc_documents').insert(record);
+      }
+      await audit(me, 'edit_vendor_details', profile.id);
+      onSaved();
+    } catch (error) {
+      setErr(error.message || 'Could not update the vendor.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return createPortal(
+    <Sheet title="Edit Vendor Registration" closeDisabled={!!busy} onClose={onClose}>
+      <form onSubmit={save} className="stack" style={{ gap: '.6rem' }} aria-busy={!!busy}>
+        <fieldset disabled={!!busy} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
+          <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
+          <input aria-label="Email" type="email" placeholder="Email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
+          <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
+          <div className="grid2">
+            <input aria-label="New password" type="password" autoComplete="new-password" placeholder="New password (optional)" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+            <input aria-label="Confirm new password" type="password" autoComplete="new-password" placeholder="Confirm password" value={f.confirmPassword} onChange={(e) => setF({ ...f, confirmPassword: e.target.value })} />
+          </div>
+          <div className="grid2">
+            <input aria-label="PAN" placeholder="PAN *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
+            <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
+          </div>
+          <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((city) => <option key={city} value={city}>{city}</option>)}</select>
+          <div className="stack" style={{ gap: '.35rem' }}>
+            <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
+            {Object.entries(KYC_LABEL).map(([kind, label]) => {
+              const existing = documents.find((doc) => doc.kind === kind);
+              return <label key={kind} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
+                <span>{files[kind] ? `✓ ${files[kind].name}` : existing ? `${label} · Replace` : `${label} · Add`}</span>
+                <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setFiles((current) => ({ ...current, [kind]: e.target.files?.[0] || null }))} />
+                <span className="small muted">{existing ? 'Replace' : 'Upload'}</span>
+              </label>;
+            })}
+          </div>
+        </fieldset>
+        {err && <div className="field-error" role="alert">{err}</div>}
+        <button className="btn primary block" disabled={!!busy}>{busy || 'Save Changes'}</button>
+      </form>
+    </Sheet>, document.body
+  );
+}
+
 export function Users({ me }) {
   const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false], limit: 100 });
   const { rows: docs, reload: reloadDocs } = useRows('kyc_documents', { limit: 200 });
@@ -1138,6 +1227,7 @@ export function Users({ me }) {
   const [roleMenu, setRoleMenu] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [staffFilter, setStaffFilter] = useState('all');
+  const [editing, setEditing] = useState(null);
   const [confirm, confirmEl] = useConfirm();
 
   const changeRole = async (p, nextRole) => {
@@ -1180,6 +1270,7 @@ export function Users({ me }) {
   return (
     <div className="stack">
       {confirmEl}{dlg}
+      {editing && <EditVendorSheet me={me} profile={editing} documents={(docs || []).filter((doc) => doc.owner_id === editing.id)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reloadProfiles(); reloadDocs(); }} />}
       {activeRoleUser && (
         <Sheet title={`Change role · ${activeRoleUser.business_name || activeRoleUser.mobile || activeRoleUser.email || 'User'}`} onClose={() => setRoleMenu(null)}>
           <div className="stack" style={{ gap: '.5rem' }}>
@@ -1267,7 +1358,7 @@ export function Users({ me }) {
             <div className="staff-access-row">
               <span>Access level</span>
               <span className="staff-access-actions">
-                {me.role === 'super_admin' && p.id !== me.id && <button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove</button>}
+                {me.role === 'super_admin' && p.id !== me.id && <>{['owner', 'vendor'].includes(p.role) && <button type="button" className="staff-edit-member" onClick={() => setEditing(p)}>Edit</button>}<button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove</button></>}
                 <button type="button" className="staff-role-pill" aria-expanded={roleMenu === rowKey} onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}>
                   <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
                   <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>

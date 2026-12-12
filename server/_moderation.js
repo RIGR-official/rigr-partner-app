@@ -90,9 +90,15 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   const key = crypto.createHash('sha256').update(input).digest('hex');
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit.result;
-  if (!env('OPENAI_API_KEY')) return unavailable;
+  if (!env('OPENAI_API_KEY')) {
+    console.error('Community moderation unavailable: OPENAI_API_KEY is missing.');
+    return unavailable;
+  }
   try {
-    if (!(await underCap())) return unavailable;
+    if (!(await underCap())) {
+      console.error('Community moderation unavailable: monthly usage cap reached.');
+      return unavailable;
+    }
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(6000),
       headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
@@ -102,21 +108,31 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: input }],
       }),
     });
-    if (!response.ok) return unavailable;
+    if (!response.ok) {
+      console.error('Community moderation provider rejected the request', { status: response.status });
+      return unavailable;
+    }
     const out = await response.json();
     const choice = out.choices?.[0];
-    if (choice?.finish_reason !== 'stop') return unavailable;
+    if (choice?.finish_reason !== 'stop') {
+      console.error('Community moderation returned an incomplete response', { finishReason: choice?.finish_reason || 'missing' });
+      return unavailable;
+    }
     const decision = JSON.parse(choice.message.content);
     const { status, violation_type: types, severity } = decision;
     if (!['SAFE', 'BLOCKED'].includes(status) || !LEVELS.includes(severity) ||
-      !Array.isArray(types) || !types.every((type) => Object.hasOwn(TYPES, type))) return unavailable;
+      !Array.isArray(types) || !types.every((type) => Object.hasOwn(TYPES, type))) {
+      console.error('Community moderation returned an invalid decision.');
+      return unavailable;
+    }
     const result = status === 'SAFE' && severity === 'none' && types.length === 0
       ? allow
       : block(types, severity, recentFlags);
     if (cache.size >= 2000) cache.clear();
     cache.set(key, { result, t: Date.now() });
     return result;
-  } catch {
+  } catch (error) {
+    console.error('Community moderation request failed', { name: error?.name, message: error?.message });
     return unavailable;
   }
 }

@@ -2682,7 +2682,8 @@ details summary {
   border: 1px solid #fca5a5;
   border-radius: 999px;
   background: #fff;
-  color: #dc2626;
+  color: #991b1b;
+  font-weight: 700;
   font-weight: 600;
   box-shadow: none;
   transition: background .15s ease, border-color .15s ease, transform .15s ease;
@@ -2850,11 +2851,31 @@ details summary {
   border: 1px solid #fca5a5;
   border-radius: 999px;
   background: #fff;
-  color: #dc2626;
+  color: #991b1b;
+  font-weight: 700;
   font-size: .62rem;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.staff-edit-member {
+  min-height: 25px;
+  padding: .2rem .55rem;
+  border: 1px solid #fca5a5;
+  border-radius: 999px;
+  background: #fff;
+  color: #111827;
+  font-weight: 700;
+  font-size: .62rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.staff-remove-member:hover,
+.staff-edit-member:hover {
+  background: #fff5f5;
 }
 
 .admin-kpi-grid {
