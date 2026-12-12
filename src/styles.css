@@ -2429,7 +2429,8 @@ details summary {
 .staff-stat-total {
   position: relative;
   min-height: 118px;
-  justify-content: space-between;
+  align-items: flex-start;
+  justify-content: flex-start;
   padding: .65rem .75rem;
   border: 2px solid #4c4cff;
   border-radius: 14px;
@@ -2439,6 +2440,13 @@ details summary {
 .staff-stat-total span,
 .staff-stat-total strong {
   color: #10106b;
+}
+
+.staff-stat-total > span {
+  position: absolute;
+  top: .65rem;
+  left: .75rem;
+  font-size: .7rem;
 }
 
 .staff-stat-total strong {
