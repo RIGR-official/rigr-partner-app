@@ -457,18 +457,20 @@ revoke all on function claim_alias_by_name(text) from public, anon;
 grant execute on function claim_alias_by_name(text) to authenticated;
 
 -- A vendor application is only added to the admin approval queue after all
--- required profile details, a community name, and all four KYC documents exist.
+-- required profile details, a community name, and the applicable KYC documents exist.
 create or replace function submit_owner_for_review() returns void
 language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid();
   p profiles%rowtype;
-  required_kinds text[] := array['pan','gst','cheque','address'];
+  required_kinds text[];
 begin
   if me is null then raise exception 'Sign in to submit your application'; end if;
   select * into p from profiles where id = me for update;
   if not found then raise exception 'Your vendor profile could not be found'; end if;
   if p.status not in ('draft','rejected') then raise exception 'This application has already been submitted'; end if;
+  required_kinds := case when coalesce(trim(p.gstin), '') <> ''
+    then array['pan','gst','cheque'] else array['pan','cheque','address'] end;
   if coalesce(trim(p.business_name),'') = '' or coalesce(trim(p.email),'') = '' or p.alias_id is null then
     raise exception 'Complete your business details and choose a community name before submitting';
   end if;
@@ -1603,6 +1605,7 @@ declare
   latest_attempt timestamptz;
   previous_attempt timestamptz;
   contact_fingerprints text[];
+  required_kinds text[];
 begin
   -- Serialize review submissions so overlapping identities cannot both be first.
   perform pg_advisory_xact_lock(171072, 1);
@@ -1611,10 +1614,13 @@ begin
   if p.status in ('approved', 'pending') then return jsonb_build_object('mode', p.status); end if;
   if p.status not in ('draft', 'rejected') then return jsonb_build_object('mode', 'unavailable'); end if;
 
+  required_kinds := case when coalesce(trim(p.gstin), '') <> ''
+    then array['pan', 'gst', 'cheque'] else array['pan', 'cheque', 'address'] end;
+
   if coalesce(trim(p.business_name), '') = '' or coalesce(trim(p.email), '') = ''
       or coalesce(trim(coalesce(p.contact_mobile, p.mobile)), '') = '' or p.alias_id is null
       or exists (
-        select 1 from unnest(array['pan', 'gst', 'cheque', 'address']) as required(kind)
+        select 1 from unnest(required_kinds) as required(kind)
         where not exists (
           select 1 from public.kyc_documents d
           where d.owner_id = p.id and d.kind = required.kind

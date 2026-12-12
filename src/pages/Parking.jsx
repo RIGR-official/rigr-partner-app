@@ -19,7 +19,6 @@ export default function Parking() {
   useLang();
   const { profile } = useAuth();
   const nav = useNavigate();
-  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'parking' | 'operator' | 'expert'
   const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
 
   // Rows for all 3 benefits
@@ -52,183 +51,83 @@ export default function Parking() {
     }
   };
 
-  const activeCount = (list, statuses) => (list || []).filter((x) => statuses.includes(x.status)).length;
+  const activeOperatorRequests = (opReqs || []).filter((r) => ['matching', 'provided', 'assigned'].includes(r.status));
+  const activeTechnicianRequests = (techReqs || []).filter((r) => ['assigned', 'visited'].includes(r.status));
 
   return (
-    <div className="mp-page stack">
+    <div className="mp-page mp-reference-page stack">
       {toast}
-      {/* VIP Membership Hero */}
-      <section className="mp-hero">
-        <div className="mp-hero-top">
-          <div>
-            <div className="mp-brand-row">
-              <span className="mp-gem" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-                  <defs>
-                    <linearGradient id="mpGem" x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#fef08a" />
-                      <stop offset="50%" stopColor="#f59e0b" />
-                      <stop offset="100%" stopColor="#ea580c" />
-                    </linearGradient>
-                  </defs>
-                  <polygon points="6.5,4.5 17.5,4.5 21.5,9.5 12,20.5 2.5,9.5" fill="url(#mpGem)" stroke="#92400e" strokeWidth="1.4" strokeLinejoin="round" />
-                  <path d="M2.5 9.5h19M8.5 4.5L7 9.5l5 11 5-11-1.5-5" stroke="#fef9c3" strokeWidth="1.1" strokeLinejoin="round" opacity="0.85" />
-                </svg>
-              </span>
-              <h1>{t('Membership Benefits')}</h1>
-            </div>
-            <p className="mp-sub">Exclusive Benefits for RIGR Partners</p>
-          </div>
+      <section className="mp-reference-intro">
+        <h1>{t('Membership Benefits')}</h1>
+        <p>Exclusive Benefits for RIGR Partners</p>
+      </section>
+
+      <section className="mp-reference-section" aria-labelledby="active-benefits-heading">
+        <h2 id="active-benefits-heading">ACTIVE &amp; AVAILABLE</h2>
+        <div className="mp-reference-cards">
+          {activeOperatorRequests.map((r) => (
+            <article className="mp-reference-card" key={`operator-${r.id}`}>
+              <div className="mp-reference-card-title">
+                <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
+                <span className="mp-reference-status">{OP_LABEL[r.status] || r.status}</span>
+              </div>
+              <p>Shift · {r.shift || 'Day'} · {mach(r.equipment_id) || 'Machine'} · {r.operator_count ?? 1} Operator{(r.operator_count ?? 1) === 1 ? '' : 's'} ({r.language || 'Hindi'}) · Starts {r.start_date ? fmtDate(r.start_date) : 'Soon'}</p>
+              <small>Submitted {fmtDate(r.created_at)}</small>
+            </article>
+          ))}
+          {(locs || []).map((l) => (
+            <article className="mp-reference-card mp-reference-parking" key={`location-${l.id}`}>
+              <div>
+                <strong>{l.name}</strong>
+                <p>{l.address || 'RIGR listed location'} · Up to {l.max_days} days · {l.slots} parking slot{l.slots === 1 ? '' : 's'}</p>
+              </div>
+              <button type="button" className="mp-reference-orange-btn" onClick={() => setSheet({ type: 'parking', data: l })}>Book</button>
+            </article>
+          ))}
+          {activeOperatorRequests.length === 0 && (locs || []).length === 0 && !opReqs && <Spinner />}
+          {activeOperatorRequests.length === 0 && (locs || []).length === 0 && opReqs && <p className="mp-reference-empty">No active benefits right now.</p>}
         </div>
       </section>
 
-      {/* ---------------- SECTION: BOOK FREE PARKING ---------------- */}
-      {(activeTab === 'all' || activeTab === 'parking') && (
-        <section className="mp-section" aria-labelledby="sec-parking">
-          <div className="mp-sec-head">
-            <div className="mp-action-card">
-              <span className="mp-action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="19" width="32" height="19" rx="4" /><path d="m13 19 3-8h16l3 8M15 29h.01M33 29h.01" /><path d="M6 38h36" /></svg></span>
-              <span className="mp-action-copy"><h2 id="sec-parking">Book Free Parking</h2><p>Choose a listed location or request parking in your city</p></span><span className="mp-action-divider" aria-hidden="true" />
-              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'parking', data: null })}>+ Request</button>
-            </div>
-          </div>
+      <section className="mp-reference-section mp-reference-request-section" aria-labelledby="request-benefit-heading">
+        <h2 id="request-benefit-heading">REQUEST A BENEFIT</h2>
+        <div className="mp-reference-request-list">
+          <button type="button" className="mp-reference-request" onClick={() => setSheet({ type: 'parking', data: null })}><span>Book Free Parking</span><b>+ Request</b></button>
+          <button type="button" className="mp-reference-request" onClick={() => setSheet({ type: 'operator' })}><span>Request Operator</span><b>+ Request</b></button>
+          <button type="button" className="mp-reference-request" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}><span>Expert Service</span><b>+ Request</b></button>
+        </div>
+      </section>
 
-          <div className="mp-yard-grid">
-            {!locs ? (
-              <Spinner />
-            ) : locs.length === 0 ? (
-              <div className="mp-empty">No yards are open right now.</div>
-            ) : (
-              locs.map((l) => (
-                <div key={l.id} className="mp-yard-card mp-yard-info">
-                  <div className="mp-yard-meta">
-                    <span className="mp-pill-tag">Up to {l.max_days} days</span>
-                    <span className="mp-pill-tag ok">{l.slots} {l.slots === 1 ? 'parking slot' : 'parking slots'}</span>
-                  </div>
-                  <h3>{l.name}</h3>
-                  <p className="small muted" style={{ margin: 0 }}>{l.address}</p>
-                  <div className="mp-yard-actions">{l.map_url && <a className="btn small" href={l.map_url} target="_blank" rel="noopener noreferrer">Map</a>}</div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {(parkReqs || []).length > 0 && (
-            <div className="mp-req-list">
-              <h3 className="mp-req-heading">Your Parking Requests</h3>
-              {parkReqs.map((r) => (
-                <div key={r.id} className="mp-req-card">
-                  <div className="row between wrap-r">
-                    <strong>{loc(r.location_id)?.name || 'Yard'}</strong>
-                  </div>
-                  <div className="small muted">
-                    {fmtDate(r.from_date)} to {fmtDate(r.to_date)}
-                    {mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}
-                  </div>
-                  {(r.nearby_location || r.state || r.pincode) && (
-                    <div className="small muted">
-                      {[r.nearby_location, r.state, r.pincode].filter(Boolean).join(', ')}
-                    </div>
-                  )}
-                  {r.admin_note && <p className="mp-note">RIGR: {r.admin_note}</p>}
-                  {r.status === 'requested' && (
-                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>
-                      {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
-                    </button>
-                  )}
-                  <RequestTimestamp value={r.created_at} />
-                  <StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} />
-                </div>
-              ))}
-            </div>
-          )}
+      {(parkReqs || []).length > 0 && (
+        <section className="mp-reference-history" aria-labelledby="parking-history-heading">
+          <h2 id="parking-history-heading">Your Parking Requests</h2>
+          {parkReqs.map((r) => <div key={r.id} className="mp-req-card"><strong>{loc(r.location_id)?.name || 'Yard'}</strong><div className="small muted">{fmtDate(r.from_date)} to {fmtDate(r.to_date)}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div>)}
         </section>
       )}
-
-      {/* ---------------- SECTION: REQUEST OPERATOR ---------------- */}
-      {(activeTab === 'all' || activeTab === 'operator') && (
-        <section className="mp-section" aria-labelledby="sec-operator">
-          <div className="mp-sec-head">
-            <div className="mp-action-card">
-              <span className="mp-action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 27v-5a13 13 0 0 1 26 0v5" /><path d="M11 27H8v7h7v-7M37 27h3v7h-7v-7" /><path d="M15 35c2 4 6 6 11 6h4" /><path d="M30 41h3" /></svg></span>
-              <span className="mp-action-copy"><h2 id="sec-operator">{t('Request operator')}</h2><p>Let RIGR Help You.</p></span><span className="mp-action-divider" aria-hidden="true" />
-              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'operator' })}>+ {t('Request operator')}</button>
+      {(opReqs || []).some((r) => !activeOperatorRequests.includes(r)) && (
+        <section className="mp-reference-history" aria-labelledby="operator-history-heading">
+          <h2 id="operator-history-heading">Your Operator Requests</h2>
+          {opReqs.filter((r) => !activeOperatorRequests.includes(r)).map((r) => (
+            <div key={r.id} className="mp-req-card">
+              <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
+              <div className="small muted">{r.shift || 'Day'} · {r.duration || 'Long term'} · Operators: {r.operator_count ?? 1}{r.start_date ? ` · Starts ${fmtDate(r.start_date)}` : ''}</div>
+              {['requested', 'matching'].includes(r.status) && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'operator', reloadOperators)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
+              <RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} />
             </div>
-          </div>
-
-          {(opReqs || []).length > 0 && (
-            <div className="mp-req-list">
-              <h3 className="mp-req-heading">Your Operator Requests</h3>
-              {opReqs.map((r) => (
-                <div key={r.id} className="mp-req-card">
-                  <div className="row between wrap-r">
-                    <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
-                  </div>
-                  <div className="small muted">
-                    Shift: <strong>{r.shift || 'Day'}</strong> · Duration: <strong>{r.duration || 'Long term'}</strong>
-                    {mach(r.equipment_id) ? ` · Machine: ${mach(r.equipment_id)}` : ''}
-                    {` · Operators: ${r.operator_count ?? 1}`}
-                    {r.language ? ` · Language: ${r.language}` : ''}
-                    {r.start_date ? ` · Starts: ${fmtDate(r.start_date)}` : ''}
-                  </div>
-                  {r.notes && <p className="small muted" style={{ margin: 0 }}>Note: {r.notes}</p>}
-                  {['requested', 'matching'].includes(r.status) && (
-                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'operator', reloadOperators)}>
-                      {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
-                    </button>
-                  )}
-                  <RequestTimestamp value={r.created_at} />
-                  <StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} />
-                </div>
-              ))}
-            </div>
-          )}
+          ))}
         </section>
       )}
-
-      {/* ---------------- SECTION: EXPERT SERVICE ---------------- */}
-      {(activeTab === 'all' || activeTab === 'expert') && (
-        <section className="mp-section" aria-labelledby="sec-expert">
-          <div className="mp-sec-head">
-            <div className="mp-action-card">
-              <span className="mp-action-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 12a9 9 0 0 1 16 6l-6 6-6-6a9 9 0 0 1-4-6Z" /><path d="m21 21-7 7 6 6 7-7M27 27l7-7 6 6-7 7M31 31l6 6" /></svg></span>
-              <span className="mp-action-copy"><h2 id="sec-expert">{t('Expert service')}</h2><p>RIGR Technicians / Complimentary Service</p></span><span className="mp-action-divider" aria-hidden="true" />
-              <button type="button" className="btn small primary mp-action-btn" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}>+ {t('Expert service')}</button>
+      {(techReqs || []).length > 0 && (
+        <section className="mp-reference-history" aria-labelledby="expert-history-heading">
+          <h2 id="expert-history-heading">Your Expert Service Requests</h2>
+          {techReqs.map((r) => (
+            <div key={r.id} className="mp-req-card">
+              <strong>{r.problem_type || 'General Service'}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</strong>
+              <div className="small muted">Urgency: {r.urgency || 'Planned'}{r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}</div>
+              {r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
+              <RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} />
             </div>
-          </div>
-
-          {(techReqs || []).length > 0 && (
-            <div className="mp-req-list">
-              <h3 className="mp-req-heading">Your Expert Service Requests</h3>
-              {techReqs.map((r) => (
-                <div key={r.id} className="mp-req-card">
-                  <div className="row between wrap-r">
-                    <div>
-                      <strong>{r.problem_type || 'General Service'}</strong>
-                      {mach(r.equipment_id) && <span className="small muted"> ({mach(r.equipment_id)})</span>}
-                    </div>
-                  </div>
-                  <div className="small muted">
-                    Urgency: <span style={{ fontWeight: 700, color: r.urgency === 'breakdown' ? '#dc2626' : '#0369a1' }}>{r.urgency || 'Planned'}</span>
-                    {r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}
-                  </div>
-                  {r.technician_name && (
-                    <div className="mp-tech-assigned">
-                      Assigned Technician: <strong>{r.technician_name}</strong>
-                    </div>
-                  )}
-                  {r.details && <p className="small muted" style={{ margin: 0 }}>Details: {r.details}</p>}
-                  {r.status === 'requested' && (
-                    <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>
-                      {cancelling === r.id ? 'Cancelling…' : t('Cancel')}
-                    </button>
-                  )}
-                  <RequestTimestamp value={r.created_at} />
-                  <StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} />
-                </div>
-              ))}
-            </div>
-          )}
+          ))}
         </section>
       )}
 

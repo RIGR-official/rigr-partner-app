@@ -3,7 +3,7 @@ import { audit, authed, env, fail, json, sbAdmin, throttle } from '../_lib.js';
 import { authRateLimited } from '../_authAttempts.js';
 import { validGstin, validPan } from '../../src/lib/validate.js';
 
-const SYSTEM = `You visually screen vendor registration documents for RIGR. Review the full set: PAN card, GST registration certificate, cancelled cheque or bank proof, and business address proof. Judge each file against its declared slot. ACCEPT only if all applicable checks pass clearly across all four files and no rejection reason applies. If uncertain about any applicable check, REJECT. Your only decisions are ACCEPT and REJECT.
+const SYSTEM = `You visually screen vendor registration documents for RIGR. Review the submitted set: PAN card, cancelled cheque or bank proof, and, when the business has GST registration, the GST registration certificate; when the business does not have GST registration, business address proof is required instead. Judge each file against its declared slot. ACCEPT only if all applicable checks pass clearly and no rejection reason applies. If uncertain about any applicable check, REJECT. Your only decisions are ACCEPT and REJECT.
 
 1. Completeness and type: reject wrong, blank, unreadable, damaged, or corrupted documents, cropped edges or fields, missing required sides or pages, multi-document collages, unrelated or duplicate pages, or wrong page order. A required feature depends on the document and its format.
 2. Quality and visibility: reject blur, pixelation, compression that obscures details, glare, shadows, fingers, masking, low resolution, screen captures, mirrored content, photocopies or photographed printouts, and black-and-white reproductions where colour is expected. All applicable key fields and visible security features must be readable.
@@ -169,8 +169,9 @@ export async function POST(req) {
         const { data: docs, error } = await sb.from('kyc_documents').select('kind,path')
           .eq('owner_id', profile.id).order('created_at', { ascending: false });
         if (error) throw new Error('Could not load document records');
+        const applicableKinds = profile.gstin ? KINDS : KINDS.filter((kind) => kind !== 'gst');
         const [documents, invalidGst] = await Promise.all([
-          Promise.all(KINDS.map((kind) => loadDocument(sb, profile.id, kind, docs || []))),
+          Promise.all(applicableKinds.map((kind) => loadDocument(sb, profile.id, kind, docs || []))),
           gstIsInvalid(profile.gstin),
         ]);
         const invalid = documents.find((doc) => doc.invalid);
@@ -183,6 +184,8 @@ export async function POST(req) {
     } catch (error) {
       console.error('Vendor AI review deferred', { name: error.name });
     }
+    // If AI is unavailable, preserve the submitted application and send it to
+    // the Admin/Super Admin queue instead of blocking the vendor.
     if (!verdict) return json(MANUAL);
 
     const { data: saved, error: saveError } = await sb.rpc('finish_vendor_ai_review', {

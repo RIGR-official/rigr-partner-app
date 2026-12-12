@@ -6,6 +6,18 @@ import { enablePush, hasPhonePush } from '../lib/push.js';
 import { getLang, loadInterfaceTranslations, setLang, t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
 
+function notificationTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const daysAgo = Math.floor((startOfToday - startOfDate) / 86400000);
+  if (daysAgo === 0) return date.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  if (daysAgo === 1) return 'Yesterday';
+  return fmtDate(value);
+}
+
 export default function Me() {
   useLang();
   const { profile, alias, refresh } = useAuth();
@@ -140,8 +152,8 @@ export default function Me() {
         <div className="me-section-head row wrap-r">
           <span className="me-label">Notifications <b className="me-count">{(notes || []).filter((n) => !n.read).length}</b></span>
           {notes?.length > 0 && <div className="row wrap-r">
-            {notes.some((n) => !n.read) && <button type="button" className="me-mark" disabled={clearing} onClick={markAll}>Mark all read</button>}
-            <button type="button" className="me-mark" disabled={clearing} onClick={() => clearNotifications()}>{clearing ? 'Clearing…' : 'Clear all'}</button>
+            {notes.some((n) => !n.read) && <button type="button" className="me-mark" disabled={clearing} onClick={markAll}>Mark All Read</button>}
+            <button type="button" className="me-mark" disabled={clearing} onClick={() => clearNotifications()}>{clearing ? 'Clearing…' : 'Clear All'}</button>
           </div>}
         </div>
         {!notes ? null : (() => {
@@ -156,7 +168,7 @@ export default function Me() {
                 >
                   <span className="me-note-dot">●</span>
                   <span className="me-note-body"><strong>{n.text}</strong><small>{n.kind || 'RIGR update'}</small></span>
-                  <span className="me-note-time">{fmtDate(n.created_at)}</span>
+                  <span className="me-note-time"><time dateTime={n.created_at}>{notificationTime(n.created_at)}</time></span>
                 </Link>
                 <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.text}`} disabled={clearing} onClick={() => clearNotifications(n.id)}>Clear</button>
                 </div>

@@ -66,6 +66,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
     email: initialProfile?.email || initialSession?.user?.email || '', password: '', confirmPassword: '',
     digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
+    gst_choice: initialProfile?.gstin ? 'have' : 'none',
   }));
   const [files, setFiles] = useState({});
   const [alias, setAlias] = useState(initialAlias || '');
@@ -104,7 +105,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       setProgress('Creating your account…');
       if (!activeSession) {
         const signup = await db.auth.vendorSignUp(f.email.trim().toLowerCase(), f.password, {
-          business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.trim().toUpperCase(), contact_mobile: contactMobile,
+          business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '', contact_mobile: contactMobile,
           consent: f.consent, digest_opt_in: f.digest_opt_in,
         });
         activeSession = signup.session;
@@ -117,12 +118,14 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       const ownerId = activeSession.user.id;
       setProgress('Saving business details…');
       await updateProfileChecked(ownerId, {
-        business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.trim().toUpperCase(),
+        business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '',
         email: f.email.trim().toLowerCase(), contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
       });
       setProgress('Uploading your documents…');
       const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
-      const uploads = await Promise.allSettled(DOCS.map(async ([kind]) => {
+      const uploadKinds = DOCS.filter(([kind]) => kind !== 'gst' || f.gst_choice === 'have')
+        .filter(([kind]) => kind !== 'address' || f.gst_choice === 'none' || files[kind]);
+      const uploads = await Promise.allSettled(uploadKinds.map(async ([kind]) => {
         const file = files[kind];
         if (!file) throw new Error(`Add your ${kind.toUpperCase()} document before submitting.`);
         const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.82);
@@ -160,6 +163,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const visibleAliases = [...new Set([initialAlias, ...LOCAL_ALIAS_OPTIONS].filter(Boolean))]
     .filter((item) => item.toLowerCase().includes(aliasQuery))
     .slice(0, ALIAS_DISPLAY_LIMIT);
+  const requiredDocKinds = f.gst_choice === 'have' ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
+  const requiredDocsReady = requiredDocKinds.every((kind) => files[kind]);
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
@@ -184,25 +189,31 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
             {DOCS.map(([kind, label]) => {
               const file = files[kind];
               const action = file ? 'Replace' : 'Upload';
+              const required = requiredDocKinds.includes(kind);
               return (
-                <div key={kind} className={`reg-doc-card ${file ? 'ok' : ''}`}>
+                <div key={kind} className={`reg-doc-card ${file ? 'ok' : ''} ${kind === 'gst' ? 'gst-doc-card' : ''}`}>
                   <div className="reg-doc-details">
-                    <strong>{label}</strong>
+                    <strong>{label} {required ? <span className="required-mark">*</span> : <span className="optional-mark">(Optional)</span>}</strong>
+                    {kind === 'gst' && <div className="gst-inline-choice">
+                      <span>{f.gst_choice === 'have' ? 'I Have GST' : 'I Don’t Have GST'}</span>
+                      <button type="button" className={`gst-switch ${f.gst_choice === 'have' ? 'is-on' : ''}`} role="switch" aria-checked={f.gst_choice === 'have'} aria-label="Toggle GST registration" onClick={() => setF((current) => ({ ...current, gst_choice: current.gst_choice === 'have' ? 'none' : 'have' }))}><span aria-hidden="true" /></button>
+                    </div>}
+                    {kind === 'address' && <small className="reg-doc-help">Upload any one: Electricity Bill, Rent Agreement, or MSME Certificate.</small>}
                     <div className="small muted">{file?.name || 'Not selected'}</div>
                   </div>
-                  <label className="btn small reg-doc-upload">
-                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
-                    {action}
-                    <input className="sr" type="file" accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
-                      const selected = event.currentTarget.files?.[0];
-                      if (selected) setFiles((current) => ({ ...current, [kind]: selected }));
-                      event.currentTarget.value = '';
-                    }} />
-                  </label>
+                  {kind === 'gst' && f.gst_choice === 'none' ? <span className="gst-not-registered">Not registered</span> : <label className="btn small reg-doc-upload">
+                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
+                      {action}
+                      <input className="sr" type="file" accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
+                        const selected = event.currentTarget.files?.[0];
+                        if (selected) setFiles((current) => ({ ...current, [kind]: selected }));
+                        event.currentTarget.value = '';
+                      }} />
+                    </label>}
                 </div>
               );
             })}
-            <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!DOCS.every(([kind]) => files[kind])} onClick={() => setStep(3)}>Next Page</button></div>
+            <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!requiredDocsReady} onClick={() => setStep(3)}>Next Page</button></div>
           </section>
         )}
         {step === 3 && <section className="reg-card stack page-slide"><h1>Choose your community username</h1><label htmlFor="local-alias-search">Search usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} /><div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => setAlias(item)}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div><div className="row"><BackBtn onClick={() => setStep(2)} /><button className="btn primary grow" disabled={!alias} onClick={() => setStep(4)}>Next Page</button></div></section>}
@@ -368,16 +379,22 @@ function VendorEmailSetup({ profile, refresh, nav }) {
     } catch (err) { setError(err.message || 'Could not set up email sign-in.'); }
     finally { setBusy(false); }
   };
-  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Add email sign-in</h1><span className="auth-wa-pill">Verify with your phone OTP first</span></div></section><main className="auth-main"><form className="auth-card stack" onSubmit={submit}>
-    <p className="muted" style={{ margin: 0 }}>Add a registered email and password so you can sign in either way.</p>
-    <div><label htmlFor="setup-vendor-email">Email address</label><input id="setup-vendor-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-    <div><label htmlFor="setup-vendor-password">Password</label><input id="setup-vendor-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-    <div><label htmlFor="setup-vendor-confirm">Confirm password</label><input id="setup-vendor-confirm" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div>
-    <p className="hint">Check your email and verify the address before using email sign-in. WhatsApp OTP will continue to work.</p>
-    {error && <div className="field-error" role="alert">{error}</div>}
-    <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Save email and password'}</button>
-    <button type="button" className="btn block" onClick={() => nav('/app/equipment', { replace: true })}>Continue with WhatsApp OTP</button>
-  </form></main></div>;
+  return <div className="reg-page"><header className="topbar"><Brand /></header><main className="wrap nobar stack">
+    <RegistrationStepper current={1} />
+    <div className="reg-card">
+      <form className="stack" onSubmit={submit}>
+        <h1 style={{ margin: 0 }}>Add Email Sign-In</h1>
+        <p className="muted" style={{ margin: 0 }}>Add a registered email and password so you can sign in either way.</p>
+        <div><label htmlFor="setup-vendor-email">Email Address</label><input id="setup-vendor-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <div><label htmlFor="setup-vendor-password">Password</label><input id="setup-vendor-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+        <div><label htmlFor="setup-vendor-confirm">Confirm Password</label><input id="setup-vendor-confirm" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div>
+        <p className="hint">Check your email and verify the address before using email sign-in. WhatsApp OTP will continue to work.</p>
+        {error && <div className="field-error" role="alert">{error}</div>}
+        <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Save Email And Password'}</button>
+        <button type="button" className="btn block" onClick={() => nav('/app/equipment', { replace: true })}>Continue With WhatsApp OTP</button>
+      </form>
+    </div>
+  </main></div>;
 }
 
 const STEP_NAMES = ['Business', 'KYC', 'Name', 'Review'];

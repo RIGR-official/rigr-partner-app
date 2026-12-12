@@ -79,6 +79,7 @@ const BLOCK_TEXT = {
   link: 'Links cannot be shared in Community chat.',
   rates: "Rates can't be discussed here. Please ask RIGR.", business: 'Please do not share business or employer names here.', spam: 'This looks like spam.',
 };
+const SAFE_SHORT_MESSAGE = /^(?:hi|hello|hey|h(?:i|ello) there|good morning|good afternoon|good evening|thanks|thank you|ok|okay|yes|no)[.!\s]*$/iu;
 const ago = (d) => { const s = Math.max(1, (Date.now() - new Date(d)) / 1000); if (s < 60) return 'now'; if (s < 3600) return `${Math.floor(s / 60)}m`; if (s < 86400) return `${Math.floor(s / 3600)}h`; return fmtDate(d); };
 
 function useAuthors() {
@@ -113,6 +114,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   }, [replyTo]);
 
   const full = `${title} ${text}`.trim();
+  const safeShortMessage = !withTitle && SAFE_SHORT_MESSAGE.test(text.trim());
 
   const mentionList = useMemo(
     () => (participantIds ? authors.list.filter((a) => participantIds.has(a.id)) : authors.list),
@@ -134,8 +136,14 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
     setText(e.target.value);
   };
 
-  const blocked = blockedDraft === full;
+  const blocked = !safeShortMessage && blockedDraft === full;
   const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !tooManyTags && !cool && !sendBusy;
+
+  useEffect(() => {
+    if (!safeShortMessage) return;
+    setBlockedDraft(null);
+    setErr('');
+  }, [safeShortMessage]);
 
   const mic = () => {
     if (listening) { stop.current?.(); return; }
