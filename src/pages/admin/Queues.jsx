@@ -1133,6 +1133,7 @@ export function Users({ me }) {
   const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false], limit: 100 });
   const { rows: docs, reload: reloadDocs } = useRows('kyc_documents', { limit: 200 });
   const profileById = useMemo(() => new Map((profiles || []).map((profile) => [profile.id, profile])), [profiles]);
+  const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [selected, setSelected] = useState(null);
   const [roleMenu, setRoleMenu] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -1178,7 +1179,7 @@ export function Users({ me }) {
   const activeRoleUser = roleMenu ? profiles?.find((p) => p.id === roleMenu) : null;
   return (
     <div className="stack">
-      {confirmEl}
+      {confirmEl}{dlg}
       {activeRoleUser && (
         <Sheet title={`Change role · ${activeRoleUser.business_name || activeRoleUser.mobile || activeRoleUser.email || 'User'}`} onClose={() => setRoleMenu(null)}>
           <div className="stack" style={{ gap: '.5rem' }}>
@@ -1209,7 +1210,9 @@ export function Users({ me }) {
       </div>
       {!showSettings && <div className="staff-stats" aria-label="Staff totals">
         <button type="button" className={`staff-stat staff-stat-total ${staffFilter === 'all' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('all')} aria-pressed={staffFilter === 'all'}>
-          <span>Total Staff</span><strong>{profiles.length}</strong>
+          <span>Total Staff</span>
+          <span className="staff-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3" /><path d="M3.5 19c.5-3 2.4-4.5 5.5-4.5s5 1.5 5.5 4.5" /><path d="M16 11a2.5 2.5 0 1 0 0-5M18 14.5c1.8.4 2.7 1.6 3 3.5" /></svg></span>
+          <strong>{profiles.length}</strong>
         </button>
         <div className="staff-stat-stack">
           <button type="button" className={`staff-stat admins ${staffFilter === 'admins' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('admins')} aria-pressed={staffFilter === 'admins'}>
@@ -1278,7 +1281,11 @@ export function Users({ me }) {
                 {p.status === 'rejected' && <div className="staff-rejection-reason"><span className="muted">Rejection reason:</span> <b>{p.rejection_source === 'ai' ? 'AI verification: ' : p.rejection_source === 'admin' ? 'Admin review: ' : ''}{p.reject_reason || 'Reason not provided'}</b></div>}
                 {p.created_by && <div><span className="muted">Added by RIGR:</span> <b>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${profileById.get(p.created_by).mobile}` : ''}</b></div>}
                 {p.reviewed_by && <div><span className="muted">Reviewed by:</span> <b>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${profileById.get(p.reviewed_by).mobile}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</b></div>}
-                <div><span className="muted">Documents:</span> <b>{userDocs.length > 0 ? userDocs.map((d) => d.kind).join(', ') : 'None'}</b></div>
+                <div className="staff-documents-row"><span className="muted">Documents:</span> <b>{userDocs.length > 0 ? userDocs.map((d) => d.kind).join(', ') : 'None'}</b></div>
+                {userDocs.length > 0 && <div className="staff-document-buttons">{Object.entries(KYC_LABEL).map(([kind, label]) => {
+                  const doc = userDocs.find((item) => item.kind === kind);
+                  return <button key={kind} type="button" className="btn small" disabled={!doc} onClick={() => doc && openDoc('owner-docs', doc.path)}>{label} · View</button>;
+                })}</div>}
               </div>
             )}
           </div>
