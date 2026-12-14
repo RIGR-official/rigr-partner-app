@@ -869,6 +869,12 @@ a.card:hover {
   border-bottom: 0;
 }
 
+/* Keep every reply at one fixed level below the original post. */
+.tw-node.tw-flat-reply {
+  margin-left: 2.9rem;
+  border-left: 2px solid #cbd5e1;
+}
+
 .tw-node.solved {
   background: #f2fbf6;
 }

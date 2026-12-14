@@ -849,7 +849,7 @@ export function ThreadView() {
     const pend = pending.filter((p) => p.parentId === m.id);
     const hasChildren = renderChildren && (shown.length > 0 || pend.length > 0);
     return (
-      <div key={m.id} className={`tw-node ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
+      <div key={m.id} className={`tw-node ${depth > 0 ? 'tw-flat-reply' : ''} ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
         <div className="tw-row">
           <div className="tw-gutter">
             <div className={`tw-avatar ${a?.is_expert && !maskedSelf ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
