@@ -26,6 +26,21 @@ export async function POST(req) {
       }
     }
 
+    // Some legacy/community foreign keys intentionally preserve the author id,
+    // so remove those records explicitly before deleting the profile.
+    for (const table of ['messages', 'community_general_messages', 'community_delhi_ncr_messages', 'community_breakdown_support_messages', 'community_excavator_technical_messages']) {
+      await deleteBy(sb, table, 'author_id', userId);
+    }
+    for (const table of ['threads', 'community_general_threads', 'community_delhi_ncr_threads', 'community_breakdown_support_threads', 'community_excavator_technical_threads']) {
+      await deleteBy(sb, table, 'author_id', userId);
+    }
+    for (const table of ['moderation_events']) await deleteBy(sb, table, 'author_id', userId);
+    await deleteBy(sb, 'reports', 'reporter_id', userId);
+    await deleteBy(sb, 'reports', 'author_id', userId);
+    await deleteBy(sb, 'post_log', 'user_id', userId);
+    await deleteBy(sb, 'admin_users', 'id', userId);
+    await deleteBy(sb, 'admin_users', 'created_by', userId);
+
     const { error: profileError } = await sb.from('profiles').delete().eq('id', userId);
     if (profileError) throw Object.assign(new Error('Could not remove the user data from the database.'), { status: 503 });
     const { error: authError } = await sb.auth.admin.deleteUser(userId);
@@ -36,6 +51,13 @@ export async function POST(req) {
   } catch (error) {
     console.error('Remove user failed', { status: error.status, code: error.code, name: error.name });
     return fail(error.status || 500, error.status ? error.message : 'Could not remove the user completely.');
+  }
+}
+
+async function deleteBy(sb, table, column, value) {
+  const { error } = await sb.from(table).delete().eq(column, value);
+  if (error && !['42P01', '42703'].includes(error.code)) {
+    throw Object.assign(new Error(`Could not remove the user's ${table} data.`), { status: 503, code: error.code });
   }
 }
 
