@@ -6799,6 +6799,9 @@ h4 {
   .staff-signin-card form { animation: none; }
 }
 .staff-signin-card label { color: #000; font-size: .8rem; font-weight: 700; }
+.otp-code-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin-bottom: .35rem; }
+.otp-code-heading label { margin: 0; }
+.otp-code-heading span { color: var(--navy); font-size: .72rem; font-weight: 800; white-space: nowrap; }
 .field-error,
 .alert-error,
 [role="alert"],
