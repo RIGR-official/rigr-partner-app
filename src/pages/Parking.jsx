@@ -147,7 +147,7 @@ export default function Parking() {
           profileId={profile?.id} onSaved={reloadOperators} onClose={() => setSheet(null)} />
       )}
       {sheet?.type === 'expert' && (
-        <BenefitTechSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} onClose={() => setSheet(null)} />
+        <BenefitTechSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} profileStatus={profile?.status} onClose={() => setSheet(null)} />
       )}
     </div>
   );
@@ -322,7 +322,7 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
 }
 
 // ------------------------------------------------------------------ 3. Expert Service Sheet
-function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
+function BenefitTechSheet({ initialMachine, machines, profileId, profileStatus, onClose }) {
   const [f, setF] = useState({
     equipment_id: initialMachine?.id || machines[0]?.id || '',
     problem_type: PROBLEMS[0],
@@ -336,8 +336,16 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
 
   const send = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
+    if (profileStatus !== 'approved') {
+      setErr('Your account must be approved before requesting an expert technician.');
+      setBusy(false); return;
+    }
     try {
       const selectedM = machines.find((x) => x.id === f.equipment_id);
+      if (f.equipment_id && selectedM?.status !== 'live') {
+        setErr('This machine is not live yet, so an expert request cannot be submitted.');
+        setBusy(false); return;
+      }
       const [request] = await db.from('technician_requests').insert({
         owner_id: profileId,
         equipment_id: f.equipment_id || null,
@@ -349,7 +357,14 @@ function BenefitTechSheet({ initialMachine, machines, profileId, onClose }) {
       if (!request?.id) throw new Error('Could not save the technician request.');
       sendRequestReceipt('technician', 'received', request.id);
       setDone(true);
-    } catch (x) { setErr(x.message); }
+    } catch (x) {
+      const message = String(x?.message || 'Could not save the technician request.');
+      setErr(/open request|duplicate key|already exists/i.test(message)
+        ? 'There is already an open request for this machine.'
+        : /row-level security|policy/i.test(message)
+          ? 'This request is not available yet. Your account must be approved and the machine must be live.'
+          : message);
+    }
     setBusy(false);
   };
 

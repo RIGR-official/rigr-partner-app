@@ -30,6 +30,22 @@ class PageBoundary extends Component {
   constructor(props) { super(props); this.state = { err: null, retry: 0 }; }
   static getDerivedStateFromError(err) { return { err }; }
   componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.err) this.setState({ err: null }); }
+  hardReload = async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+      if (navigator.serviceWorker) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations.map((registration) => registration.unregister()));
+      }
+    } finally {
+      const url = new URL(window.location.href);
+      url.searchParams.set('__rigr_reload', String(Date.now()));
+      window.location.replace(url.href);
+    }
+  };
   render() {
     if (!this.state.err) return <Fragment key={this.state.retry}>{this.props.children}</Fragment>;
     return (
@@ -38,7 +54,7 @@ class PageBoundary extends Component {
         <p className="small muted" style={{ margin: 0 }}>{this.state.err.message || 'Unexpected error'}</p>
         <div className="row" style={{ gap: '.5rem' }}>
           <button type="button" className="btn primary small" onClick={() => this.setState((state) => ({ err: null, retry: state.retry + 1 }))}>Try again</button>
-          <button type="button" className="btn small" onClick={() => { this.setState((state) => ({ err: null, retry: state.retry + 1 })); window.location.reload(); }}>Reload</button>
+          <button type="button" className="btn small" onClick={this.hardReload}>Reload</button>
         </div>
       </div>
     );
