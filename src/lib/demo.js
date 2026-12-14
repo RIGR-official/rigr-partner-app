@@ -480,8 +480,6 @@ export const demo = {
       save(d); emit(tbl.messages); emit('messages');
       return { ok: true, body: txt, status, edited_at: editedAt, verdict };
     }
-    if (name === 'photo-check') return { ok: true };
-    if (name === 'machine-doc-check') return { decision: 'ACCEPT', backend_verification_required: false, rejection_reasons: [] };
     if (name === 'create-admin') {
       const caller = d.profiles.find((x) => x.id === me);
       if (!caller || caller.role !== 'super_admin') throw new Error('Only Super Admin can add admins.');
@@ -501,22 +499,11 @@ export const demo = {
     if (name === 'verify-kyc') {
       const p = d.profiles.find((x) => x.id === me);
       const docs = (d.kyc_documents || []).filter((x) => x.owner_id === me);
-      if (p && (p.status === 'rejected' || p.kyc_rejected_once)) {
-        p.status = 'pending';
-        p.reject_reason = null;
-        save(d); emit('profiles');
-        return { approved: false, pending: true, reason: 'Queued for manual admin review.' };
-      }
-      if (!p || !p.business_name?.trim() || !p.pan?.trim() || docs.length === 0) {
-        const reason = 'Please provide valid business details and upload your KYC documents.';
-        if (p) { p.status = 'rejected'; p.kyc_rejected_once = true; p.reject_reason = reason; save(d); emit('profiles'); }
-        return { approved: false, reason };
-      }
-      p.status = 'approved';
-      p.role = 'vendor';
+      if (!p || !p.business_name?.trim() || docs.length === 0) throw new Error('Please provide valid business details and upload your documents.');
+      p.status = 'pending';
       p.reject_reason = null;
       save(d); emit('profiles');
-      return { approved: true };
+      return { approved: false, pending: true, review: 'manual' };
     }
     if (name === 'notify') {
       if (body.receipt) {

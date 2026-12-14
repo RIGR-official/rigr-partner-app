@@ -813,15 +813,14 @@ export function Chat({ me, heldQueue }) {
       setToast(e.message || 'Could not approve this message.');
     }
   };
-  const remove = async (table, x, strike) => {
-    const actionKey = `${table}:${x.id}:${strike ? 'strike' : 'delete'}`;
+  const remove = async (table, x) => {
+    const actionKey = `${table}:${x.id}:delete`;
     if (busyAction) return;
     setBusyAction(actionKey);
     try {
       await db.from(table).delete({ eq: { id: x.id } });
       heldQueue.reload();
-      if (strike) { const p = owners.get(x.author_id); const n = (p?.strikes || 0) + 1; await db.from('profiles').update({ strikes: n }, { eq: { id: x.author_id } }); notify(x.author_id, 'After reviewing your feedback, we got a strike for your account.'); }
-      await audit(me, strike ? 'delete_and_strike' : 'delete_held', x.id);
+      await audit(me, 'delete_held', x.id);
     } catch (e) {
       setToast(e.message || 'Could not complete this moderation action.');
     } finally {
@@ -831,10 +830,10 @@ export function Chat({ me, heldQueue }) {
   const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };
   const Row = ({ table, x, title }) => (
     <article className="card stack">
-      <div className="small muted">{who(owners, x.author_id)} · strikes {owners.get(x.author_id)?.strikes || 0}</div>
+      <div className="small muted">{who(owners, x.author_id)}</div>
       <RequestTimestamp value={x.created_at} label="Posted" />
       {title && <strong data-no-translate>{title}</strong>}<p data-no-translate>{x.body}</p>
-      <div className="row wrap-r"><button type="button" className="btn primary small" disabled={!!busyAction} onClick={() => approve(table, x)}>Approve</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, false)}>Delete</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x, true)}>{busyAction === `${table}:${x.id}:strike` ? 'Working...' : 'Delete and strike'}</button></div>
+      <div className="row wrap-r"><button type="button" className="btn primary small" disabled={!!busyAction} onClick={() => approve(table, x)}>Approve</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x)}>Delete</button></div>
     </article>
   );
   if (!reviewable) return <Spinner />;
@@ -887,8 +886,7 @@ export function Chat({ me, heldQueue }) {
             </div>
             <div style={{ display: 'flex', borderTop: '1px solid #efefef' }}>
               <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Dismiss</button>
-              {m && <button type="button" onClick={async () => { await remove(messageTable, m, false); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Delete</button>}
-              <button type="button" onClick={async () => { if (m) { await remove(messageTable, m, true); } else if (authorId) { const p = owners.get(authorId); await db.from('profiles').update({ strikes: (p?.strikes || 0) + 1 }, { eq: { id: authorId } }); notify(authorId, 'After reviewing your feedback, we got a strike for your account.'); await audit(me, 'strike_feedback', authorId); } await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 700, color: '#ed4956', cursor: 'pointer' }}>Strike</button>
+              {m && <button type="button" onClick={async () => { await remove(messageTable, m); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Delete</button>}
             </div>
           </article>
         );
@@ -1259,7 +1257,7 @@ export function Users({ me }) {
     const ok = await confirm('Remove user?', `Permanently remove ${label}? They will be logged out immediately and cannot log in again.`, 'Remove');
     if (!ok) return;
     try {
-      await db.from('profiles').delete({ eq: { id: p.id } });
+      await db.callFn('remove-user', { user_id: p.id });
       await audit(me, 'remove_user', p.id);
       reloadProfiles();
     } catch (e) {

@@ -3,7 +3,6 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
-import { compressImage } from '../lib/img.js';
 import { normMobile } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
@@ -131,9 +130,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       });
       const uploads = await Promise.allSettled(uploadItems.map(async ({ kind, file, index }) => {
         if (!file) throw new Error(`Add your ${kind.toUpperCase()} document before submitting.`);
-        const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.82);
-        if (blob.size > 5 * 1024 * 1024) throw new Error(`${file.name} is over 5 MB after compression. Please choose a smaller file.`);
-        const path = await db.upload('owner-docs', `${ownerId}/${kind}-${Date.now()}`, blob);
+        if (file.size > 5 * 1024 * 1024) throw new Error(`${file.name} is over 5 MB. Please choose a smaller file.`);
+        const path = await db.upload('owner-docs', `${ownerId}/${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
         const existingDoc = existingDocs.filter((doc) => doc.kind === kind)[index];
         const record = { owner_id: ownerId, kind, path, original_name: file.name };
         const rows = existingDoc
@@ -145,7 +143,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       if (failedUpload) throw failedUpload.reason;
       setProgress('Assigning your community name…');
       await db.rpc('claim_alias_by_name', { p_alias: alias });
-      setProgress('Checking your application…');
+      setProgress('Sending your application for Admin review…');
       const result = await db.callFn('verify-kyc', {});
       if (result.approved) {
         await db.auth.signOut();
@@ -221,7 +219,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           </section>
         )}
         {step === 3 && <section className="reg-card stack page-slide"><h1>Choose your community username</h1><label htmlFor="local-alias-search">Search usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} /><div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => setAlias(item)}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div><div className="row"><BackBtn onClick={() => setStep(2)} /><button className="btn primary grow" disabled={!alias} onClick={() => setStep(4)}>Next Page</button></div></section>}
-        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>RIGR checks first-time applications automatically. Repeat applications go to the admin team. You can use the app once your application is approved.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy} onClick={submitApplication}><span>{busy ? 'Sending for review…' : 'Submit'}</span></button></div></section>}
+        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>Your application and documents will be reviewed manually by the Admin or Super Admin team. You can use the app after approval.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy} onClick={submitApplication}><span>{busy ? 'Sending for review…' : 'Submit'}</span></button></div></section>}
       </main>
     </div>
   );
@@ -515,9 +513,8 @@ function Documents({ profile, docs, reload, back, next }) {
     if (file.size > 12 * 1024 * 1024) { setErr('That file is too large. Please use a photo or PDF under 12 MB.'); return; }
     setBusy(kind); setErr('');
     try {
-      const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
-      if (blob.size > 5 * 1024 * 1024) throw new Error('File is over 5 MB. Upload a smaller photo or PDF.');
-      const path = await db.upload('owner-docs', `${profile.id}/${kind}-${Date.now()}`, blob);
+      if (file.size > 5 * 1024 * 1024) throw new Error('File is over 5 MB. Upload a smaller photo or PDF.');
+      const path = await db.upload('owner-docs', `${profile.id}/${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
       const record = { owner_id: profile.id, kind, path, original_name: file.name };
       const existing = docs?.find((doc) => doc.kind === kind);
       const [saved] = existing
@@ -617,7 +614,7 @@ function Review({ profile, waitForProfileWrites, back, done }) {
     <div className="stack">
       <h1>Ready to send for review</h1>
       <div className="card"><p><strong>{profile.business_name}</strong></p><p className="small muted">PAN {profile.pan} · GSTIN {profile.gstin}</p></div>
-      <p>RIGR checks first-time applications automatically. Repeat applications go to the admin team.</p>
+      <p>Your application and documents will be reviewed manually by the Admin or Super Admin team.</p>
       {err && <div className="field-error" role="alert">{err}</div>}
       <div className="row"><BackBtn onClick={back} /><button className="btn primary grow" disabled={busy} onClick={submit}>{busy ? 'Sending…' : 'Send for review'}</button></div>
     </div>

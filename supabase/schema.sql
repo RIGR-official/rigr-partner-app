@@ -62,8 +62,6 @@ create table if not exists profiles (
   role text not null default 'owner' check (role in ('owner','vendor','admin','super_admin','kyc','moderator','expert')),
   lang text not null default 'en' check (lang in ('en','hi')),
   digest_opt_in boolean not null default true,
-  strikes int not null default 0,
-  muted_until timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -535,7 +533,7 @@ create policy p_self_insert on profiles for insert with check (id = auth.uid() a
 drop policy if exists p_self_update on profiles;
 create policy p_self_update on profiles for update using (id = auth.uid()) with check (id = auth.uid());
 
--- Owners may change only their own details. Role, status (beyond submitting), strikes and mutes are staff-only.
+-- Owners may change only their own details. Role and status are staff-only.
 -- Runs as the caller (not the definer) so trusted server code and the alias functions pass through, while app users are held to the rules.
 create or replace function guard_profile_update() returns trigger language plpgsql set search_path = public as $$
 begin
@@ -545,8 +543,6 @@ begin
     return new;
   end if;
   new.role := old.role;
-  new.strikes := old.strikes;
-  new.muted_until := old.muted_until;
   new.reject_reason := old.reject_reason;
   new.alias_id := old.alias_id;
   new.alias_refreshes := old.alias_refreshes;
@@ -1670,33 +1666,6 @@ end $$;
 revoke all on function public.begin_vendor_review(uuid) from public, anon, authenticated;
 grant execute on function public.begin_vendor_review(uuid) to service_role;
 
-
-create or replace function public.finish_vendor_ai_review(p_owner uuid, p_attempt uuid, p_approved boolean, p_reason text)
-returns jsonb language plpgsql security definer set search_path = public as $$
-declare
-  p public.profiles%rowtype;
-  latest_attempt uuid;
-  applied boolean := false;
-begin
-  select * into p from public.profiles where id = p_owner for update;
-  if not found then return null; end if;
-  select id into latest_attempt from public.vendor_review_attempts
-    where owner_id = p_owner order by submitted_at desc, id desc limit 1;
-  if p.status = 'pending' and latest_attempt = p_attempt then
-    update public.profiles set
-      status = case when p_approved then 'approved' else 'rejected' end,
-      role = case when p_approved then 'vendor' else p.role end,
-      reject_reason = case when p_approved then null else p_reason end,
-      rejection_source = case when p_approved then null else 'ai' end,
-      reviewed_by = null,
-      reviewed_at = now()
-    where id = p_owner returning * into p;
-    applied := true;
-  end if;
-  return jsonb_build_object('status', p.status, 'reject_reason', p.reject_reason, 'applied', applied);
-end $$;
-revoke all on function public.finish_vendor_ai_review(uuid, uuid, boolean, text) from public, anon, authenticated;
-grant execute on function public.finish_vendor_ai_review(uuid, uuid, boolean, text) to service_role;
 
 notify pgrst, 'reload schema';
 

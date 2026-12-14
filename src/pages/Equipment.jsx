@@ -5,7 +5,6 @@ import { availabilityAction } from '../../shared/equipmentAvailability.js';
 import { sortEquipment } from '../../shared/equipmentSort.js';
 import { EQUIPMENT_TYPES, CITIES, INDIAN_CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
-import { compressImage } from '../lib/img.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
@@ -843,13 +842,10 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         setM(row || m);
         const replacements = Object.entries(proofFiles);
         for (const [kind, file] of replacements) {
-          const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
-          const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
+          const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
           const pendingKind = `${kind}_pending`;
           await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
           const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
-          const check = await db.callFn('machine-doc-check', { proofId: proof.id });
-          if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
         }
         if (replacements.length) {
           setProofFiles({});
@@ -868,10 +864,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
 
   const uploadMachinePhoto = async (machine, file) => {
-    const blob = await compressImage(file, 1600, 0.8);
-    const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
+    const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
     const [row] = await db.from('equipment_photos').insert({ equipment_id: machine.id, path, original_name: file.name });
-    return db.callFn('photo-check', { photoId: row.id });
+    return row;
   };
   const addPhotos = async (files) => {
     const list = [...files];
@@ -881,12 +876,11 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     setBusy('photo'); setErr('');
     setPhotoProgress({ completed: 0, total: list.length });
     const errors = new Set();
-    const uploadAndCheck = async (file) => {
+    const uploadAndSave = async (file) => {
       try {
-        const check = await uploadMachinePhoto(m, file);
-        if (check.rejected) errors.add('A photo was removed. Upload a normal machine photo.');
+        await uploadMachinePhoto(m, file);
       } catch (error) {
-        errors.add(error.message || 'A photo could not be uploaded or checked. Please try again.');
+        errors.add(error.message || 'A photo could not be uploaded. Please try again.');
       } finally {
         setPhotoProgress((progress) => ({ ...progress, completed: progress.completed + 1 }));
       }
@@ -894,7 +888,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     try {
       const parallelUploads = 3;
       for (let offset = 0; offset < list.length; offset += parallelUploads) {
-        await Promise.all(list.slice(offset, offset + parallelUploads).map(uploadAndCheck));
+        await Promise.all(list.slice(offset, offset + parallelUploads).map(uploadAndSave));
       }
       await reload();
     } catch (error) {
@@ -910,23 +904,19 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const addProof = async (kind, file) => {
     if (!file) return; setBusy(kind); setErr(''); setMsg('');
     try {
-      const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
-      const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}`, blob);
+      const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
       if (staffApprovesProofs) {
         await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
         setMsg('Document uploaded and approved.');
       } else if (m?.status === 'live') {
         const pendingKind = `${kind}_pending`;
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
-        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
-        const check = await db.callFn('machine-doc-check', { proofId: proof.id });
-        if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
+        await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
         setMsg('New document uploaded for RIGR review. Your machine stays live with the previous document until approved.');
       } else {
         await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
-        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
-        const check = await db.callFn('machine-doc-check', { proofId: proof.id });
-        if (check.decision !== 'ACCEPT') throw new Error(check.user_message || 'Document verification failed.');
+        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
+        setMsg('Document uploaded and sent to Admin review.');
       }
       await reload();
     } catch (x) { setErr(x.message); }
@@ -1046,21 +1036,20 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       }
       const draft = ownerDraft.current;
       for (const file of selectedPhotos) {
-        const check = await uploadMachinePhoto(draft, file);
+        await uploadMachinePhoto(draft, file);
         setSelectedPhotos((current) => current.filter((photo) => photo !== file));
-        if (check.rejected) throw new Error('A photo was rejected. Add a clear machine photo and try again.');
         setPhotos((current) => [...current, file]);
       }
       for (const [kind, file] of Object.entries(proofFiles)) {
-        const blob = file.type === 'application/pdf' ? file : await compressImage(file, 2000, 0.85);
-        const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}`, blob);
+        const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
         const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name });
         setProofs((current) => [...current, proof]);
         clearProofFile(kind);
       }
-      const [updated] = await db.from('equipment').update({ status: 'live' }, { eq: { id: draft.id } });
-      if (updated?.status !== 'live') throw new Error('The machine could not go live. Check the required photos and documents.');
-      void db.callFn('notify', { userId: draft.owner_id, text: 'A machine was added to your account and approved by RIGR.', kind: 'status', refId: draft.id }).catch(() => {});
+      const nextStatus = isAdmin ? 'live' : 'pending';
+      const [updated] = await db.from('equipment').update({ status: nextStatus, review_submitted_at: new Date().toISOString() }, { eq: { id: draft.id } });
+      if (updated?.status !== nextStatus) throw new Error('The machine could not be sent for review. Check the required photos and documents.');
+      void db.callFn('notify', { userId: draft.owner_id, text: isAdmin ? 'A machine was added to your account and approved by RIGR.' : 'Your machine was sent to Admin review.', kind: 'status', refId: draft.id }).catch(() => {});
       onAdded();
     } catch (failure) {
       setErr(failure.message || 'Could not add the machine. Please try again.');
