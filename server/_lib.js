@@ -167,32 +167,34 @@ export async function whatsappTemplate(to, template, params, { button = false, l
   if (!token || !phoneNumberId) {
     throw Object.assign(new Error('Server misconfiguration: WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required.'), { status: 500 });
   }
-  if (!template) {
+  if (!template?.trim()) {
     throw Object.assign(new Error('Server misconfiguration: WHATSAPP_OTP_TEMPLATE is required.'), { status: 500 });
   }
-  const apiVersion = env('WHATSAPP_API_VERSION', 'v27.0').replace(/^v?/, 'v');
+  const apiVersion = env('WHATSAPP_API_VERSION', 'v27.0').trim().replace(/^v?/, 'v');
   const res = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
     method: 'POST',
     signal: AbortSignal.timeout(8000),
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       messaging_product: 'whatsapp', to, type: 'template',
-      template: { name: template, language: { code: lang }, components: [
+      template: { name: template.trim(), language: { code: lang.trim() }, components: [
         { type: 'body', parameters: params.map((p) => ({ type: 'text', text: String(p) })) },
         ...(button ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: String(params[0]) }] }] : []),
       ] },
     }),
   });
   if (!res.ok) {
-    let detail = '';
-    let metaCode = null;
-    try {
-      const body = await res.json();
-      detail = body?.error?.message || body?.error?.code || '';
-      metaCode = Number(body?.error?.code) || null;
-    } catch { /* keep the safe status-only error */ }
-    console.error('WhatsApp API rejected message', { status: res.status, detail });
-    throw Object.assign(new Error(`WhatsApp API rejected the message (${res.status}).`), { status: 502, metaCode });
+    const body = await res.json().catch(() => null);
+    const error = body?.error;
+    const metaCode = Number.isInteger(error?.code) ? error.code : null;
+    const metaSubcode = Number(error?.error_subcode) || null;
+    // Meta's free-form messages can echo the recipient or template parameters.
+    console.error('WhatsApp API rejected message', {
+      status: res.status, metaCode, metaSubcode, traceId: error?.fbtrace_id,
+    });
+    throw Object.assign(new Error(`WhatsApp API rejected the message (${res.status}).`), {
+      status: 502, metaCode, metaSubcode,
+    });
   }
 }
 

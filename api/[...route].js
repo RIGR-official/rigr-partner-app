@@ -39,8 +39,9 @@ async function dispatch(request) {
     if (!['GET', 'HEAD'].includes(method)) {
       const streamAvailable = typeof request[Symbol.asyncIterator] === 'function' && !request.readableEnded;
       // Signed webhooks must be verified against the original request bytes.
-      const body = name === 'auth-email' && streamAvailable ? undefined : request.body;
-      if (body != null && (name !== 'auth-email' || typeof body === 'string' || Buffer.isBuffer(body))) {
+      const signed = name === 'auth-email' || name === 'whatsapp-webhook';
+      const body = signed && streamAvailable ? undefined : request.body;
+      if (body != null && (!signed || typeof body === 'string' || Buffer.isBuffer(body))) {
         init.body = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
       } else if (streamAvailable) {
         init.body = request;

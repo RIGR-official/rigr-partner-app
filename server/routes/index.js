@@ -18,6 +18,7 @@ import * as translateInterface from './translate-interface.js';
 import * as verifyKyc from './verify-kyc.js';
 import * as verifyOtp from './verify-otp.js';
 import * as updateVendor from './update-vendor.js';
+import * as whatsappWebhook from './whatsapp-webhook.js';
 
 export default {
   'auth-email': authEmail,
@@ -28,4 +29,5 @@ export default {
   post, 'send-otp': sendOtp, teaser, translate,
   'translate-interface': translateInterface, 'update-vendor': updateVendor,
   'verify-kyc': verifyKyc, 'verify-otp': verifyOtp,
+  'whatsapp-webhook': whatsappWebhook,
 };

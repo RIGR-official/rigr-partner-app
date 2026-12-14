@@ -179,6 +179,9 @@ Staff actions update the owner or request status, trigger notifications where co
    - The two schedules run in UTC: health alert daily at 03:30 UTC (09:00 IST) and digest Mondays at 04:00 UTC (09:30 IST). Cron runs on production deployments.
 3. **OpenAI:** Create an API key, set a monthly spending limit, and set `OPENAI_MODEL` and `OPENAI_MONTHLY_CALL_CAP`.
 4. **WhatsApp Business (Meta Cloud API):** Configure an approved OTP authentication template (`WHATSAPP_OTP_TEMPLATE`), a production Phone Number ID, and a server-side access token with the required WhatsApp permissions. Vendors use this channel for sign-in; staff may also use it as their first authentication factor.
+   - For delivery reports, set `WHATSAPP_WEBHOOK_VERIFY_TOKEN` to a private random string and `WHATSAPP_APP_SECRET` to the Meta application's App Secret in Vercel Production. Keep both server-side and redeploy.
+   - In Meta's webhook settings, use `https://partner.rigr.in/api/whatsapp-webhook` and the same verify token. Click **Verify and save**, subscribe to **messages**, and check the app's subscription to the production WhatsApp account. Publish the Meta app to receive production events.
+   - The GET handler returns the verification challenge. POST checks the signature against the original bytes and logs aggregate delivery counts and numeric errors. It does not store incoming messages or change login state. Sending OTPs requires separate messaging permissions.
 5. **Web Push:** Run `npx web-push generate-vapid-keys` and set `VITE_VAPID_PUBLIC_KEY`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
 6. **Legal:** Replace the draft wording in `src/pages/Legal.jsx` with counsel-approved terms before launch.
 
