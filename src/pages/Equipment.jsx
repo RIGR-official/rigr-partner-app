@@ -598,12 +598,27 @@ function TechSheet({ machine, onClose }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const send = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
+    if (profile?.status !== 'approved') {
+      setErr('Your account must be approved before requesting an expert technician.');
+      setBusy(false); return;
+    }
+    if (machine?.status !== 'live') {
+      setErr('This machine is not live yet, so an expert request cannot be submitted.');
+      setBusy(false); return;
+    }
     try {
       const [request] = await db.from('technician_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f });
       if (!request?.id) throw new Error('Could not save the technician request.');
       sendRequestReceipt('technician', 'received', request.id);
       setDone(true);
-    } catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
+    } catch (x) {
+      const message = String(x?.message || 'Could not send the technician request.');
+      setErr(/open request|duplicate key|already exists/i.test(message)
+        ? 'There is already an open request for this machine.'
+        : /row-level security|policy/i.test(message)
+          ? 'This request is not available yet. Your account must be approved and the machine must be live.'
+          : message);
+    }
     setBusy(false);
   };
   return (
@@ -633,13 +648,28 @@ function OpSheet({ machine, onClose }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const send = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
+    if (profile?.status !== 'approved') {
+      setErr('Your account must be approved before requesting an operator.');
+      setBusy(false); return;
+    }
+    if (machine?.status !== 'live') {
+      setErr('This machine is not live yet, so an operator request cannot be submitted.');
+      setBusy(false); return;
+    }
     try {
       const [request] = await db.from('operator_requests').insert({ owner_id: profile.id, equipment_id: machine.id, city: machine.city, ...f, start_date: f.start_date || null });
       if (!request?.id) throw new Error('Could not save the operator request.');
       sendRequestReceipt('operator', 'received', request.id);
       setDone(true);
     }
-    catch (x) { setErr(/open|policy|row-level/i.test(x.message) ? 'There is already an open request for this machine.' : x.message); }
+    catch (x) {
+      const message = String(x?.message || 'Could not send the operator request.');
+      setErr(/open request|duplicate key|already exists/i.test(message)
+        ? 'There is already an open request for this machine.'
+        : /row-level security|policy/i.test(message)
+          ? 'This request is not available yet. Your account must be approved and the machine must be live.'
+          : message);
+    }
     setBusy(false);
   };
   return (
