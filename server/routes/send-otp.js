@@ -11,6 +11,9 @@ export async function POST(req) {
     const { mobile: raw } = await readJson(req, 500);
     const mobile = normMobile(raw);
     if (!mobile) return fail(400, 'Enter a 10-digit Indian mobile number.');
+    const missing = ['OTP_PEPPER', 'WHATSAPP_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_OTP_TEMPLATE']
+      .filter((name) => !env(name).trim());
+    if (missing.length) return fail(500, `Server misconfiguration: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} required.`);
     // Allow shared office IPs. The database enforces the tighter per-number limit.
     if (!throttle(`otp-ip:${ipOf(req)}`, 250, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
     const wait = await reserveAuthAttempt('whatsapp_otp', [mobile], { limit: null, cooldown: OTP_RESEND_SECONDS });
@@ -21,8 +24,8 @@ export async function POST(req) {
     const { error } = await sb.from('otp_codes').upsert({ mobile, code_hash: hmac(`${mobile}:${code}`), expires_at: new Date(now + 10 * 60e3).toISOString(), attempts: 0 });
     if (error) return fail(503, 'Could not prepare a WhatsApp code. Please try again shortly.');
     const dispatchAt = Date.now();
-    try { await whatsappTemplate(mobile, env('WHATSAPP_OTP_TEMPLATE', 'rigr_otp'), [code], { button: true }); }
-    catch { return fail(502, 'Could not send the code on WhatsApp. Please try again.'); }
+    try { await whatsappTemplate(mobile, env('WHATSAPP_OTP_TEMPLATE'), [code], { button: true }); }
+    catch (error) { return fail(error.status || 502, error.status === 500 ? error.message : 'Could not send the code on WhatsApp. Please try again.'); }
     console.info('WhatsApp OTP accepted', { preparationMs: dispatchAt - requestedAt, providerMs: Date.now() - dispatchAt });
     return json({ ok: true }); // same answer whether or not an account exists
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }

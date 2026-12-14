@@ -162,11 +162,19 @@ export async function notifyUser(userId, text, kind = 'status', refId = null, ev
 }
 
 export async function whatsappTemplate(to, template, params, { button = false, lang = 'en' } = {}) {
+  const token = env('WHATSAPP_TOKEN').trim();
+  const phoneNumberId = env('WHATSAPP_PHONE_NUMBER_ID').trim();
+  if (!token || !phoneNumberId) {
+    throw Object.assign(new Error('Server misconfiguration: WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required.'), { status: 500 });
+  }
+  if (!template) {
+    throw Object.assign(new Error('Server misconfiguration: WHATSAPP_OTP_TEMPLATE is required.'), { status: 500 });
+  }
   const apiVersion = env('WHATSAPP_API_VERSION', 'v27.0').replace(/^v?/, 'v');
-  const res = await fetch(`https://graph.facebook.com/${apiVersion}/${env('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
+  const res = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
     method: 'POST',
     signal: AbortSignal.timeout(8000),
-    headers: { authorization: `Bearer ${env('WHATSAPP_TOKEN')}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       messaging_product: 'whatsapp', to, type: 'template',
       template: { name: template, language: { code: lang }, components: [
@@ -175,7 +183,15 @@ export async function whatsappTemplate(to, template, params, { button = false, l
       ] },
     }),
   });
-  if (!res.ok) throw new Error(`WhatsApp ${res.status}`);
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const body = await res.json();
+      detail = body?.error?.message || body?.error?.code || '';
+    } catch { /* keep the safe status-only error */ }
+    console.error('WhatsApp API rejected message', { status: res.status, detail });
+    throw Object.assign(new Error(`WhatsApp API rejected the message (${res.status}).`), { status: 502 });
+  }
 }
 
 // Scheduled jobs must not be repeatable by anyone who finds their address: each may run only once per interval.
