@@ -1390,9 +1390,7 @@ returns timestamptz
 language sql stable security definer set search_path = ''
 as $$
   select case
-    when p.role in ('admin', 'super_admin') then
-      (date_trunc('day', (s.created_at at time zone 'Asia/Kolkata') - interval '2 hours')
-        + interval '1 day 2 hours') at time zone 'Asia/Kolkata'
+    when p.role in ('admin', 'super_admin') then s.created_at + interval '2 days'
     when p.role in ('kyc', 'moderator', 'expert') then s.created_at + interval '24 hours'
     else s.created_at + interval '72 hours'
   end

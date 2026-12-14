@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
-import { useAuth } from '../../lib/auth.jsx';
+import { useAuth, useRows } from '../../lib/auth.jsx';
 import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
 import { usePasswordAttemptLimit } from '../../lib/usePasswordAttemptLimit.js';
 import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
@@ -34,6 +34,13 @@ export default function Admin() {
   };
   const enabled = !!session && !!profile && isStaff && !!mfa?.aal2;
   const canReview = enabled && ['admin', 'super_admin', 'moderator'].includes(profile.role);
+  const { rows: staffNotifications, reload: reloadStaffNotifications } = useRows(
+    'notifications',
+    { eq: { user_id: profile?.id || '-', read: false }, order: ['created_at', false], limit: 8 },
+    [profile?.id],
+    enabled && ['admin', 'super_admin'].includes(profile?.role),
+    'user_id',
+  );
   const heldQueue = useHeldCommunityContent(canReview ? profile.id : null);
   const otherCounts = useAdminCounts(enabled);
   const counts = { ...otherCounts, chat: heldQueue.failed ? null : heldQueue.rows?.length };
@@ -72,6 +79,7 @@ export default function Admin() {
         </div>}
       </header>
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
+        <StaffRequestNotifications rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} />
         {current[0] === 'users' ? (
           <div key="users" className="admin-panel"><View me={profile} /></div>
         ) : (
@@ -80,6 +88,37 @@ export default function Admin() {
       </main>
       <TabBar isAdmin isSuperAdmin={isSuperAdmin} />
     </div>
+  );
+}
+
+function StaffRequestNotifications({ rows, reload, setTab }) {
+  if (!rows.length) return null;
+  const tabFor = {
+    admin_registration: 'owners',
+    admin_machine: 'machines',
+    admin_technician: 'tech',
+    admin_operator: 'operator',
+    admin_parking: 'parking',
+  };
+  const markRead = async (notification, openTab) => {
+    await db.from('notifications').update({ read: true }, { eq: { id: notification.id, read: false } }).catch(() => {});
+    await reload();
+    if (openTab) setTab(openTab);
+  };
+  const markAllRead = async () => {
+    await Promise.all(rows.map((row) => db.from('notifications').update({ read: true }, { eq: { id: row.id, read: false } }).catch(() => {})));
+    await reload();
+  };
+  return (
+    <section className="admin-staff-notifications" aria-label="New admin requests">
+      <div className="row between"><strong>New Requests</strong><button type="button" className="linkbtn small" onClick={markAllRead}>Mark all read</button></div>
+      {rows.map((row) => (
+        <button type="button" className="admin-staff-notification" key={row.id} onClick={() => markRead(row, tabFor[row.kind])}>
+          <span className="admin-staff-notification-dot" aria-hidden="true" />
+          <span><strong>{row.text}</strong><small>{new Date(row.created_at).toLocaleString('en-IN')}</small></span>
+        </button>
+      ))}
+    </section>
   );
 }
 
