@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
@@ -836,7 +836,7 @@ export function ThreadView() {
 
   const initials = (name) => String(name || 'M').replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'M';
 
-  const renderNode = (m, depth = 0) => {
+  const renderNode = (m, depth = 0, renderChildren = true) => {
     const a = authors.byId.get(m.author_id);
     const mine = m.author_id === profile.id;
     const maskedSelf = !!a?.is_staff;
@@ -847,7 +847,7 @@ export function ThreadView() {
     const marked = (marks || []).some((x) => x.message_id === m.id);
     const tagNames = (m.tagged || []).map((id) => authors.byId.get(id)?.alias).filter(Boolean);
     const pend = pending.filter((p) => p.parentId === m.id);
-    const hasChildren = shown.length > 0 || pend.length > 0;
+    const hasChildren = renderChildren && (shown.length > 0 || pend.length > 0);
     return (
       <div key={m.id} className={`tw-node ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
         <div className="tw-row">
@@ -888,7 +888,7 @@ export function ThreadView() {
                 {(mine || isAdmin) && <button type="button" className="danger" onClick={() => del(m)}>{t('Delete')}</button>}
               </MoreMenu>
             </div>
-            {hasChildren && (
+            {renderChildren && hasChildren && (
               <div className="tw-children" style={depth >= 1 ? { paddingLeft: 0, marginLeft: 0, borderLeft: 'none' } : undefined}>
                 {shown.map((k) => renderNode(k, depth + 1))}
                 {pend.map((p) => <PendingMsg key={p.key} p={p} />)}
@@ -901,6 +901,12 @@ export function ThreadView() {
     );
   };
   const rootPending = pending.filter((p) => !p.parentId);
+  const flatReplies = (parentId) => {
+    const direct = tree.get(parentId) || [];
+    const collapsed = direct.length > 2 && !open[parentId];
+    const shown = collapsed ? direct.slice(0, 2) : direct;
+    return shown.flatMap((message) => [message, ...flatReplies(message.id)]);
+  };
   const a0 = authors.byId.get(thread.author_id);
   const maskedRoot = !!a0?.is_staff;
   const roots = tree.get('root') || [];
@@ -955,7 +961,12 @@ export function ThreadView() {
       ) : !msgs && <div className="channel-entry-status" role="status"><Spinner /><span>Loading messages…</span></div>}
       {(roots.length > 0 || rootPending.length > 0 || (msgs && hasMore)) && (
         <div className="tw-feed">
-          {(isPaginated ? roots.slice(0, visibleCount) : roots).map((m) => renderNode(m, 0))}
+          {(isPaginated ? roots.slice(0, visibleCount) : roots).map((m) => (
+            <Fragment key={m.id}>
+              {renderNode(m, 0, false)}
+              {flatReplies(m.id).map((reply) => renderNode(reply, 1, false))}
+            </Fragment>
+          ))}
           {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
           {hasMore && (
             <div ref={loadMoreRef} style={{ padding: '.75rem 0', display: 'flex', justifyContent: 'center' }}>
