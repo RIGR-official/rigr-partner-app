@@ -24,8 +24,17 @@ export async function POST(req) {
     const { error } = await sb.from('otp_codes').upsert({ mobile, code_hash: hmac(`${mobile}:${code}`), expires_at: new Date(now + 10 * 60e3).toISOString(), attempts: 0 });
     if (error) return fail(503, 'Could not prepare a WhatsApp code. Please try again shortly.');
     const dispatchAt = Date.now();
-    try { await whatsappTemplate(mobile, env('WHATSAPP_OTP_TEMPLATE'), [code], { button: true }); }
-    catch (error) { return fail(error.status || 502, error.status === 500 ? error.message : 'Could not send the code on WhatsApp. Please try again.'); }
+    const hasUrlButton = env('WHATSAPP_OTP_HAS_URL_BUTTON', 'true').toLowerCase() !== 'false';
+    try {
+      await whatsappTemplate(mobile, env('WHATSAPP_OTP_TEMPLATE'), [code], {
+        button: hasUrlButton,
+        lang: env('WHATSAPP_OTP_LANGUAGE', 'en_US'),
+      });
+    } catch (error) {
+      return fail(error.status || 502, error.status === 500
+        ? error.message
+        : 'WhatsApp rejected the OTP template. Check its exact name, language, approval status, and button configuration.');
+    }
     console.info('WhatsApp OTP accepted', { preparationMs: dispatchAt - requestedAt, providerMs: Date.now() - dispatchAt });
     return json({ ok: true }); // same answer whether or not an account exists
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
