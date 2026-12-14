@@ -31,6 +31,9 @@ export async function POST(req) {
         lang: env('WHATSAPP_OTP_LANGUAGE', 'en_US'),
       });
     } catch (error) {
+      if (error.metaCode === 131030) {
+        return fail(400, 'This WhatsApp test number can only send codes to allowed test recipients. Add this mobile number in Meta WhatsApp API Setup, or switch to a production phone number.');
+      }
       return fail(error.status || 502, error.status === 500
         ? error.message
         : 'WhatsApp rejected the OTP template. Check its exact name, language, approval status, and button configuration.');

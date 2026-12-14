@@ -9,7 +9,7 @@ create extension if not exists pgcrypto;
 create table if not exists admin_users (
   id uuid primary key default gen_random_uuid(),
   email text unique not null,
-  mobile text,
+  mobile text not null,
   role text not null default 'admin' check (role in ('admin', 'super_admin')),
   created_by uuid references profiles(id),
   created_at timestamptz not null default now()
@@ -42,7 +42,7 @@ create trigger alias_final before update or delete on alias_pool for each row wh
 
 create table if not exists profiles (
   id uuid primary key references auth.users(id) on delete cascade,
-  mobile text unique,
+  mobile text not null unique,
   contact_mobile text,
   registration_consent_at timestamptz,
   city text,
@@ -117,7 +117,7 @@ create table if not exists equipment (
   available boolean not null default true,
   disabled_by_admin boolean not null default false,
   disabled_by_owner boolean not null default false,
-  status text not null default 'draft' check (status in ('draft','pending','live','paused','rejected')),
+  status text not null default 'draft' check (status in ('draft','pending','live','rejected')),
   reject_reason text,
   added_by_admin boolean not null default false,
   reg_number text,
@@ -928,7 +928,7 @@ begin
   end loop;
 end $$;
 
--- Changing the photos or proof of a LIVE machine sends it back for a check (or pauses it if it no longer meets the go-live rule).
+-- Changing the photos or proof of a LIVE machine sends it back for review.
 create or replace function machine_files_changed() returns trigger language plpgsql security definer set search_path = public as $$
 declare eid uuid := coalesce(new.equipment_id, old.equipment_id);
 begin
@@ -939,7 +939,7 @@ begin
       return null;
     end if;
   end if;
-  update equipment set status = case when equipment_ready(eid) then 'pending' else 'paused' end where id = eid and status = 'live';
+  update equipment set status = 'pending' where id = eid and status = 'live';
   return null;
 end $$;
 drop trigger if exists photos_changed on equipment_photos;

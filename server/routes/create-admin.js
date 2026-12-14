@@ -13,18 +13,18 @@ export async function POST(req) {
     const password = String(body.password || '');
     if (!['admin', 'super_admin'].includes(body.role)) return fail(400, 'Choose Admin or Super Admin.');
     const role = body.role;
-    const mobile = body.mobile ? normMobile(body.mobile) : null;
+    const mobile = normMobile(body.mobile || '');
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
     if (password.length < 8) return fail(400, 'Password must be at least 8 characters.');
-    if (body.mobile && !mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
+    if (!mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
 
     const sb = sbAdmin();
     const { data: created, error: authErr } = await sb.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
-      user_metadata: mobile ? { mobile } : undefined,
+      user_metadata: { mobile },
     });
     if (authErr || !created?.user) {
       console.error('Admin Auth creation failed', { status: authErr?.status, code: authErr?.code });

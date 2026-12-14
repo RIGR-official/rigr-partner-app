@@ -191,7 +191,7 @@ export function RequestTimestamp({ value, label = 'Submitted' }) {
 export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 export const fmtMoney = (n) => (n || n === 0 ? `₹${Number(n).toLocaleString('en-IN')}` : '');
 export function Chip({ kind = '', children }) { return <span className={`chip ${kind}`}>{children}</span>; }
-export function statusKind(s) { return ['live', 'approved', 'paid', 'completed', 'provided', 'closed', 'visited'].includes(s) ? 'ok' : ['rejected', 'declined', 'suspended', 'cancelled', 'blocked'].includes(s) ? 'bad' : ['draft', 'paused'].includes(s) ? '' : 'warn'; }
+export function statusKind(s) { return ['live', 'approved', 'paid', 'completed', 'provided', 'closed', 'visited'].includes(s) ? 'ok' : ['rejected', 'declined', 'suspended', 'cancelled', 'blocked'].includes(s) ? 'bad' : ['draft'].includes(s) ? '' : 'warn'; }
 
 export function useConfirm() {
   const [req, setReq] = useState(null);

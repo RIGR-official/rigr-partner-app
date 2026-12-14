@@ -117,7 +117,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       return choices;
     });
   }, [adding, alias]);
-  const [f, setF] = useState({ business_name: '', mobile: '', email: '', password: '', confirmPassword: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+  const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
@@ -133,9 +133,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     if (!f.business_name.trim()) { setAddErr('Enter business name.'); return; }
     if (!mobile) { setAddErr('Enter a valid 10-digit Indian mobile number.'); return; }
     const email = f.email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
-    if (f.password.length < 8) { setAddErr('Password must be at least 8 characters.'); return; }
-    if (f.password !== f.confirmPassword) { setAddErr('Passwords do not match.'); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
     if (!availableAliases.some((entry) => entry.id === f.alias_id)) {
@@ -154,7 +152,6 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         business_name: f.business_name.trim(),
         mobile,
         email,
-        password: f.password,
         pan,
         gstin: gstin || null,
         city: f.city,
@@ -180,7 +177,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       const message = failedDocs
         ? `Vendor can sign in. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
         : 'Vendor added and ready to sign in.';
-      setF({ business_name: '', mobile: '', email: '', password: '', confirmPassword: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+      setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
       onRegistrationClose?.(message);
@@ -200,11 +197,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }} aria-busy={!!addStage}>
         <fieldset disabled={!!addStage} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
         <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
-        <input aria-label="Email" type="email" placeholder="Email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
-        <div className="grid2">
-          <input aria-label="Password" type="password" autoComplete="new-password" placeholder="Password (8+ characters) *" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={8} required />
-          <input aria-label="Confirm password" type="password" autoComplete="new-password" placeholder="Confirm password *" value={f.confirmPassword} onChange={(e) => setF({ ...f, confirmPassword: e.target.value })} required />
-        </div>
+        <input aria-label="Email" type="email" placeholder="Email address (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
@@ -370,7 +363,6 @@ export function Machines({ me }) {
                     <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
                   </>
                 )}
-                {m.status === 'live' && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => setStatus(m, 'paused')}>Pause</button>}
                 {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
               </div>
               {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
@@ -1043,8 +1035,8 @@ export function Settings({ me, onlyParking = true }) {
   const addAdmin = async (ev) => {
     ev.preventDefault();
     setAdmMsg('');
-    if (!newAdm.email.trim() || newAdm.password.length < 8) {
-      setAdmMsg('Enter a valid email and at least an 8-character password.');
+    if (!newAdm.email.trim() || newAdm.password.length < 8 || !normMobile(newAdm.mobile)) {
+      setAdmMsg('Enter a valid email, mobile number, and at least an 8-character password.');
       return;
     }
     if (!(await need())) return;
@@ -1052,7 +1044,7 @@ export function Settings({ me, onlyParking = true }) {
       await db.callFn('create-admin', {
         email: newAdm.email.trim().toLowerCase(),
         password: newAdm.password,
-        mobile: newAdm.mobile.trim() || null,
+        mobile: newAdm.mobile.trim(),
         role: newAdm.role,
       });
       setNewAdm({ email: '', password: '', mobile: '', role: 'admin' });
@@ -1077,14 +1069,14 @@ export function Settings({ me, onlyParking = true }) {
         {locationMessage && <div className="alert-ok" role="status">{locationMessage}</div>}
       </section>
       {!onlyParking && me.role === 'super_admin' && (
-        <section className="card stack staff-settings-section"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email and password.</p>
+        <section className="card stack staff-settings-section"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email, password, and required mobile number.</p>
           <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
             <div className="grid2">
               <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
               <input aria-label="Admin password" type="password" minLength={8} placeholder="Password (8+ chars)" value={newAdm.password} onChange={(x) => setNewAdm({ ...newAdm, password: x.target.value })} required />
             </div>
             <div className="grid2">
-              <input aria-label="Admin mobile" type="tel" placeholder="Mobile (optional)" value={newAdm.mobile} onChange={(x) => setNewAdm({ ...newAdm, mobile: x.target.value })} />
+              <input aria-label="Admin mobile" type="tel" inputMode="numeric" placeholder="Mobile number *" value={newAdm.mobile} onChange={(x) => setNewAdm({ ...newAdm, mobile: x.target.value })} required />
               <RoleSelect value={newAdm.role} onChange={(role) => setNewAdm({ ...newAdm, role })} />
             </div>
             <button className="btn small primary">Add Admin</button>
@@ -1132,8 +1124,6 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
     business_name: profile.business_name || '',
     mobile: profile.contact_mobile || profile.mobile || '',
     email: String(profile.email || '').toLowerCase(),
-    password: '',
-    confirmPassword: '',
     pan: profile.pan || '',
     gstin: profile.gstin || '',
     city: profile.city || CITIES[0],
@@ -1151,16 +1141,14 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
     const gstin = f.gstin.trim().toUpperCase();
     if (!f.business_name.trim()) return setErr('Enter business name.');
     if (!mobile) return setErr('Enter a valid 10-digit Indian mobile number.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setErr('Enter a valid email address.');
-    if (f.password && f.password.length < 8) return setErr('Password must be at least 8 characters.');
-    if (f.password !== f.confirmPassword) return setErr('Passwords do not match.');
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) return setErr('Enter a valid email address.');
     if (!validPan(pan)) return setErr('Enter a valid PAN.');
     if (gstin && validGstin(gstin, pan)) return setErr(validGstin(gstin, pan));
     setBusy('Saving vendor details…');
     try {
       await db.callFn('update-vendor', {
         id: profile.id, business_name: f.business_name.trim(), mobile, email,
-        password: f.password || undefined, pan, gstin: gstin || null, city: f.city,
+        pan, gstin: gstin || null, city: f.city,
       });
       const selected = Object.entries(files).filter(([, file]) => file);
       for (const [kind, file] of selected) {
@@ -1186,12 +1174,8 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
       <form onSubmit={save} className="stack" style={{ gap: '.6rem' }} aria-busy={!!busy}>
         <fieldset disabled={!!busy} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
           <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
-          <input aria-label="Email" type="email" placeholder="Email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
+          <input aria-label="Email" type="email" placeholder="Email address (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
           <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
-          <div className="grid2">
-            <input aria-label="New password" type="password" autoComplete="new-password" placeholder="New password (optional)" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-            <input aria-label="Confirm new password" type="password" autoComplete="new-password" placeholder="Confirm password" value={f.confirmPassword} onChange={(e) => setF({ ...f, confirmPassword: e.target.value })} />
-          </div>
           <div className="grid2">
             <input aria-label="PAN" placeholder="PAN *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
             <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />

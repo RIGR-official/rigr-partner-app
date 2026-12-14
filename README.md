@@ -9,7 +9,7 @@ A mobile-first, login-only web app (PWA) for verified heavy equipment owners in 
 - **Frontend:** React 19 + Vite 7 + React Router 7 (SPA / PWA)
 - **Serverless Backend:** Vercel Functions (Node.js, Web Request/Response API)
 - **Database, Auth & Storage:** Supabase (Postgres with Row-Level Security, Auth, private Storage buckets, Realtime)
-- **AI Moderation:** OpenAI API — moderation and document/photo checks run server-side
+- **AI Features:** OpenAI API — chat moderation and application translation only; vendor registration and machine/KYC review are manual
 - **Notifications:** WhatsApp Business (Meta Cloud API) + Web Push (`web-push`)
 
 ---
@@ -33,11 +33,110 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
 ## Key Features
 
 - **Landing & Teaser (`/`):** Logged-out overview with live weekly enquiry counts, blurred sample previews, and Login / Register actions.
-- **Equipment (`/app/equipment`):** Add, edit, and delete machinery with brand-specific vehicle dropdowns, calendar model year, monthly rate, photo uploads (with AI photo check), ownership proof uploads (`RC`, `Insurance`, `Invoice`), availability toggle, and Go-Live checklist.
+- **Equipment (`/app/equipment`):** Add, edit, and delete machinery with brand-specific vehicle dropdowns, calendar model year, monthly rate, fast photo uploads, ownership proof uploads (`RC`, `Insurance`, `Invoice`), owner availability controls, RIGR administrative disable controls, and a manual Go-Live checklist.
 - **Community (`/app/community`):** Topic rooms (`General`, `Delhi NCR`, `Breakdown Support`, `Excavator - Technical`), each backed by its own dedicated database tables (`community_<room>_threads` & `community_<room>_messages`), server-side sorting, inline moderated message editing, deletion, helpful marks, and solved fixes library.
 - **Orders (`/app/orders`):** View confirmed orders and payment advices.
 - **Membership Benefits (`/app/parking`):** Book complimentary parking bays at RIGR yards, request vetted operators, and request complimentary technician/expert service visits.
 - **Admin Panel (`/admin`):** KYC approval queue, machine review queue, held-message moderation, flagged photos, parking/operator/technician requests, and system health alerts.
+- **Authentication:** Vendors use a required mobile number and WhatsApp OTP only. Vendor email is optional contact information. Admin and Super Admin accounts retain email/password and WhatsApp OTP sign-in with staff MFA.
+
+---
+
+## Site Flow
+
+RIGR has three connected journeys: a public landing experience, a verified owner app, and a protected staff console.
+
+### 1. Public visitor flow
+
+```text
+Landing page (/)
+   ├── Login (/login)
+   ├── Register (/register)
+   ├── Usage terms (/terms)
+   └── Privacy policy (/privacy)
+```
+
+- Visitors can browse the logged-out teaser page and choose Login or Register.
+- Login sends owners through WhatsApp OTP verification. Staff can use the Staff Login link to open the admin sign-in flow.
+- Registration collects owner/business details, KYC documents, a community name, and consent before submitting the application for review.
+
+### 2. Owner registration and approval flow
+
+```text
+Register
+  → Business details
+  → KYC documents
+  → Community name / username
+  → Submit for review
+  → Pending status (/app/status)
+  → Staff approval or rejection
+  → Approved owner app (/app/equipment)
+```
+
+- Draft or rejected applications return to registration so the owner can continue or correct the submission.
+- Pending or suspended owners see the status screen instead of the main app.
+- Approved owners who still need an alias are sent to `/app/choose-username` before entering the app.
+
+### 3. Verified owner app flow
+
+After approval, the bottom navigation provides the main product areas:
+
+```text
+Equipment (/app/equipment)
+  ├── Add/edit machine (/app/equipment/:id)
+  └── Submit photos, ownership proof, rate, city, and availability
+
+Community (/app/community)
+  ├── Select a room (/app/community/:roomId)
+  ├── Open a channel or thread
+  ├── Post, reply, edit, delete, mark helpful, or solve
+  └── Browse the fixes library (/app/community/fixes)
+
+Orders (/app/orders)
+  └── View confirmed orders and payment advice
+
+Benefits (/app/parking)
+  ├── Request free parking
+  ├── Request operator support
+  └── Request expert technician/service support
+
+Me (/app/me)
+  ├── View profile and notifications
+  ├── Manage notification settings
+  ├── Read terms
+  └── Sign out
+```
+
+Machine submissions and benefit requests are persisted and become visible to staff queues. Community content passes through moderation rules; held or flagged content is routed to staff review.
+
+### 4. Staff and admin flow
+
+```text
+Staff Login (/admin)
+  → Email/password or WhatsApp OTP
+  → Authenticator MFA
+  → Role-based admin console
+  → Review queues and system alerts
+```
+
+The console exposes only the queues allowed for the signed-in role:
+
+- Owner approvals and KYC review
+- Machine requests and ownership-proof review
+- Parking, operator, and technician requests
+- Flagged or held community chat
+- Staff management for Super Admins
+- Settings and system health alerts for permitted roles
+
+Staff actions update the owner or request status, trigger notifications where configured, and return the owner to the appropriate status or app screen on their next visit.
+
+### 5. Authentication and routing rules
+
+- Unauthenticated users are redirected to `/login` when opening protected owner routes.
+- Only approved owner profiles can access `/app/*`.
+- Staff accounts are authenticated separately at `/admin` and must complete MFA before queue data is shown.
+- Unknown routes redirect to `/`.
+- Demo Mode keeps data in browser `localStorage`; production mode uses Supabase Auth, Postgres, Storage, Realtime, server routes, WhatsApp, and Web Push.
 
 ---
 
@@ -64,7 +163,7 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
 
 1. **Supabase** (create project, region Mumbai):
    - Run `supabase/schema.sql` in the SQL Editor.
-   - For existing projects, also run `supabase/migrations/20261204_equipment_proof_replacements.sql` in the SQL Editor.
+   - For existing projects, run every file in `supabase/migrations/` in filename order. These migrations include manual registration and machine review, staff notifications and sessions, staff/vendor mobile requirements, vendor WhatsApp-only authentication, and machine administrative disable controls.
    - Run `supabase/seed_nicknames.sql` once to seed the 40,000 community aliases.
    - **Authentication > Providers:** Disable "Allow new users to sign up" (accounts are created server-side) and enable TOTP MFA for staff.
    - **First Admin:** Create a user in Authentication > Users, then promote them in SQL Editor:
@@ -79,7 +178,7 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
    - Add the other integrations you use (OpenAI, WhatsApp, Web Push, optional GST API) from `.env.example`. `VITE_*` values are embedded into the public build; keep service keys unprefixed. Redeploy after changing a build-time variable.
    - The two schedules run in UTC: health alert daily at 03:30 UTC (09:00 IST) and digest Mondays at 04:00 UTC (09:30 IST). Cron runs on production deployments.
 3. **OpenAI:** Create an API key, set a monthly spending limit, and set `OPENAI_MODEL` and `OPENAI_MONTHLY_CALL_CAP`.
-4. **WhatsApp Business (Meta Cloud API):** Configure approved templates for OTP (`WHATSAPP_OTP_TEMPLATE`) and weekly digests.
+4. **WhatsApp Business (Meta Cloud API):** Configure an approved OTP authentication template (`WHATSAPP_OTP_TEMPLATE`), a production Phone Number ID, and a server-side access token with the required WhatsApp permissions. Vendors use this channel for sign-in; staff may also use it as their first authentication factor.
 5. **Web Push:** Run `npx web-push generate-vapid-keys` and set `VITE_VAPID_PUBLIC_KEY`, `VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`.
 6. **Legal:** Replace the draft wording in `src/pages/Legal.jsx` with counsel-approved terms before launch.
 

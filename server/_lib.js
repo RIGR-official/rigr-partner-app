@@ -185,12 +185,14 @@ export async function whatsappTemplate(to, template, params, { button = false, l
   });
   if (!res.ok) {
     let detail = '';
+    let metaCode = null;
     try {
       const body = await res.json();
       detail = body?.error?.message || body?.error?.code || '';
+      metaCode = Number(body?.error?.code) || null;
     } catch { /* keep the safe status-only error */ }
     console.error('WhatsApp API rejected message', { status: res.status, detail });
-    throw Object.assign(new Error(`WhatsApp API rejected the message (${res.status}).`), { status: 502 });
+    throw Object.assign(new Error(`WhatsApp API rejected the message (${res.status}).`), { status: 502, metaCode });
   }
 }
 

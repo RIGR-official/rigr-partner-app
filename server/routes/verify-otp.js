@@ -25,7 +25,12 @@ export async function POST(req) {
 
     const email = `${mobile}@phone.rigr.invalid`;
     let { data: profile } = await sb.from('profiles').select('id, role, status').eq('mobile', mobile).maybeSingle();
-    if (profile && !['owner', 'vendor'].includes(profile.role)) return fail(403, 'This number cannot sign in this way.'); // staff never use vendor OTP
+    // WhatsApp OTP is also a valid first factor for staff accounts. Admin and
+    // super-admin pages still require AAL2/MFA, so this does not bypass staff
+    // security; it only lets them receive the OTP on their registered mobile.
+    if (profile && !['owner', 'vendor', 'admin', 'super_admin'].includes(profile.role)) {
+      return fail(403, 'This number cannot sign in this way.');
+    }
     if (profile?.status === 'pending') return fail(403, 'Your application is under process. You can log in after it is approved.');
     if (profile?.status === 'suspended') return fail(403, 'Your account is on hold. Please contact RIGR.');
     if (!profile) {

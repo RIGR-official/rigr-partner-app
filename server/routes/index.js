@@ -10,7 +10,6 @@ import * as notify from './notify.js';
 import * as passwordLogin from './password-login.js';
 import * as post from './post.js';
 import * as pushConfirmation from './push-confirmation.js';
-import * as registerVendor from './register-vendor.js';
 import * as removeUser from './remove-user.js';
 import * as sendOtp from './send-otp.js';
 import * as teaser from './teaser.js';
@@ -26,7 +25,7 @@ export default {
   'health-alert': healthAlert, moderate, notify,
   'password-login': passwordLogin,
   'push-confirmation': pushConfirmation, 'remove-user': removeUser,
-  post, 'register-vendor': registerVendor, 'send-otp': sendOtp, teaser, translate,
+  post, 'send-otp': sendOtp, teaser, translate,
   'translate-interface': translateInterface, 'update-vendor': updateVendor,
   'verify-kyc': verifyKyc, 'verify-otp': verifyOtp,
 };

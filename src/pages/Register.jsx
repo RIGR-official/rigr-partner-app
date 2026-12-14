@@ -51,19 +51,17 @@ export default function Register() {
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (profile?.status === 'pending' || profile?.status === 'suspended') return <Navigate to="/app/status" replace />;
   if (profile?.status === 'approved') {
-    const emailLoginReady = !!session?.user?.user_metadata?.rigr_vendor_email_login;
-    return emailLoginReady ? <Navigate to="/app/equipment" replace /> : <VendorEmailSetup profile={profile} refresh={refresh} nav={nav} />;
+    return <Navigate to="/app/equipment" replace />;
   }
   return <LocalVendorRegistration initialSession={session} initialProfile={profile} initialAlias={alias} nav={nav} />;
 }
 
 function LocalVendorRegistration({ initialSession, initialProfile, initialAlias, nav }) {
-  const emailLoginReady = !!initialSession?.user?.user_metadata?.rigr_vendor_email_login;
   const [step, setStep] = useState(1);
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
-    email: initialProfile?.email || initialSession?.user?.email || '', password: '', confirmPassword: '',
+    email: initialProfile?.email || '',
     digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
     gst_choice: initialProfile?.gstin ? 'have' : 'none',
   }));
@@ -79,9 +77,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     event.preventDefault();
     setError('');
     if (!f.business_name.trim()) return setError('Enter your business name.');
-    if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address.');
-    if (!initialProfile && !createdSession && f.password.length < 8) return setError('Use at least 8 characters for your password.');
-    if (!initialProfile && !createdSession && f.password !== f.confirmPassword) return setError('Passwords do not match.');
+    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address.');
     if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
     if (!normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number.');
     setStep(2);
@@ -102,23 +98,12 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     let activeSession = createdSession;
     try {
       setProgress('Creating your account…');
-      if (!activeSession) {
-        const signup = await db.auth.vendorSignUp(f.email.trim().toLowerCase(), f.password, {
-          business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '', contact_mobile: contactMobile,
-          consent: f.consent, digest_opt_in: f.digest_opt_in,
-        });
-        activeSession = signup.session;
-        if (!activeSession?.user?.id) throw new Error('Your account could not be opened. Please submit again.');
-        setCreatedSession(activeSession);
-      } else if (initialProfile && !emailLoginReady && f.password) {
-        setProgress('Setting up email login…');
-        await db.auth.setVendorCredentials(f.email.trim(), f.password);
-      }
+      if (!activeSession?.user?.id) throw new Error('Verify your mobile number with WhatsApp OTP before continuing.');
       const ownerId = activeSession.user.id;
       setProgress('Saving business details…');
       await updateProfileChecked(ownerId, {
         business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '',
-        email: f.email.trim().toLowerCase(), contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
+        email: f.email.trim() ? f.email.trim().toLowerCase() : null, mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
       });
       setProgress('Uploading your documents…');
       const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
@@ -178,8 +163,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
           <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN</label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
           <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
-          <div><label htmlFor="local-reg-email">Email address</label><input id="local-reg-email" type="email" autoComplete="email" required readOnly={emailLoginReady} value={f.email} onChange={setField('email')} /></div>
-          {!emailLoginReady && <><div><label htmlFor="local-reg-password">Password</label><input id="local-reg-password" type="password" autoComplete="new-password" minLength={8} value={f.password} onChange={setField('password')} /><p className="hint">Use at least 8 characters.</p></div><div><label htmlFor="local-reg-confirm">Confirm password</label><input id="local-reg-confirm" type="password" autoComplete="new-password" minLength={8} value={f.confirmPassword} onChange={setField('confirmPassword')} /></div></>}
+          <div><label htmlFor="local-reg-email">Email address <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Optional. Vendor sign-in uses WhatsApp OTP and the required mobile number.</p></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
           {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
           <button className="btn primary block" disabled={!initialProfile && !f.consent}>Next Page</button>
@@ -247,8 +231,6 @@ function ProvisionEmailSignup({ session, refresh }) {
 
 function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const [details, setDetails] = useState({ business_name: '', pan: '', gstin: '', mobile: '', email: '' });
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [verifiedId, setVerifiedId] = useState('');
@@ -272,8 +254,6 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     const email = details.email.trim().toLowerCase();
     if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
     if (!/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address.'); return; }
-    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
-    if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
     setBusy(true); setFinishingRegistration(true); onFinishing(true);
     let didVerify = !!verifiedId;
@@ -286,7 +266,6 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
         didVerify = true;
         setVerifiedId(id);
       }
-      await db.auth.setVendorCredentials(email, password);
       await updateProfileChecked(id, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
         gstin: details.gstin.trim().toUpperCase(), email, digest_opt_in: true,
@@ -304,13 +283,11 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     const email = details.email.trim().toLowerCase();
     if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
     if (!/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address.'); return; }
-    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
-    if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
     if (details.mobile.trim()) { setError('To skip phone verification, clear the mobile number first.'); return; }
     setBusy(true); setFinishingRegistration(true); onFinishing(true);
     try {
-      const signup = await db.auth.vendorSignUp(email, password, {
+      const signup = await db.auth.vendorSignUp(email, '', {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
         gstin: details.gstin.trim().toUpperCase(), mobile: null, consent,
       });
@@ -345,58 +322,21 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
     <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN</label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
-    <div><label htmlFor="register-mobile">Mobile number <span className="muted small">(optional)</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Optional. Verify with WhatsApp if you enter a number.</p></div>
+    <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
     {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /></div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
     <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
-    <div><label htmlFor="register-password">Password</label><input id="register-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /><p className="hint">Use at least 8 characters.</p></div>
-    <div><label htmlFor="register-confirm-password">Confirm password</label><input id="register-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></div>
     <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
     {error && <div className="field-error" role="alert">{error}</div>}
     {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0 || !consent} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
     {sent && !verifiedId && <button className="btn primary block" disabled={busy || !consent || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
     {verifiedId && <button className="btn primary block" disabled={busy || !consent}>{busy ? 'Saving…' : 'Continue registration'}</button>}
-    {!details.mobile.trim() && !verifiedId && <button type="button" className={`btn ${sent ? '' : 'primary'} block`} disabled={busy || !consent} onClick={registerByEmail}>{busy ? 'Saving and continuing…' : 'Next Page'}</button>}
     <BackBtn to="/login" label="Back to login" />
   </form></div></main></div>;
 }
 
-function VendorEmailSetup({ profile, refresh, nav }) {
-  const [email, setEmail] = useState(profile.email || '');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async (event) => {
-    event.preventDefault(); setError('');
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { setError('Enter a valid email address.'); return; }
-    if (password.length < 8) { setError('Use at least 8 characters for your password.'); return; }
-    if (password !== confirmPassword) { setError('Passwords do not match.'); return; }
-    setBusy(true);
-    try {
-      await db.auth.setVendorCredentials(email, password);
-      await updateProfileChecked(profile.id, { email: email.trim().toLowerCase() });
-      await refresh();
-      nav('/app/equipment', { replace: true });
-    } catch (err) { setError(err.message || 'Could not set up email sign-in.'); }
-    finally { setBusy(false); }
-  };
-  return <div className="reg-page"><header className="topbar"><Brand /></header><main className="wrap nobar stack">
-    <RegistrationStepper current={1} />
-    <div className="reg-card">
-      <form className="stack" onSubmit={submit}>
-        <h1 style={{ margin: 0 }}>Add Email Sign-In</h1>
-        <p className="muted" style={{ margin: 0 }}>Add a registered email and password so you can sign in either way.</p>
-        <div><label htmlFor="setup-vendor-email">Email Address</label><input id="setup-vendor-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-        <div><label htmlFor="setup-vendor-password">Password</label><input id="setup-vendor-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-        <div><label htmlFor="setup-vendor-confirm">Confirm Password</label><input id="setup-vendor-confirm" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div>
-        <p className="hint">Check your email and verify the address before using email sign-in. WhatsApp OTP will continue to work.</p>
-        {error && <div className="field-error" role="alert">{error}</div>}
-        <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Save Email And Password'}</button>
-        <button type="button" className="btn block" onClick={() => nav('/app/equipment', { replace: true })}>Continue With WhatsApp OTP</button>
-      </form>
-    </div>
-  </main></div>;
+function VendorEmailSetup({ nav }) {
+  return <Navigate to="/app/equipment" replace state={{ vendorAuth: 'whatsapp-only' }} />;
 }
 
 const STEP_NAMES = ['Business', 'KYC', 'Name', 'Review'];
@@ -438,9 +378,7 @@ function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav, profile
 }
 
 function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
-  const [f, setF] = useState({ mobile: profile.mobile ? String(profile.mobile).replace(/^91/, '') : '', business_name: profile.business_name || '', pan: profile.pan || '', gstin: profile.gstin || '', email: profile.email || '', digest: profile.digest_opt_in !== false, consent: false });
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [f, setF] = useState({ mobile: String(profile.mobile || profile.contact_mobile || '').replace(/^91/, ''), business_name: profile.business_name || '', pan: profile.pan || '', gstin: profile.gstin || '', email: profile.email || '', digest: profile.digest_opt_in !== false, consent: false });
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
@@ -452,9 +390,8 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
     // Temporarily bypassed PAN & GSTIN validation
     // if (!validPan(pan)) er.pan = 'PAN should look like ABCPE1234F.';
     // const g = validGstin(gstin, pan); if (g) er.gstin = g;
-    if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) er.email = 'Enter a valid email address.';
-    if (!emailLoginReady && password.length < 8) er.password = 'Use at least 8 characters.';
-    if (!emailLoginReady && password !== confirmPassword) er.confirmPassword = 'Passwords do not match.';
+    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) er.email = 'Enter a valid email address.';
+    if (!f.mobile.trim() || !normMobile(f.mobile)) er.mobile = 'Enter a valid 10-digit Indian mobile number.';
     if (!f.consent && !profile.business_name) er.consent = 'Please tick to agree.';
     setErr(er);
     if (Object.keys(er).length) return;
@@ -462,9 +399,8 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
     try {
       let pid = profile.id;
       if (!pid) throw new Error('Verify your WhatsApp number before continuing registration.');
-      if (!emailLoginReady) await db.auth.setVendorCredentials(f.email.trim(), password);
       await saveProfilePatch({
-        business_name: f.business_name.trim(), pan, gstin, email: f.email.trim().toLowerCase(), digest_opt_in: f.digest,
+        business_name: f.business_name.trim(), pan, gstin, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), email: f.email.trim() ? f.email.trim().toLowerCase() : null, digest_opt_in: f.digest,
         ...(f.consent ? { registration_consent_at: new Date().toISOString() } : {}),
       });
       next();
@@ -482,20 +418,15 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
       </div>
       {!profile.id && (
         <div>
-          <label htmlFor="reg-mob">{t('Mobile number')} (optional)</label>
+          <label htmlFor="reg-mob">{t('Mobile number')} <span className="muted small">(required)</span></label>
           <div className="auth-phone-wrap">
             <span className="auth-cc">+91</span>
             <input id="reg-mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={set('mobile')} />
           </div>
-          {err.mobile && <p className="field-error">{err.mobile}</p>}
+          {err.mobile && <p className="field-error">{err.mobile}</p>}<p className="hint">Required. Vendor sign-in uses WhatsApp OTP.</p>
         </div>
       )}
-      <div><label htmlFor="em">Email address</label><input id="em" type="email" autoComplete="email" required readOnly={emailLoginReady} value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}{emailLoginReady && <p className="hint">This email is linked to your sign-in account.</p>}</div>
-      {!emailLoginReady && <>
-        <div><label htmlFor="reg-password">Password</label><input id="reg-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />{err.password && <p className="field-error">{err.password}</p>}</div>
-        <div><label htmlFor="reg-confirm-password">Confirm password</label><input id="reg-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />{err.confirmPassword && <p className="field-error">{err.confirmPassword}</p>}</div>
-        <p className="hint">We’ll send a verification email before email and password sign-in is enabled.</p>
-      </>}
+      <div><label htmlFor="em">Email address <span className="muted small">(optional)</span></label><input id="em" type="email" autoComplete="email" value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}<p className="hint">Optional. This is only for contact information.</p></div>
       <label className="reg-check-box"><input type="checkbox" checked={f.digest} onChange={set('digest')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp Update</span></label>
       {!profile.business_name && (<label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={set('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my PAN, GST and documents to verify my business.</span></label>)}
       {err.consent && <p className="field-error">{err.consent}</p>}

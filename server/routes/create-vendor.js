@@ -15,14 +15,12 @@ export async function POST(req) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Invalid registration details.');
     const business_name = String(body.business_name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
-    const password = typeof body.password === 'string' ? body.password : '';
     const mobile = body.mobile ? normMobile(body.mobile) : null;
     const pan = String(body.pan || '').trim().toUpperCase();
     const gstin = String(body.gstin || '').trim().toUpperCase();
     const aliasId = String(body.alias_id || '');
     if (!business_name || business_name.length > 160) return fail(400, 'Enter a business name of up to 160 characters.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
-    if (password.length < 8) return fail(400, 'Password must be at least 8 characters.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
     if (!mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
     if (!validPan(pan)) return fail(400, 'Enter a valid PAN.');
     const gstinError = gstin && validGstin(gstin, pan);
@@ -32,8 +30,9 @@ export async function POST(req) {
 
     const sb = sbAdmin();
     stage = 'create Supabase Auth account';
+    const authEmail = email || `${mobile}@phone.rigr.invalid`;
     const { data: created, error: authErr } = await sb.auth.admin.createUser({
-      email, password, email_confirm: true, user_metadata: { rigr_vendor_email_login: true },
+      email: authEmail, email_confirm: true, user_metadata: { mobile, rigr_vendor_email_login: false },
     });
     if (authErr || !created?.user) {
       console.error('Vendor Auth creation failed', { status: authErr?.status, code: authErr?.code, name: authErr?.name });
@@ -41,7 +40,6 @@ export async function POST(req) {
         || (authErr?.status === 422 && /email.{0,60}(already|exists)|already.{0,60}(registered|exists)/i.test(authErr.message))) {
         return fail(409, 'An account already exists for this email.');
       }
-      if (authErr?.code === 'weak_password') return fail(400, 'Choose a stronger password for the vendor.');
       if (['invalid_email', 'email_address_invalid'].includes(authErr?.code)) return fail(400, 'Enter a valid email address.');
       return fail(503, 'Supabase could not confirm creation of the vendor login. Check the Auth user list before trying again.');
     }
@@ -49,7 +47,7 @@ export async function POST(req) {
 
     stage = 'save vendor profile';
     const { error: profileErr } = await sb.from('profiles').insert({
-      id: userId, email, business_name, mobile: null,
+      id: userId, email: email || null, business_name, mobile,
       contact_mobile: mobile,
       pan, gstin: gstin || null, city: String(body.city || ''), alias_id: aliasId,
       digest_opt_in: !!body.digest_opt_in, status: 'draft', role: 'vendor', lang: 'en', created_by: ctx.user.id,
@@ -102,7 +100,7 @@ export async function POST(req) {
       return fail(503, 'The account was saved, but activation could not be confirmed. Check the vendor status before trying again.');
     }
     await audit(ctx.user.id, 'add_vendor_direct', userId, { timeoutMs: 1500 });
-    return json({ ok: true, id: userId, email, role: 'vendor' });
+    return json({ ok: true, id: userId, email: email || null, role: 'vendor' });
   } catch (e) {
     console.error('Create vendor request failed', { stage, status: e.status, code: e.code, name: e.name });
     const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';

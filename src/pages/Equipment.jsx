@@ -9,7 +9,7 @@ import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 
-const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', paused: 'Paused', rejected: 'Needs changes' };
+const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', rejected: 'Needs changes' };
 const BRAND_VEHICLES = {
   JCB: ['Backhoe Loader', 'Excavator', 'Wheel Loader', 'Telehandler', 'Compactor / Roller', 'Skid Steer Loader', 'Mini Excavator', 'Other'],
   'CAT (Caterpillar)': ['Excavator', 'Wheel Loader', 'Motor Grader', 'Bulldozer', 'Backhoe Loader', 'Compactor / Roller', 'Articulated Truck', 'Other'],
@@ -499,13 +499,29 @@ export default function EquipmentList() {
   }
 
   return (
-          <article key={m.id} className={`eq-card ${isAdmin ? 'is-admin-card' : ''}`}>
+          <article
+            key={m.id}
+            className={`eq-card ${isAdmin ? 'is-admin-card' : ''}`}
+            role="link"
+            tabIndex={0}
+            style={{ cursor: 'pointer' }}
+            onClick={(event) => {
+              if (event.target.closest('button, a, input, select, textarea')) return;
+              nav(`/app/equipment/${m.id}`);
+            }}
+            onKeyDown={(event) => {
+              if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
+                event.preventDefault();
+                nav(`/app/equipment/${m.id}`);
+              }
+            }}
+          >
             <div className="eq-card-photo">
               <div
                 role="button"
                 tabIndex={0}
-                onClick={() => setPreview(m)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPreview(m); } }}
+                onClick={() => nav(`/app/equipment/${m.id}`)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(`/app/equipment/${m.id}`); } }}
                 className="eq-thumb"
                 aria-label={`View ${m.make_model}`}
               >
@@ -521,8 +537,8 @@ export default function EquipmentList() {
               <div
                 role="button"
                 tabIndex={0}
-                onClick={() => setPreview(m)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPreview(m); } }}
+                onClick={() => nav(`/app/equipment/${m.id}`)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(`/app/equipment/${m.id}`); } }}
                 className="eq-card-main"
                 style={{ cursor: 'pointer' }}
               >
@@ -1042,7 +1058,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const proofReady = proofKinds.has('rc') || (proofKinds.has('insurance') && proofKinds.has('invoice'));
   const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...readiness(m, photos, proofs), proof: proofReady };
   const has = (k) => proofs.some((p) => p.kind === k);
-  const canSubmit = !isNew && r.ready && ['draft', 'rejected', 'paused'].includes(m.status);
+  const canSubmit = !isNew && r.ready && ['draft', 'rejected'].includes(m.status);
   const addForOwner = async (event) => {
     event.preventDefault();
     if (busy) return;
@@ -1381,9 +1397,11 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         </button>
       )}
       {!isNew && m.status === 'live' && !isAdmin && (
+        <>
+        {m.disabled_by_admin && <div className="alert-error" role="alert">This machine was disabled by RIGR. You cannot enable it. Please contact RIGR support.</div>}
         <button
           type="button"
-          className={`btn block ${m.disabled_by_admin ? 'danger' : ''}`}
+          className="btn block danger"
           disabled={!!busy || !!m.disabled_by_admin}
           onClick={async () => {
             const next = !!m.disabled_by_owner;
@@ -1407,6 +1425,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         >
           {busy === 'disable' ? '...' : (m.disabled_by_owner ? 'Enable Machine' : 'Disable Machine')}
         </button>
+        </>
       )}
       {!isNew && m.status === 'live' && isAdmin && (
         <>
