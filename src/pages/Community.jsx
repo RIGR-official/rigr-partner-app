@@ -603,7 +603,9 @@ export function ThreadView() {
     INITIAL_MESSAGE_PAGE_SIZE,
     [roomId, threadId, sort],
     true,
-    'thread_id',
+    // Use offset pagination here. Helpful counts are not unique and may be
+    // null on older rows, which makes a keyset cursor unreliable.
+    null,
     NEXT_MESSAGE_PAGE_SIZE,
   );
   const [parentPage, setParentPage] = useState(null);
@@ -990,8 +992,9 @@ export function ThreadView() {
           ))}
           {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
           {hasMore && (
-            <div ref={loadMoreRef} role="status" aria-label="Loading more messages" style={{ padding: '.75rem 0', display: 'flex', justifyContent: 'center' }}>
-              <Spinner />
+            <div ref={loadMoreRef} className="tw-load-more" role="status" aria-label="Loading more messages">
+              <span className="pull-refresh-spinner" aria-hidden="true" />
+              <span>{loadingMore || messagesLoading ? 'Loading more messages…' : 'More messages'}</span>
             </div>
           )}
         </div>

@@ -860,6 +860,24 @@ a.card:hover {
   overflow: hidden;
 }
 
+.tw-load-more {
+  min-height: 64px;
+  padding: .85rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 600;
+}
+
+.tw-load-more .pull-refresh-spinner {
+  width: 1.05rem;
+  height: 1.05rem;
+  border-width: 2px;
+}
+
 .tw-node {
   padding: .85rem .95rem;
   border-bottom: 1px solid #edf2f7;
