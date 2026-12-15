@@ -2002,6 +2002,16 @@ details summary {
   font-weight: 800;
 }
 
+.adm-mc-review-note {
+  margin-top: .45rem;
+  padding: .5rem .6rem;
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: .78rem;
+}
+
 .photo .chip {
   position: absolute;
   left: 4px;

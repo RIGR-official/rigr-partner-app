@@ -278,7 +278,7 @@ export function Machines({ me }) {
     setWhyErr((e) => ({ ...e, [m.id]: '' }));
     setBusyId(m.id);
     try {
-      await db.from('equipment').update({ status, reject_reason: reason ? reason.trim() : null }, { eq: { id: m.id } });
+      await db.from('equipment').update({ status, reject_reason: reason ? reason.trim() : null, review_note: status === 'live' ? null : m.review_note }, { eq: { id: m.id } });
       await audit(me, `machine_${status}`, m.id);
       notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.');
       setWhy((w) => { const n = { ...w }; delete n[m.id]; return n; });
@@ -300,6 +300,7 @@ export function Machines({ me }) {
             <strong>{m.make_model}</strong>
             <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
             <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
+            {m.review_note && <div className="adm-mc-review-note"><strong>Review reason:</strong> {m.review_note}</div>}
             <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}>
               <span className="adm-mc-tag">{m.type}</span>
               <span className="adm-mc-tag">{m.city}</span>

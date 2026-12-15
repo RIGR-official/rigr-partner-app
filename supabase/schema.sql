@@ -119,6 +119,7 @@ create table if not exists equipment (
   disabled_by_owner boolean not null default false,
   status text not null default 'draft' check (status in ('draft','pending','live','rejected')),
   reject_reason text,
+  review_note text,
   added_by_admin boolean not null default false,
   reg_number text,
   serial_number text,
@@ -953,11 +954,10 @@ begin
   if tg_table_name = 'equipment_photos' and tg_op in ('INSERT', 'DELETE') and exists (select 1 from equipment where id = eid and status = 'live') then
     insert into notifications (user_id, kind, ref_id, text)
       select owner_id, 'status', eid,
-        case when tg_op = 'INSERT' then 'New machine photos added. Your machine was sent to RIGR for photo review.'
-             else 'A machine photo was removed. Your machine was sent to RIGR for photo review.' end
+        'Sent to RIGR for review.'
       from equipment where id = eid;
   end if;
-  update equipment set status = 'pending' where id = eid and status = 'live';
+  update equipment set status = 'pending', review_note = case when tg_op = 'INSERT' then 'New machine photos added. Your machine was sent to RIGR for photo review.' else 'A machine photo was removed. Your machine was sent to RIGR for photo review.' end where id = eid and status = 'live';
   return null;
 end $$;
 drop trigger if exists photos_changed on equipment_photos;

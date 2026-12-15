@@ -11,6 +11,8 @@ import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
 const MAX = 500;
+const INITIAL_MESSAGE_PAGE_SIZE = 3;
+const NEXT_MESSAGE_PAGE_SIZE = 3;
 const pendingChannelOpens = new Map();
 
 function resolveChannel(userId, roomId, title) {
@@ -597,10 +599,11 @@ export function ThreadView() {
   const { rows: msgs, reload: reloadMsgs, mergeRow: mergeMessage, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError, loading: messagesLoading } = usePagedRows(
     tbl.messages,
     { eq: { thread_id: threadId }, order: sort === 'helpful' ? ['helpful_count', false] : ['created_at', false] },
-    25,
+    INITIAL_MESSAGE_PAGE_SIZE,
     [roomId, threadId, sort],
     true,
     'thread_id',
+    NEXT_MESSAGE_PAGE_SIZE,
   );
   const [parentPage, setParentPage] = useState(null);
   useEffect(() => {
@@ -630,7 +633,6 @@ export function ThreadView() {
   const [editedMap, setEditedMap] = useState({});
   const [deletedIds, setDeletedIds] = useState(() => new Set());
   const [deletingIds, setDeletingIds] = useState(() => new Set());
-  const [visibleCount, setVisibleCount] = useState(5);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMoreRef = useRef(null);
   const [open, setOpen] = useState({});
@@ -661,11 +663,7 @@ export function ThreadView() {
     threadMessages.forEach((m) => { if (m?.author_id) ids.add(m.author_id); });
     return ids;
   }, [thread, threadMessages]);
-  useEffect(() => { setVisibleCount(5); }, [threadId, sort, q]);
-
-  const isPaginated = visible.length > 100;
-  const hasClientMore = isPaginated && visibleCount < (tree.get('root')?.length || 0);
-  const hasMore = !!msgs && !messageError && (hasMoreMsgs || hasClientMore);
+  const hasMore = !!msgs && !messageError && hasMoreMsgs;
 
   useEffect(() => {
     if (!hasMore || loadingMore || !loadMoreRef.current) return undefined;
@@ -673,16 +671,11 @@ export function ThreadView() {
     const obs = new IntersectionObserver((entries) => {
       if (!entries[0]?.isIntersecting) return;
       setLoadingMore(true);
-      if (hasMoreMsgs) {
-        loadMoreMsgs().finally(() => setLoadingMore(false));
-      } else {
-        setVisibleCount((c) => c + 5);
-        setLoadingMore(false);
-      }
+      loadMoreMsgs().finally(() => setLoadingMore(false));
     }, { rootMargin: '120px' });
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, hasMoreMsgs, loadMoreMsgs, loadingMore, visibleCount]);
+  }, [hasMore, loadMoreMsgs, loadingMore]);
 
   if (!ths) {
     return (
@@ -958,7 +951,7 @@ export function ThreadView() {
       ) : !msgs && <div className="channel-entry-status" role="status"><Spinner /><span>Loading messages…</span></div>}
       {(roots.length > 0 || rootPending.length > 0 || (msgs && hasMore)) && (
         <div className="tw-feed">
-          {(isPaginated ? roots.slice(0, visibleCount) : roots).map((m) => (
+          {roots.map((m) => (
             <Fragment key={m.id}>
               {renderNode(m, 0, false)}
               {flatReplies(m.id).map((reply) => renderNode(reply, 1, false))}
@@ -966,7 +959,7 @@ export function ThreadView() {
           ))}
           {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
           {hasMore && (
-            <div ref={loadMoreRef} style={{ padding: '.75rem 0', display: 'flex', justifyContent: 'center' }}>
+            <div ref={loadMoreRef} role="status" aria-label="Loading more messages" style={{ padding: '.75rem 0', display: 'flex', justifyContent: 'center' }}>
               <Spinner />
             </div>
           )}

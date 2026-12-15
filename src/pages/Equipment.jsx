@@ -952,7 +952,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       for (let offset = 0; offset < list.length; offset += parallelUploads) {
         await Promise.all(list.slice(offset, offset + parallelUploads).map(uploadAndSave));
       }
-      if (m.status === 'live') setMsg('New machine photos added. Your machine was sent to RIGR for photo review.');
+      if (m.status === 'live') setMsg('Sent to RIGR for review.');
       await reload();
     } catch (error) {
       errors.add(error.message || 'Could not refresh the photos.');
@@ -969,7 +969,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     try {
       await db.from('equipment_photos').delete({ eq: { id: p.id } });
       await db.removeFiles('machine-photos', [p.path]).catch(() => {});
-      if (m.status === 'live') setMsg('A machine photo was removed. Your machine was sent to RIGR for photo review.');
+      if (m.status === 'live') setMsg('Sent to RIGR for review.');
       await reload();
     } catch (error) { setErr(error.message || 'Could not remove the photo.'); }
     finally { setBusy(''); }

@@ -1,4 +1,5 @@
 -- Approved photos are permanent. New photos stay removable until approval.
+alter table public.equipment add column if not exists review_note text;
 alter table public.equipment_photos add column if not exists locked boolean not null default false;
 update public.equipment_photos p
 set locked = true
@@ -19,11 +20,10 @@ begin
   if tg_table_name = 'equipment_photos' and tg_op in ('INSERT', 'DELETE') and exists (select 1 from equipment where id = eid and status = 'live') then
     insert into notifications (user_id, kind, ref_id, text)
       select owner_id, 'status', eid,
-        case when tg_op = 'INSERT' then 'New machine photos added. Your machine was sent to RIGR for photo review.'
-             else 'A machine photo was removed. Your machine was sent to RIGR for photo review.' end
+        'Sent to RIGR for review.'
       from equipment where id = eid;
   end if;
-  update equipment set status = 'pending' where id = eid and status = 'live';
+  update equipment set status = 'pending', review_note = case when tg_op = 'INSERT' then 'New machine photos added. Your machine was sent to RIGR for photo review.' else 'A machine photo was removed. Your machine was sent to RIGR for photo review.' end where id = eid and status = 'live';
   return null;
 end $$;
 

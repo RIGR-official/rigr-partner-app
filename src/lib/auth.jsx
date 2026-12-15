@@ -152,8 +152,9 @@ export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn)
 
 // Paginated list for screens that can grow large. It fetches one page at a time
 // and replaces the first page after realtime changes instead of refetching the
-// entire list on every update.
-export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], enabled = true, scopeColumn) {
+// entire list on every update. A smaller first page can be followed by larger
+// continuation pages for mobile-style progressive loading.
+export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], enabled = true, scopeColumn, nextPageSize = pageSize) {
   const [rows, setRows] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -163,6 +164,7 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
   const loadingRef = useRef(null);
   const changesDuringFetch = useRef([]);
   const pendingRefresh = useRef(false);
+  const loadedCountRef = useRef(0);
   const key = JSON.stringify(opts);
   const activeList = useRef(null);
   const listKey = `${tableName}:${key}`;
@@ -174,20 +176,22 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
     changesDuringFetch.current = [];
     loadingRef.current = request; setLoading(true); setError(null);
     try {
+      const requestSize = replace ? pageSize : nextPageSize;
       const pagination = scopeColumn && db.mode !== 'demo'
         ? { keyset: true, cursor: replace ? null : cursorRef.current }
-        : { offset: page * pageSize };
-      const pageRows = await db.from(tableName).select({ ...opts, ...pagination, limit: pageSize });
+        : { offset: replace ? 0 : loadedCountRef.current };
+      const pageRows = await db.from(tableName).select({ ...opts, ...pagination, limit: requestSize });
       if (loadingRef.current !== request) return;
       const last = pageRows.at(-1);
       if (last && pagination.keyset) cursorRef.current = { id: last.id, value: last[opts.order[0]] };
+      loadedCountRef.current = replace ? pageRows.length : loadedCountRef.current + pageRows.length;
       const changes = changesDuringFetch.current;
       setRows((current) => {
         const merged = replace || !current ? pageRows : [...new Map([...current, ...pageRows].map((row) => [row.id, row])).values()];
         return changes.reduce((rows, apply) => apply(rows), merged);
       });
       pageRef.current = page;
-      setHasMore(pageRows.length === pageSize);
+      setHasMore(pageRows.length === requestSize);
     } catch (err) {
       if (loadingRef.current === request) setError(err);
     } finally {
@@ -199,11 +203,11 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
         }
       }
     }
-  }, [tableName, key, pageSize, hasMore, scopeColumn]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tableName, key, pageSize, nextPageSize, hasMore, scopeColumn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!enabled) return undefined;
-    pageRef.current = 0; setRows(null); setHasMore(true);
+    pageRef.current = 0; loadedCountRef.current = 0; setRows(null); setHasMore(true);
     loadPage(0, true);
     const refresh = () => {
       if (loadingRef.current) pendingRefresh.current = true;
@@ -233,6 +237,7 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
     return () => {
       loadingRef.current = null;
       cursorRef.current = null;
+      loadedCountRef.current = 0;
       pendingRefresh.current = false;
       off();
     };
@@ -241,6 +246,8 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
   const loadMore = useCallback(() => loadPage(pageRef.current + 1), [loadPage]);
   const reload = useCallback(() => {
     pageRef.current = 0;
+    cursorRef.current = null;
+    loadedCountRef.current = 0;
     setHasMore(true);
     return loadPage(0, true);
   }, [loadPage]);
