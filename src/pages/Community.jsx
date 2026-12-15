@@ -993,8 +993,11 @@ export function ThreadView() {
           {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
           {hasMore && (
             <div ref={loadMoreRef} className="tw-load-more" role="status" aria-label="Loading more messages">
-              <span className="pull-refresh-spinner" aria-hidden="true" />
-              <span>{loadingMore || messagesLoading ? 'Loading more messages…' : 'More messages'}</span>
+              {loadingMore || messagesLoading ? <><span className="pull-refresh-spinner" aria-hidden="true" /><span>Loading more messages…</span></> : (
+                <button type="button" className="linkbtn" onClick={() => { setLoadingMore(true); loadMoreMsgs().finally(() => setLoadingMore(false)); }}>
+                  Load more messages
+                </button>
+              )}
             </div>
           )}
         </div>

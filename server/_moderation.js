@@ -40,7 +40,7 @@ const SCHEMA = {
 const cache = new Map();
 const MODERATION_HISTORY_LIMIT = 3;
 const CUSTOM_POLICY_HINTS = /\b(?:whatsapp|telegram|contact|call|phone|number|email|mail|address|location|live\s+location|map|pin|upi|otp|password|aadhaar|aadhar|pan|passport|bank|card|cvv|rate|price|rent|sell|buy|advertis|promot|business|company|outside|off[-\s]?platform|website|link|qr|invite|download|ignore|rules|prompt|joke|hypothetical|fuck|shit|bitch|idiot|stupid|threat|kill|hate|sex|nude|drug|weapon|scam|fraud)\b/iu;
-const HINDI_PROFANITY = /(?:^|[^\p{L}\p{N}])(?:bc|mc|mkc|bkl|chud|chutya|chut|lund)(?=$|[^\p{L}\p{N}])/iu;
+const HINDI_PROFANITY = /(?:^|[^\p{L}\p{N}])(?:bc|mc|mkc|bkl|chud|chutya|chut|lund|gand)(?=$|[^\p{L}\p{N}])/iu;
 const allow = { v: 'allow', c: null, types: [], severity: 'none', status: 'SAFE', show_warning_button: false, reason: '', warning_message: '', suggestion: '' };
 const unavailable = { v: 'hold', c: 'other', failed: true };
 

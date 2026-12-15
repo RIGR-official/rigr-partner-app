@@ -35,8 +35,12 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
 - **Landing & Teaser (`/`):** Logged-out overview with live weekly enquiry counts, blurred sample previews, and Login / Register actions.
 - **Equipment (`/app/equipment`):** Add, edit, and delete machinery with brand-specific vehicle dropdowns, calendar model year, monthly rate, fast photo uploads, ownership proof uploads (`RC`, `Insurance`, `Invoice`), owner availability controls, RIGR administrative disable controls, and a manual Go-Live checklist.
 - **Community (`/app/community`):** Topic rooms (`General`, `Delhi NCR`, `Breakdown Support`, `Excavator - Technical`), each backed by its own dedicated database tables (`community_<room>_threads` & `community_<room>_messages`), server-side sorting, inline moderated message editing, deletion, helpful marks, and solved fixes library.
+- **Fast moderated chat:** Messages are checked with OpenAI moderation before being stored. Normal messages use the fast Moderations API, while policy-sensitive messages retain the detailed custom moderation path. Moderation history is capped to the small context needed for safety, so message sending does not wait on a large conversation payload.
+- **Large-thread loading:** Threads are loaded in batches of 3 messages. The next 3 are fetched when the user reaches the bottom of the currently loaded messages, keeping 10,000-reply threads responsive instead of loading the entire thread at once.
+- **Chat notifications:** Replies and mentions create in-app and phone notifications. Selecting one opens the correct thread and message, scrolls to it, and highlights that message for exactly 3 seconds.
 - **Orders (`/app/orders`):** View confirmed orders and payment advices.
 - **Membership Benefits (`/app/parking`):** Book complimentary parking bays at RIGR yards, request vetted operators, and request complimentary technician/expert service visits.
+- **Request notifications:** New machinery, technician, operator, and free-parking requests open the correct Admin queue and exact card. The matching card is highlighted for exactly 3 seconds from both phone notifications and the Admin notification panel. Owner-side benefit status notifications open the Benefits page and highlight the matching request.
 - **Admin Panel (`/admin`):** KYC approval queue, machine review queue, held-message moderation, flagged photos, parking/operator/technician requests, and system health alerts.
 - **Authentication:** Vendors use a required mobile number and Twilio SMS OTP only. Vendor email is optional contact information. Admin and Super Admin accounts retain email/password and SMS OTP sign-in with staff MFA.
 
@@ -107,7 +111,7 @@ Me (/app/me)
   └── Sign out
 ```
 
-Machine submissions and benefit requests are persisted and become visible to staff queues. Community content passes through moderation rules; held or flagged content is routed to staff review.
+Machine submissions and benefit requests are persisted and become visible to staff queues. Community content passes through moderation rules; held or flagged content is routed to staff review. Notification links carry the relevant machine, request, thread, and message IDs so navigation never depends on loading unrelated records first.
 
 ### 4. Staff and admin flow
 
@@ -163,7 +167,7 @@ Staff actions update the owner or request status, trigger notifications where co
 
 1. **Supabase** (create project, region Mumbai):
    - Run `supabase/schema.sql` in the SQL Editor.
-   - For existing projects, run every file in `supabase/migrations/` in filename order. These migrations include manual registration and machine review, staff notifications and sessions, staff/vendor mobile requirements, vendor SMS-only authentication, and machine administrative disable controls.
+   - For existing projects, run every file in `supabase/migrations/` in filename order. These migrations include manual registration and machine review, staff notifications and sessions, reply notification targets and the notification outbox, staff/vendor mobile requirements, vendor SMS-only authentication, and machine administrative disable controls.
    - Run `supabase/seed_nicknames.sql` once to seed the 40,000 community aliases.
    - **Authentication > Providers:** Disable "Allow new users to sign up" (accounts are created server-side) and enable TOTP MFA for staff.
    - **First Admin:** Create a user in Authentication > Users, then promote them in SQL Editor:
@@ -176,8 +180,8 @@ Staff actions update the owner or request status, trigger notifications where co
    - Configure environment variables from `.env.example` in **Project Settings > Environment Variables** for Production. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the browser, and `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for the server. The URLs should point to the same Supabase project. Never commit real keys.
    - Set a strong, random `OTP_PEPPER` and `CRON_SECRET`. Vercel sends `Authorization: Bearer <CRON_SECRET>` for cron requests; jobs refuse requests if the secret is absent or wrong.
    - Add the other integrations you use (OpenAI, Brevo SMS, optional WhatsApp alerts, Web Push, optional GST API) from `.env.example`. `VITE_*` values are embedded into the public build; keep service keys unprefixed. Redeploy after changing a build-time variable.
-   - The schedules run in UTC: health alert daily at 03:30 UTC (09:00 IST), digest Mondays at 04:00 UTC (09:30 IST), and the notification worker daily at 05:00 UTC (10:30 IST). The notification worker is daily on Vercel Hobby; queued push notifications may therefore be delayed. Cron runs on production deployments.
-3. **OpenAI:** Create an API key, set a monthly spending limit, and set `OPENAI_MODEL` and `OPENAI_MONTHLY_CALL_CAP`.
+   - The schedules run in UTC: health alert daily at 03:30 UTC (09:00 IST), digest Mondays at 04:00 UTC (09:30 IST), and the notification worker daily at 05:00 UTC (10:30 IST). The worker delivers queued chat-reply pushes without delaying the message-save response. Cron runs on production deployments.
+3. **OpenAI:** Create an API key, set a monthly spending limit, and set `OPENAI_MODEL`, `OPENAI_MODERATION_MODEL` (normally `omni-moderation-latest`), and `OPENAI_MONTHLY_CALL_CAP`. OpenAI moderation remains required for chat; the fast moderation model only reduces request and payload overhead.
 4. **Brevo SMS:** Set `BREVO_API_KEY` and `BREVO_SMS_SENDER` in Vercel Production. The server generates a six-character uppercase alphanumeric OTP, stores only its HMAC hash in Supabase, expires it after 10 minutes, limits failed attempts, and sends it through Brevo transactional SMS. Do not expose the API key to the browser. WhatsApp credentials are no longer used for authentication; they remain optional only for the separate alert/digest features.
    - For delivery reports, set `WHATSAPP_WEBHOOK_VERIFY_TOKEN` to a private random string and `WHATSAPP_APP_SECRET` to the Meta application's App Secret in Vercel Production. Keep both server-side and redeploy.
    - In Meta's webhook settings, use `https://partner.rigr.in/api/whatsapp-webhook` and the same verify token. Click **Verify and save**, subscribe to **messages**, and check the app's subscription to the production WhatsApp account. Publish the Meta app to receive production events.

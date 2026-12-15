@@ -2,7 +2,7 @@
 // In the real app every moderation decision is made by the server AI agent.
 import { digitsOnly, squashed, findLinks, normalize, hasSensitiveLocation } from '../../shared/normalize.js';
 
-const PROFANE = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'madarchod', 'behenchod', 'bhosdi', 'chutiya', 'gandu', 'harami', 'chud', 'chutya', 'chut', 'lund', 'bkl', 'mkc', 'bc', 'mc'];
+const PROFANE = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'madarchod', 'behenchod', 'bhosdi', 'chutiya', 'gandu', 'gand', 'harami', 'chud', 'chutya', 'chut', 'lund', 'bkl', 'mkc', 'bc', 'mc'];
 const SEXUAL = ['nude', 'porn', 'sex video'];
 const RATE_WORDS = /(\brate\b|\brates\b|rent\b|kiraya|\bprice\b|\bpricing\b|discount|quotation|\bquote\b|salary|tankhwah|per\s*(hour|day|month)|\bmonthly\b|kitna\s*lagta|₹|\brs\.?\b|\brupee|\blakh\b)/i;
 const CONTACT_WORDS = /(whats\s*app|telegram|call me|phone me|my number|mobile no|upi|paytm|gpay|phonepe|\bdm me\b|contact me)/i;
