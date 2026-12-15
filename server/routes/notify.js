@@ -24,7 +24,7 @@ export async function POST(req) {
       if (error) return fail(503, 'Could not verify the request.');
       if (!data || (receipt.event === 'cancelled' && data.status !== request.cancelled)) return fail(404, 'Request unavailable.');
       const ok = await notifyUser(ctx.user.id, `Your ${request.label} request was ${receipt.event}.`,
-        `request_${receipt.event}`, refId, `${receipt.type}:${refId}:${receipt.event}`);
+        `request_${receipt.type}_${receipt.event}`, refId, `${receipt.type}:${refId}:${receipt.event}`);
       return ok ? json({ ok: true }) : fail(503, 'Could not save the notification.');
     }
     if (!isStaffRole(ctx, ['admin', 'super_admin', 'kyc', 'moderator'])) return fail(403, 'Not allowed.');

@@ -163,6 +163,7 @@ export default function Me() {
                 const target = n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : n.kind?.startsWith('request_') ? '/app/parking' : '/app/equipment';
                 const params = new URLSearchParams({ notification: n.id });
                 if (n.ref_id) params.set('notification_ref', n.ref_id);
+                if (n.message_id) params.set('notification_message', n.message_id);
                 if (n.kind) params.set('notification_kind', n.kind);
                 return (
                 <div className="me-note-row" key={n.id}>

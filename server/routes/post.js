@@ -174,8 +174,8 @@ export async function POST(req) {
         const skip = new Set([...(blockers || []).map((x) => x.blocker_id), ...(muted || []).map((x) => x.user_id)]);
         await Promise.allSettled(ids.filter((u) => !skip.has(u)).map((u) => {
           const mention = manual.includes(u);
-          return notifyUser(u, mention ? 'You were mentioned in a post.' : 'New reply to your post.',
-            mention ? 'mention' : 'reply', targetThreadId, null, { push: false });
+          return notifyUser(u, mention ? 'You were mentioned in a post.' : 'Someone replied to your chat.',
+            mention ? 'mention' : 'reply', targetThreadId, null, { push: false, queuePush: true, messageId: id });
         }));
       })();
     }

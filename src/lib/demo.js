@@ -461,7 +461,7 @@ export const demo = {
         notify.forEach((u) => {
           if ((d.thread_mutes || []).some((m) => m.user_id === u && m.thread_id === body.threadId && u === thread?.author_id)) return;
           const isMention = taggedSet.has(u);
-          d.notifications.push({ id: uid(), user_id: u, kind: isMention ? 'mention' : 'reply', ref_id: body.threadId, text: isMention ? 'You were mentioned in a chat' : 'New reply to your thread', read: false, created_at: nowIso() });
+          d.notifications.push({ id: uid(), user_id: u, kind: isMention ? 'mention' : 'reply', ref_id: body.threadId, message_id: row.id, text: isMention ? 'You were mentioned in a chat' : 'Someone replied to your chat.', read: false, created_at: nowIso() });
         });
       }
       save(d); emit(tbl.messages); emit(tbl.threads); emit('messages'); emit('notifications');

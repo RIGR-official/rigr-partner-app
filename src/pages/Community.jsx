@@ -588,6 +588,7 @@ export function ThreadView() {
   useLang();
   const location = useLocation();
   const { roomId, threadId } = useParams();
+  const notificationMessageId = new URLSearchParams(location.search).get('notification_message');
   const tbl = getCommunityTables(roomId);
   const nav = useNavigate();
   const { profile, isAdmin } = useAuth();
@@ -626,6 +627,9 @@ export function ThreadView() {
   const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { thread_id: threadId } }, [threadId]);
   const [replyTo, setReplyTo] = useState(null); // message
   const [pending, setPending] = useState([]);
+  const [highlightedMessage, setHighlightedMessage] = useState(null);
+  const notificationTargetFetchRef = useRef(null);
+  const highlightedNotificationRef = useRef(null);
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [editErr, setEditErr] = useState('');
@@ -664,6 +668,32 @@ export function ThreadView() {
     return ids;
   }, [thread, threadMessages]);
   const hasMore = !!msgs && !messageError && hasMoreMsgs;
+
+  const notificationTargetLoaded = !!notificationMessageId && threadMessages.some((message) => message.id === notificationMessageId);
+  useEffect(() => {
+    if (!notificationMessageId || !msgs || notificationTargetLoaded || notificationTargetFetchRef.current === notificationMessageId) return undefined;
+    notificationTargetFetchRef.current = notificationMessageId;
+    db.from(tbl.messages).select({ eq: { id: notificationMessageId, thread_id: threadId } })
+      .then(([target]) => { if (target) mergeMessage(target); })
+      .catch(() => {});
+    return undefined;
+  }, [notificationMessageId, msgs, notificationTargetLoaded, tbl.messages, threadId, mergeMessage]);
+
+  useEffect(() => {
+    if (!notificationMessageId || !notificationTargetLoaded || highlightedNotificationRef.current === notificationMessageId) return undefined;
+    highlightedNotificationRef.current = notificationMessageId;
+    setHighlightedMessage(notificationMessageId);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`community-message-${notificationMessageId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    const timer = window.setTimeout(() => {
+      setHighlightedMessage(null);
+      const params = new URLSearchParams(window.location.search);
+      ['notification', 'notification_ref', 'notification_message', 'notification_kind'].forEach((key) => params.delete(key));
+      nav({ pathname: window.location.pathname, search: params.toString(), hash: window.location.hash }, { replace: true });
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [notificationMessageId, notificationTargetLoaded, nav]);
 
   useEffect(() => {
     if (!hasMore || loadingMore || !loadMoreRef.current) return undefined;
@@ -839,7 +869,8 @@ export function ThreadView() {
     const pend = pending.filter((p) => p.parentId === m.id);
     const hasChildren = renderChildren && (shown.length > 0 || pend.length > 0);
     return (
-      <div key={m.id} className={`tw-node ${depth > 0 ? 'tw-flat-reply' : ''} ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
+      <div id={`community-message-${m.id}`} key={m.id} className={`tw-node ${depth > 0 ? 'tw-flat-reply' : ''} ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''} ${highlightedMessage === m.id ? 'notification-highlight' : ''}`}>
+        {highlightedMessage === m.id && <span className="notification-highlight-label">Someone replied</span>}
         <div className="tw-row">
           <div className="tw-gutter">
             <div className={`tw-avatar ${a?.is_expert && !maskedSelf ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>

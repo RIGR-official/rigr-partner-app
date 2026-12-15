@@ -26,7 +26,18 @@ export default function Admin() {
   const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh, sessionError } = useAuth();
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
+  const [highlightedRequest, setHighlightedRequest] = useState(null);
   useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
+  useEffect(() => {
+    const notificationId = sp.get('notification');
+    if (!notificationId) return undefined;
+    setHighlightedRequest(sp.get('notification_ref') || null);
+    const timer = window.setTimeout(() => {
+      setHighlightedRequest(null);
+      window.history.replaceState({}, '', `${window.location.pathname}?tab=${encodeURIComponent(sp.get('tab') || '')}`.replace(/\\?tab=$/, ''));
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [sp]);
   const [confirm, confirmEl] = useConfirm();
   const handleOut = async () => {
     const ok = await confirm('Log out?', 'Are you sure you want to log out of Admin?', 'Log out');
@@ -79,11 +90,11 @@ export default function Admin() {
         </div>}
       </header>
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
-        <StaffRequestNotifications rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} />
+        <StaffRequestNotifications rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} setHighlightedRequest={setHighlightedRequest} />
         {current[0] === 'users' ? (
           <div key="users" className="admin-panel"><View me={profile} /></div>
         ) : (
-          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} showTotal={!tab} View={View} heldQueue={heldQueue} me={profile} />
+          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} showTotal={!tab} View={View} heldQueue={heldQueue} me={profile} highlightedRequest={highlightedRequest} />
         )}
       </main>
       <TabBar isAdmin isSuperAdmin={isSuperAdmin} />
@@ -91,7 +102,7 @@ export default function Admin() {
   );
 }
 
-function StaffRequestNotifications({ rows, reload, setTab }) {
+function StaffRequestNotifications({ rows, reload, setTab, setHighlightedRequest }) {
   if (!rows.length) return null;
   const tabFor = {
     admin_registration: 'owners',
@@ -103,7 +114,15 @@ function StaffRequestNotifications({ rows, reload, setTab }) {
   const markRead = async (notification, openTab) => {
     await db.from('notifications').update({ read: true }, { eq: { id: notification.id, read: false } }).catch(() => {});
     await reload();
-    if (openTab) setTab(openTab);
+    if (openTab) {
+      setTab(openTab);
+      setHighlightedRequest(notification.ref_id || null);
+      window.history.replaceState({}, '', `/admin?tab=${openTab}&notification=${encodeURIComponent(notification.id)}${notification.ref_id ? `&notification_ref=${encodeURIComponent(notification.ref_id)}` : ''}`);
+      window.setTimeout(() => {
+        setHighlightedRequest(null);
+        window.history.replaceState({}, '', `/admin?tab=${openTab}`);
+      }, 3000);
+    }
   };
   const markAllRead = async () => {
     await Promise.all(rows.map((row) => db.from('notifications').update({ read: true }, { eq: { id: row.id, read: false } }).catch(() => {})));
@@ -122,7 +141,7 @@ function StaffRequestNotifications({ rows, reload, setTab }) {
   );
 }
 
-function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, heldQueue }) {
+function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, heldQueue, highlightedRequest }) {
   const items = [
     ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
     ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
@@ -135,7 +154,7 @@ function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, hel
     <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
       <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {pending ?? '…'} pending</span></div>
       <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}</div>
-      <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} /></div>
+      <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} highlightedRequest={highlightedRequest} /></div>
     </section>
   );
 }

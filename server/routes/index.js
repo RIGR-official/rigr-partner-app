@@ -7,6 +7,7 @@ import * as editMessage from './edit-message.js';
 import * as healthAlert from './health-alert.js';
 import * as moderate from './moderate.js';
 import * as notify from './notify.js';
+import * as notificationWorker from './notification-worker.js';
 import * as passwordLogin from './password-login.js';
 import * as post from './post.js';
 import * as pushConfirmation from './push-confirmation.js';
@@ -23,7 +24,7 @@ import * as whatsappWebhook from './whatsapp-webhook.js';
 export default {
   'auth-email': authEmail,
   'create-admin': createAdmin, 'create-vendor': createVendor, digest, 'doc-url': docUrl, 'edit-message': editMessage,
-  'health-alert': healthAlert, moderate, notify,
+  'health-alert': healthAlert, moderate, notify, 'notification-worker': notificationWorker,
   'password-login': passwordLogin,
   'push-confirmation': pushConfirmation, 'remove-user': removeUser,
   post, 'send-otp': sendOtp, teaser, translate,

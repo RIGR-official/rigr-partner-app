@@ -142,9 +142,9 @@ export async function pushTo(userId, title, body, url = '/app/me', { endpoint } 
     return false;
   }
 }
-export async function notifyUser(userId, text, kind = 'status', refId = null, eventKey = null, { push = true } = {}) {
+export async function notifyUser(userId, text, kind = 'status', refId = null, eventKey = null, { push = true, queuePush = false, messageId = null } = {}) {
   const table = sbAdmin().from('notifications');
-  const record = { user_id: userId, kind, ref_id: refId, text };
+  const record = { user_id: userId, kind, ref_id: refId, message_id: messageId, text };
   const result = eventKey
     ? await table.upsert({
       ...record,
@@ -156,11 +156,31 @@ export async function notifyUser(userId, text, kind = 'status', refId = null, ev
     return false;
   }
   if (!result.data?.length) return true;
+  const notificationId = result.data[0].id;
+  if (queuePush) {
+    const queued = await sbAdmin().from('notification_outbox').insert({
+      notification_id: notificationId, user_id: userId, kind, ref_id: refId, message_id: messageId, text,
+    });
+    if (queued.error) console.error('Notification push queue insert failed', { code: queued.error.code, kind });
+  }
   if (push) {
-    const url = refId && ['reply', 'mention'].includes(kind) ? `/app/community/t/${refId}` : '/app/me';
-    await pushTo(userId, 'RIGR', text, url + '?notification=' + encodeURIComponent(result.data[0].id));
+    const url = notificationPath(kind, refId);
+    const params = new URLSearchParams({ notification: notificationId });
+    if (refId) params.set('notification_ref', refId);
+    if (messageId) params.set('notification_message', messageId);
+    await pushTo(userId, 'RIGR', text, url + (url.includes('?') ? '&' : '?') + params.toString());
   }
   return true;
+}
+
+export function notificationPath(kind, refId) {
+  if (refId && ['reply', 'mention'].includes(kind)) return `/app/community/t/${refId}`;
+  if (['admin_machine', 'admin_technician', 'admin_operator', 'admin_parking'].includes(kind)) {
+    const tab = { admin_machine: 'machines', admin_technician: 'tech', admin_operator: 'operator', admin_parking: 'parking' }[kind];
+    return `/admin?tab=${tab}`;
+  }
+  if (kind?.startsWith('request_')) return '/app/parking';
+  return '/app/me';
 }
 
 export async function whatsappTemplate(to, template, params, { button = false, lang = 'en' } = {}) {

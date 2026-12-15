@@ -258,7 +258,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
 }
 
 // ------------------------------------------------------------------ machines
-export function Machines({ me }) {
+export function Machines({ me, highlightedRequest }) {
   const { rows: all, reload } = useRows('equipment', { order: ['created_at', false] });
   const { rows: photos } = useRows('equipment_photos');
   const { rows: proofs } = useRows('equipment_proofs', { order: ['created_at', false] });
@@ -294,9 +294,10 @@ export function Machines({ me }) {
     const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
     const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
     return (
-      <article className={`card adm-mc-card st-${m.status || 'draft'}`}>
+      <article className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
         <div className="adm-mc-head">
           <div className="adm-mc-title">
+            {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
             <strong>{m.make_model}</strong>
             <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
             <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
@@ -516,7 +517,7 @@ function RequestQueue({ title, rows, activeStatuses, renderRequest, error }) {
   </div>;
 }
 
-export function Technician({ me }) {
+export function Technician({ me, highlightedRequest }) {
   const { rows, reload } = useRows('technician_requests', { order: ['created_at', false] });
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
@@ -546,7 +547,8 @@ export function Technician({ me }) {
         const ack = addBusinessHours(r.created_at, 2); const visit = new Date(new Date(r.created_at).getTime() + 48 * 3600e3);
         const late = r.status === 'requested' ? ack < new Date() : visit < new Date() && r.status !== 'visited';
         return (
-          <article key={r.id} className="card stack">
+          <article key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
+            {highlightedRequest === r.id && <span className="notification-highlight-label">New technician request</span>}
             <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip kind={r.status === 'visited' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div></div>
             <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
             <RequestTimestamp value={r.created_at} />
@@ -566,7 +568,7 @@ export function Technician({ me }) {
 }
 
 // ------------------------------------------------------------------ operator
-export function Operator({ me }) {
+export function Operator({ me, highlightedRequest }) {
   const { rows, reload } = useRows('operator_requests', { order: ['created_at', false] });
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
@@ -598,7 +600,8 @@ export function Operator({ me }) {
   return (
     <RequestQueue title="Operator requests" rows={rows} activeStatuses={ACTIVE_OPERATOR_STATUSES} error={error}
       renderRequest={(r, readOnly) => (
-        <article key={r.id} className="card stack">
+        <article key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
+          {highlightedRequest === r.id && <span className="notification-highlight-label">New operator request</span>}
           <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><Chip kind={r.status === 'provided' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div>
           <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · Operators: {r.operator_count ?? 1} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
           <RequestTimestamp value={r.created_at} />
@@ -611,7 +614,7 @@ export function Operator({ me }) {
 }
 
 // ------------------------------------------------------------------ parking
-export function Parking({ me }) {
+export function Parking({ me, highlightedRequest }) {
   const { rows } = useRows('parking_requests', { eq: { status: 'requested' } });
   const { rows: assigned } = useRows('parking_requests', { eq: { status: 'approved' }, order: ['created_at', false] });
   const { rows: locs, reload: reloadLocations, error: locationError } = useRows('parking_locations');
@@ -636,7 +639,8 @@ export function Parking({ me }) {
         }} />
       </Sheet>}
       {rows.length === 0 ? <Empty /> : rows.map((r) => (
-        <article key={r.id} className="card stack">
+        <article key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
+          {highlightedRequest === r.id && <span className="notification-highlight-label">New parking request</span>}
           <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
           <RequestTimestamp value={r.created_at} />
           {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}

@@ -340,10 +340,31 @@ create table if not exists notifications (
   user_id uuid not null references profiles(id) on delete cascade,
   kind text not null,
   ref_id uuid,
+  message_id uuid,
   text text not null,                   -- generic wording only, never message text, rates or names
   read boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+create table if not exists notification_outbox (
+  id uuid primary key default gen_random_uuid(),
+  notification_id uuid not null references notifications(id) on delete cascade,
+  user_id uuid not null references profiles(id) on delete cascade,
+  kind text not null,
+  ref_id uuid,
+  message_id uuid,
+  text text not null,
+  attempts int not null default 0,
+  next_attempt_at timestamptz not null default now(),
+  locked_at timestamptz,
+  sent_at timestamptz,
+  last_error text,
+  created_at timestamptz not null default now()
+);
+create index if not exists notification_outbox_pending_idx
+  on notification_outbox (next_attempt_at, created_at) where sent_at is null;
+alter table notification_outbox enable row level security;
+revoke all on notification_outbox from public, anon, authenticated;
 
 create table if not exists push_subscriptions (
   id uuid primary key default gen_random_uuid(),
