@@ -140,7 +140,9 @@ export default function EquipmentList() {
   const [machineFilter, setMachineFilter] = useState('');
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
     columns: 'id,owner_id,make_model,type,year,city,state,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
-    eq: isAdmin ? { status: 'live' } : { owner_id: profile.id },
+    // Staff need to see every machine, including draft/pending/rejected items;
+    // the Admin review queue is not the only place they manage equipment.
+    eq: isAdmin ? undefined : { owner_id: profile.id },
     order: ['created_at', false], limit: 100,
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
