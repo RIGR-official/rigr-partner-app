@@ -9,7 +9,7 @@
   "crons": [
     { "path": "/api/health-alert", "schedule": "30 3 * * *" },
     { "path": "/api/digest", "schedule": "0 4 * * 1" },
-    { "path": "/api/notification-worker", "schedule": "* * * * *" }
+    { "path": "/api/notification-worker", "schedule": "0 5 * * *" }
   ],
   "headers": [
     { "source": "/", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0" }] },
