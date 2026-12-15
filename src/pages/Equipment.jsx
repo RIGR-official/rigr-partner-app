@@ -589,12 +589,12 @@ export default function EquipmentList() {
                   <span style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
                 </div>}
                 <div className="row" style={{ gap: '.55rem' }}>
-                  {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? 'Enable' : 'Disable'}</button>}
+                  {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? t('Enable') : t('Disable')}</button>}
                   {!isAdmin && live && m.owner_id === profile.id && <button type="button"
                     className={`btn small ${m.disabled_by_owner ? '' : 'danger'}`}
                     disabled={!!changingDisabled || m.disabled_by_admin}
                     onClick={() => toggleOwnerDisable(m)}>
-                    {changingDisabled === m.id ? 'Saving…' : m.disabled_by_owner ? 'Enable' : 'Disable'}
+                    {changingDisabled === m.id ? t('Saving…') : m.disabled_by_owner ? t('Enable') : t('Disable')}
                   </button>}
                   <Link to={`/app/equipment/${m.id}`} className="eq-edit-button" style={{ textDecoration: 'none' }}>Edit</Link>
                 </div>
@@ -1552,7 +1552,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             setBusy('');
           }}
         >
-          {busy === 'disable' ? '...' : (m.disabled_by_owner ? 'Enable Machine' : 'Disable Machine')}
+          {busy === 'disable' ? '...' : (m.disabled_by_owner ? t('Enable Machine') : t('Disable Machine'))}
         </button>
         </>
       )}
@@ -1578,7 +1578,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             setBusy('');
           }}
         >
-          {busy === 'disable' ? '...' : (m.disabled_by_admin ? 'Enable Machine' : 'Disable Machine')}
+          {busy === 'disable' ? '...' : (m.disabled_by_admin ? t('Enable Machine') : t('Disable Machine'))}
         </button>
         </>
       )}

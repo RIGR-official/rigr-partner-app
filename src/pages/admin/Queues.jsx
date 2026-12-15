@@ -10,12 +10,13 @@ import { DEFAULT_LIMITS } from '../../../shared/health.js';
 import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LABELS } from '../../../shared/requestStatuses.js';
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
+import { t, useLang } from '../../lib/i18n.js';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
 const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
 const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
-const Empty = ({ children = 'Nothing waiting.' }) => <p className="muted center card">{children}</p>;
+function Empty({ children }) { useLang(); return <p className="muted center card">{children || t('Nothing waiting.')}</p>; }
 
 // Asks for a fresh authenticator code before showing sensitive documents (trusted devices included).
 function useReverify() {
@@ -193,7 +194,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     }
   };
   const registrationSheet = adding && createPortal(
-    <Sheet title="Add New Registration" closeDisabled={!!addStage} onClose={() => { setAdding(false); onRegistrationClose?.(); }}>
+    <Sheet title={t('Add New Registration')} closeDisabled={!!addStage} onClose={() => { setAdding(false); onRegistrationClose?.(); }}>
       <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }} aria-busy={!!addStage}>
         <fieldset disabled={!!addStage} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
         <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
@@ -231,9 +232,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   return (
     <div className="stack">{dlg}
       <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
-        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>Owner approvals</h1>
+        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>{t('Owner approvals')}</h1>
         {['admin', 'super_admin'].includes(me.role) && (
-          <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ New Registration</button>
+          <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>
         )}
       </div>
       {addOk && <div className="alert-ok small">{addOk}</div>}
@@ -559,14 +560,15 @@ export function addBusinessHours(start, hours) {
 }
 
 function RequestQueue({ title, rows, activeStatuses, renderRequest, error }) {
+  useLang();
   const active = rows.filter((request) => activeStatuses.includes(request.status));
   const history = rows.filter((request) => !activeStatuses.includes(request.status));
   return <div className="stack">
-    <h1>{title}</h1>
+    <h1>{t(title)}</h1>
     {error && <div className="field-error" role="alert">{error}</div>}
     {active.length ? active.map((request) => renderRequest(request, false)) : <Empty />}
-    <h2>History</h2>
-    {history.length ? history.map((request) => renderRequest(request, true)) : <Empty>No finished requests yet.</Empty>}
+    <h2>{t('History')}</h2>
+    {history.length ? history.map((request) => renderRequest(request, true)) : <Empty>{t('No finished requests yet.')}</Empty>}
   </div>;
 }
 
@@ -888,26 +890,26 @@ export function Chat({ me, heldQueue }) {
   );
   if (!reviewable) return <Spinner />;
   return (
-    <div className="stack">{toastEl}<h1>Flagged chat</h1>
-      <h2>Blocked messages</h2>
-      {eventsError ? <div className="field-error" role="alert">Could not load blocked messages. <button type="button" className="btn small" onClick={reloadEvents}>Retry</button></div>
-        : !events ? <Spinner /> : events.length === 0 ? <Empty>No blocked messages.</Empty>
+    <div className="stack">{toastEl}<h1>{t('Flagged chat')}</h1>
+      <h2>{t('Blocked messages')}</h2>
+      {eventsError ? <div className="field-error" role="alert">{t('Could not load blocked messages.')} <button type="button" className="btn small" onClick={reloadEvents}>{t('Retry')}</button></div>
+        : !events ? <Spinner /> : events.length === 0 ? <Empty>{t('No blocked messages.')}</Empty>
         : events.map((event) => (
           <article className="card stack" key={event.id}>
             <div className="small muted">{who(owners, event.author_id)}</div>
-            <RequestTimestamp value={event.created_at} label="Blocked" />
+            <RequestTimestamp value={event.created_at} label={t('Blocked')} />
             <div className="row wrap-r">
-              {event.details?.severity && <Chip kind="warn">{event.details.severity}</Chip>}
-              {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{type.replace(/_/g, ' ')}</Chip>)}
+              {event.details?.severity && <Chip kind="warn">{t(event.details.severity)}</Chip>}
+              {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{t(type.replace(/_/g, ' '))}</Chip>)}
             </div>
             {(event.original_text || event.masked_text) && <p style={{ overflowWrap: 'anywhere' }}>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
           </article>
         ))}
-      <h2>Held for review</h2>
-      {heldFailed && <p role="alert">Some Community queues couldn’t be loaded.</p>}
+      <h2>{t('Held for review')}</h2>
+      {heldFailed && <p role="alert">{t('Some Community queues couldn’t be loaded.')}</p>}
       {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
-      <h2>Reported by owners</h2>
-      {!reports || reports.length === 0 ? <Empty>No reports.</Empty> : reports.map((r) => {
+      <h2>{t('Reported by owners')}</h2>
+      {!reports || reports.length === 0 ? <Empty>{t('No reports.')}</Empty> : reports.map((r) => {
         const roomTable = r.room_id && COMMUNITY_TABLES[r.room_id]?.messages;
         const m = roomTable && r.message_id ? { id: r.message_id, author_id: r.author_id, body: r.message_body, created_at: r.message_created_at } : allMsgs?.find((x) => x.id === r.message_id);
         const messageTable = roomTable || 'messages';

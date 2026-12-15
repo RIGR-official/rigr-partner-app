@@ -10,6 +10,7 @@ import { evaluateHealth } from '../../../shared/health.js';
 import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES } from '../../../shared/requestStatuses.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
 import { AdminAuthFrame, AdminPasswordRecovery } from './AdminPasswordRecovery.jsx';
+import { t, useLang } from '../../lib/i18n.js';
 
 const TABS = [
   ['owners', 'Owner approvals', Owners, ['super_admin', 'admin', 'kyc']],
@@ -23,6 +24,9 @@ const TABS = [
 ];
 
 export default function Admin() {
+  // Keep every admin view subscribed so switching language updates headings,
+  // buttons, queue labels, and empty states immediately.
+  useLang();
   const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh, sessionError } = useAuth();
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
@@ -142,6 +146,7 @@ function StaffRequestNotifications({ rows, reload, setTab, setHighlightedRequest
 }
 
 function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, heldQueue, highlightedRequest }) {
+  useLang();
   const items = [
     ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
     ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
@@ -152,8 +157,8 @@ function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, hel
     : counts[current[0]];
   return (
     <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
-      <div className="admin-dashboard-heading"><div><h1>Requests</h1><p>Select a queue to review</p></div><span className="admin-pending-badge">● {pending ?? '…'} pending</span></div>
-      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{label}</span></button>)}</div>
+      <div className="admin-dashboard-heading"><div><h1>{t('Requests')}</h1><p>{t('Select a queue to review')}</p></div><span className="admin-pending-badge">● {pending ?? '…'} {t('pending')}</span></div>
+      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{t(label)}</span></button>)}</div>
       <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} highlightedRequest={highlightedRequest} /></div>
     </section>
   );

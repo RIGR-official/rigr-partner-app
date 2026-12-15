@@ -806,6 +806,9 @@ export function ThreadView() {
     setDeletedIds((s) => new Set(s).add(m.id));
     try {
       await db.from(tbl.messages).delete({ eq: { id: m.id } });
+      // Refill the current page after deletion so the next message takes the
+      // removed message's place without forcing the user back to the top.
+      await reloadMsgs();
       setToast('Deleted.');
     } catch (e) {
       setDeletedIds((s) => { const n = new Set(s); n.delete(m.id); return n; });
