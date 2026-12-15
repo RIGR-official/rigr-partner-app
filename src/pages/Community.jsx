@@ -720,12 +720,9 @@ export function ThreadView() {
       return res;
     }
     setReplyTo((selected) => selected === target ? null : selected);
-    // Fetch just the saved message so the sender also sees held messages and
-    // does not have to wait for the Realtime event.
-    try {
-      const [saved] = await db.from(tbl.messages).select({ eq: { id: res.id, thread_id: threadId } });
-      if (saved) mergeMessage(saved);
-    } catch { /* Realtime and reconnect can still reconcile the saved row. */ }
+    // The server returns the inserted row, so the sender does not need a
+    // second round trip before the optimistic message is reconciled.
+    if (res.message) mergeMessage(res.message);
     setPending((p) => p.filter((x) => x.key !== key));
     if (res.verdict?.v === 'hold') setToast('Sent for review.');
     return res;

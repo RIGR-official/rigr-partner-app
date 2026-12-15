@@ -56,7 +56,7 @@ export async function POST(req) {
       room = data.id;
     } else {
       if (!uuidRe.test(String(b.threadId || ''))) return fail(400, 'Unknown post.');
-      const { data } = await sb.from(tbl.threads).select('*').eq('id', b.threadId).maybeSingle();
+      const { data } = await sb.from(tbl.threads).select('id,room_id,author_id,replies_locked,status').eq('id', b.threadId).maybeSingle();
       if (!data || data.status !== 'ok' || (b.roomId && b.roomId !== data.room_id)) return fail(400, 'This post is not available.');
       if (data.replies_locked) return fail(403, 'Replies are locked.');
       thread = data;
@@ -136,6 +136,7 @@ export async function POST(req) {
     }
 
     let id;
+    let savedMessage = null;
     if (title) {
       const { data, error } = await sb.from(tbl.threads).insert({ room_id: room, author_id: user.id, title, body: text, kind: 'post', status }).select('id').single();
       if (error) {
@@ -144,36 +145,46 @@ export async function POST(req) {
       }
       id = data.id;
     } else {
-      const { data, error } = await sb.from(tbl.messages).insert({ thread_id: thread.id, parent_id: parent?.id || null, author_id: user.id, body: text, status, tagged }).select('id').single();
+      const { data, error } = await sb.from(tbl.messages)
+        .insert({ thread_id: thread.id, parent_id: parent?.id || null, author_id: user.id, body: text, status, tagged })
+        .select('id,thread_id,parent_id,author_id,body,status,tagged,edited_at,created_at,helpful_count,solved')
+        .single();
       if (error) {
         console.error('Community message insert failed', { table: tbl.messages, code: error.code, message: error.message });
         return fail(503, 'Could not save the message. Check the community database tables in Supabase.');
       }
       id = data.id;
+      savedMessage = data;
     }
-    const { error: logWriteError } = await sb.from('post_log').insert({ user_id: user.id });
-    if (logWriteError) {
-      console.error('Community post limit write failed', { code: logWriteError.code, message: logWriteError.message });
-      return fail(503, 'Chat message saved, but the message limit could not be recorded. Check the post_log table in Supabase.');
-    }
+    // The rate-limit write and notification work do not depend on each other.
+    // Start both after the message is durable instead of making them another
+    // serial pair of network round trips on the send critical path.
+    const logWritePromise = sb.from('post_log').insert({ user_id: user.id });
 
     const ids = [...new Set([...tagged, !title && thread?.author_id, parent?.author_id].filter((x) => x && x !== user.id))];
+    let notificationPromise = Promise.resolve();
     if (status === 'ok' && ids.length) {
-      const targetThreadId = title ? id : thread.id;
-      const [{ data: blockers, error: blockError }, { data: muted, error: muteError }] = await Promise.all([
-        sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', ids),
-        sb.from('thread_mutes').select('user_id').eq('thread_id', targetThreadId).in('user_id', ids),
-      ]);
-      if (!blockError && !muteError) {
+      notificationPromise = (async () => {
+        const targetThreadId = title ? id : thread.id;
+        const [{ data: blockers, error: blockError }, { data: muted, error: muteError }] = await Promise.all([
+          sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', ids),
+          sb.from('thread_mutes').select('user_id').eq('thread_id', targetThreadId).in('user_id', ids),
+        ]);
+        if (blockError || muteError) return;
         const skip = new Set([...(blockers || []).map((x) => x.blocker_id), ...(muted || []).map((x) => x.user_id)]);
         await Promise.allSettled(ids.filter((u) => !skip.has(u)).map((u) => {
           const mention = manual.includes(u);
           return notifyUser(u, mention ? 'You were mentioned in a post.' : 'New reply to your post.',
-            mention ? 'mention' : 'reply', targetThreadId);
+            mention ? 'mention' : 'reply', targetThreadId, null, { push: false });
         }));
-      }
+      })();
     }
-    return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
+    const [{ error: logWriteError }] = await Promise.all([logWritePromise, notificationPromise]);
+    if (logWriteError) {
+      console.error('Community post limit write failed', { code: logWriteError.code, message: logWriteError.message });
+      return fail(503, 'Chat message saved, but the message limit could not be recorded. Check the post_log table in Supabase.');
+    }
+    return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), ...(savedMessage ? { message: savedMessage } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
   } catch (e) {
     console.error('Community post handler failed', {
       name: e?.name,

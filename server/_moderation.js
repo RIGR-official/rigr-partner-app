@@ -38,6 +38,7 @@ const SCHEMA = {
   },
 };
 const cache = new Map();
+const MODERATION_HISTORY_LIMIT = 3;
 const allow = { v: 'allow', c: null, types: [], severity: 'none', status: 'SAFE', show_warning_button: false, reason: '', warning_message: '', suggestion: '' };
 const unavailable = { v: 'hold', c: 'other', failed: true };
 
@@ -61,7 +62,7 @@ export async function conversationHistory(sb, table, threadId, userId, excludeId
   if (!threadId) return [];
   let query = sb.from(table).select('body,author_id').eq('thread_id', threadId).eq('status', 'ok');
   if (excludeId) query = query.neq('id', excludeId);
-  const { data, error } = await query.order('created_at', { ascending: false }).limit(10);
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(MODERATION_HISTORY_LIMIT);
   if (error) throw new Error('Could not load conversation history');
   return (data || []).reverse().map((row) => ({ sender: row.author_id === userId ? 'current_sender' : 'other', text: row.body }));
 }
@@ -93,7 +94,7 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   if (local.length) return block(local, 'medium', recentFlags);
   const payload = {
     context: String(context || 'Community').slice(0, 120),
-    recent: recent.slice(-10),
+    recent: recent.slice(-MODERATION_HISTORY_LIMIT),
     recent_flags: recentFlags,
     message: text,
     normalized: cleaned,
@@ -116,7 +117,7 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
       method: 'POST', signal: AbortSignal.timeout(6000),
       headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: env('OPENAI_MODEL', 'gpt-4o-mini'), max_tokens: 200, temperature: 0,
+        model: env('OPENAI_MODEL', 'gpt-4o-mini'), max_tokens: 120, temperature: 0,
         response_format: { type: 'json_schema', json_schema: { name: 'chat_moderation', strict: true, schema: SCHEMA } },
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: input }],
       }),

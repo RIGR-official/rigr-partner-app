@@ -142,7 +142,7 @@ export async function pushTo(userId, title, body, url = '/app/me', { endpoint } 
     return false;
   }
 }
-export async function notifyUser(userId, text, kind = 'status', refId = null, eventKey = null) {
+export async function notifyUser(userId, text, kind = 'status', refId = null, eventKey = null, { push = true } = {}) {
   const table = sbAdmin().from('notifications');
   const record = { user_id: userId, kind, ref_id: refId, text };
   const result = eventKey
@@ -156,8 +156,10 @@ export async function notifyUser(userId, text, kind = 'status', refId = null, ev
     return false;
   }
   if (!result.data?.length) return true;
-  const url = refId && ['reply', 'mention'].includes(kind) ? `/app/community/t/${refId}` : '/app/me';
-  await pushTo(userId, 'RIGR', text, url + '?notification=' + encodeURIComponent(result.data[0].id));
+  if (push) {
+    const url = refId && ['reply', 'mention'].includes(kind) ? `/app/community/t/${refId}` : '/app/me';
+    await pushTo(userId, 'RIGR', text, url + '?notification=' + encodeURIComponent(result.data[0].id));
+  }
   return true;
 }
 
