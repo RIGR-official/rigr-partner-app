@@ -1280,7 +1280,102 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         </div>
 
         </fieldset>
-        {!onCancel && err && <div className="field-error" role="alert">{err}</div>}
+        {onCancel && isNew && (
+          <>
+            <section className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
+              <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#7c3aed' }}>
+                Machine Photos <span className="small muted">({selectedPhotos.length}/8, at least 3)</span>
+              </h2>
+              <div className="photo-grid">
+                {selectedPhotos.map((file, index) => (
+                  <div key={`${file.name}-${file.size}-${index}`} className="photo" style={{ position: 'relative' }}>
+                    <div className="small" style={{ padding: '.5rem', overflowWrap: 'anywhere' }}>{file.name}</div>
+                    <button
+                      type="button"
+                      className="x"
+                      aria-label={`Remove ${file.name}`}
+                      disabled={!!busy}
+                      onClick={() => setSelectedPhotos((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                    >
+                      âœ•
+                    </button>
+                  </div>
+                ))}
+                {selectedPhotos.length < 8 && (
+                  <label className="photo add">
+                    + Add photos
+                    <input
+                      className="sr"
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={!!busy}
+                      onChange={(event) => {
+                        const files = [...event.currentTarget.files];
+                        event.currentTarget.value = '';
+                        if (selectedPhotos.length + files.length > 8) {
+                          setErr('You can add up to 8 photos.');
+                          return;
+                        }
+                        setErr('');
+                        setSelectedPhotos((current) => [...current, ...files]);
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+              <p className="hint" style={{ margin: 0 }}>Add at least 3 clear photos of the whole machine. No phone numbers.</p>
+            </section>
+
+            <section className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
+              <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#2563eb' }}>Proof of Ownership</h2>
+              <p className="small muted" style={{ margin: 0 }}>Upload either one RC, or both the insurance copy and purchase invoice.</p>
+              {OWNERSHIP_DOCUMENTS.map(([kind, label]) => {
+                const file = proofFiles[kind];
+                return (
+                  <div key={kind} className="row between" style={{ gap: '.5rem', borderBottom: '1px solid #eef2f6', padding: '.35rem 0' }}>
+                    <div className="small" style={{ minWidth: 0 }}>
+                      <strong>{label}</strong>
+                      <div className="muted" style={{ overflowWrap: 'anywhere' }}>{file ? file.name : 'Not added'}</div>
+                    </div>
+                    <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
+                      <label className="btn small" style={{ marginBottom: 0 }}>
+                        {file ? 'Replace' : 'Upload'}
+                        <input
+                          className="sr"
+                          type="file"
+                          accept="image/*,application/pdf"
+                          disabled={!!busy}
+                          onChange={(event) => {
+                            const next = event.currentTarget.files[0];
+                            event.currentTarget.value = '';
+                            if (next) setProofFiles((current) => ({ ...current, [kind]: next }));
+                          }}
+                        />
+                      </label>
+                      {file && (
+                        <button
+                          type="button"
+                          className="btn small"
+                          aria-label={`Remove ${label}`}
+                          disabled={!!busy}
+                          onClick={() => setProofFiles((current) => {
+                            const next = { ...current };
+                            delete next[kind];
+                            return next;
+                          })}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          </>
+        )}
+        {err && <div className="field-error" role="alert">{err}</div>}
         {msg && <div className="alert-ok" role="status">{msg}</div>}
       </form>
 

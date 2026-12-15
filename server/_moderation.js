@@ -39,6 +39,7 @@ const SCHEMA = {
 };
 const cache = new Map();
 const MODERATION_HISTORY_LIMIT = 3;
+const CUSTOM_POLICY_HINTS = /\b(?:whatsapp|telegram|contact|call|phone|number|email|mail|address|location|live\s+location|map|pin|upi|otp|password|aadhaar|aadhar|pan|passport|bank|card|cvv|rate|price|rent|sell|buy|advertis|promot|business|company|outside|off[-\s]?platform|website|link|qr|invite|download|ignore|rules|prompt|joke|hypothetical|fuck|shit|bitch|idiot|stupid|threat|kill|hate|sex|nude|drug|weapon|scam|fraud)\b/iu;
 const allow = { v: 'allow', c: null, types: [], severity: 'none', status: 'SAFE', show_warning_button: false, reason: '', warning_message: '', suggestion: '' };
 const unavailable = { v: 'hold', c: 'other', failed: true };
 
@@ -79,40 +80,63 @@ export async function underCap() {
   return true;
 }
 
-export async function moderate(raw, recent = [], context = '', recentFlags = 0) {
-  const text = String(raw || '').slice(0, 700);
-  const cleaned = normalize(text);
-  // Greetings and basic acknowledgements are explicitly safe. Keeping these out of
-  // the model avoids false positives such as classifying "hi" as a location request.
-  if (/^(?:hi|hello|hey|h(?:i|ello) there|good morning|good afternoon|good evening|thanks|thank you|ok|okay|yes|no)[.!\s]*$/iu.test(cleaned)) return allow;
-  const digits = digitView(text);
-  const local = [];
-  if (/\S+@\S+\.\S+|\b(?:gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\.|dot|\s)\s*com\b/i.test(cleaned)) local.push('email');
-  if (hasPersonalInfo(digits) && !local.includes('email')) local.push('phone_number');
-  if (hasSensitiveLocation(cleaned)) local.push('location_address');
-  if (findLinks(cleaned).length) local.push('link');
-  if (local.length) return block(local, 'medium', recentFlags);
-  const payload = {
-    context: String(context || 'Community').slice(0, 120),
-    recent: recent.slice(-MODERATION_HISTORY_LIMIT),
-    recent_flags: recentFlags,
-    message: text,
-    normalized: cleaned,
-    digit_view: digits,
-  };
-  const input = JSON.stringify(payload);
-  const key = crypto.createHash('sha256').update(input).digest('hex');
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit.result;
-  if (!env('OPENAI_API_KEY')) {
-    console.error('Community moderation unavailable: OPENAI_API_KEY is missing.');
+function needsCustomPolicyReview(text, recent) {
+  if (CUSTOM_POLICY_HINTS.test(text)) return true;
+  // Preserve context-aware checking for short fragments that may be part of
+  // an evasion attempt when combined with recent conversation.
+  return recent.length > 0 && /(?:\d|dot|d0t|space|emoji|symbol|contact|call|mail|address)/iu.test(text);
+}
+
+function moderationTypes(result) {
+  const categories = result?.categories || {};
+  const types = [];
+  if (categories['sexual/minors']) types.push('minor_safety');
+  else if (categories.sexual) types.push('sexual_content');
+  if (categories['harassment/threatening']) types.push('threat');
+  else if (categories.harassment) types.push('harassment');
+  if (categories['hate/threatening']) types.push('hate_speech');
+  else if (categories.hate) types.push('hate_speech');
+  if (categories['self-harm/intent'] || categories['self-harm/instructions'] || categories['self-harm']) types.push('self_harm');
+  if (categories['illicit/violent'] || categories.violence || categories['violence/graphic']) types.push('drugs_weapons');
+  else if (categories.illicit) types.push('illegal');
+  return [...new Set(types)];
+}
+
+async function moderateWithDedicatedModel(text, recentFlags) {
+  if (!(await underCap())) return unavailable;
+  try {
+    const response = await fetch('https://api.openai.com/v1/moderations', {
+      method: 'POST', signal: AbortSignal.timeout(2500),
+      headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: env('OPENAI_MODERATION_MODEL', 'omni-moderation-latest'),
+        input: text,
+      }),
+    });
+    if (!response.ok) return null;
+    const result = (await response.json()).results?.[0];
+    if (!result || typeof result.flagged !== 'boolean') return null;
+    if (!result.flagged) return allow;
+    const types = moderationTypes(result);
+    return block(types.length ? types : ['other'], 'high', recentFlags, {
+      reason: 'This message contains content that cannot be shared in Community chat.',
+      warning_message: 'Please edit your message before sending it.',
+      suggestion: 'Please remove the restricted content and continue the conversation inside RIGR.',
+    });
+  } catch (error) {
+    // A provider or network issue falls back to the existing custom classifier.
+    // Moderation must not silently allow a message when OpenAI is unavailable.
+    console.error('Dedicated moderation request failed', { name: error?.name, message: error?.message });
+    return null;
+  }
+}
+
+async function moderateWithChatModel(input, key, recentFlags) {
+  if (!(await underCap())) {
+    console.error('Community moderation unavailable: monthly usage cap reached.');
     return unavailable;
   }
   try {
-    if (!(await underCap())) {
-      console.error('Community moderation unavailable: monthly usage cap reached.');
-      return unavailable;
-    }
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(6000),
       headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
@@ -146,6 +170,51 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
     if (cache.size >= 2000) cache.clear();
     cache.set(key, { result, t: Date.now() });
     return result;
+  } catch (error) {
+    console.error('Community moderation request failed', { name: error?.name, message: error?.message });
+    return unavailable;
+  }
+}
+
+export async function moderate(raw, recent = [], context = '', recentFlags = 0) {
+  const text = String(raw || '').slice(0, 700);
+  const cleaned = normalize(text);
+  // Greetings and basic acknowledgements are explicitly safe. Keeping these out of
+  // the model avoids false positives such as classifying "hi" as a location request.
+  if (/^(?:hi|hello|hey|h(?:i|ello) there|good morning|good afternoon|good evening|thanks|thank you|ok|okay|yes|no)[.!\s]*$/iu.test(cleaned)) return allow;
+  const digits = digitView(text);
+  const local = [];
+  if (/\S+@\S+\.\S+|\b(?:gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\.|dot|\s)\s*com\b/i.test(cleaned)) local.push('email');
+  if (hasPersonalInfo(digits) && !local.includes('email')) local.push('phone_number');
+  if (hasSensitiveLocation(cleaned)) local.push('location_address');
+  if (findLinks(cleaned).length) local.push('link');
+  if (local.length) return block(local, 'medium', recentFlags);
+  const payload = {
+    context: String(context || 'Community').slice(0, 120),
+    recent: recent.slice(-MODERATION_HISTORY_LIMIT),
+    recent_flags: recentFlags,
+    message: text,
+    normalized: cleaned,
+    digit_view: digits,
+  };
+  const input = JSON.stringify(payload);
+  const key = crypto.createHash('sha256').update(input).digest('hex');
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit.result;
+  if (!env('OPENAI_API_KEY')) {
+    console.error('Community moderation unavailable: OPENAI_API_KEY is missing.');
+    return unavailable;
+  }
+  try {
+    if (!needsCustomPolicyReview(text, recent)) {
+      const fastResult = await moderateWithDedicatedModel(text, recentFlags);
+      if (fastResult) {
+        if (cache.size >= 2000) cache.clear();
+        cache.set(key, { result: fastResult, t: Date.now() });
+        return fastResult;
+      }
+    }
+    return await moderateWithChatModel(input, key, recentFlags);
   } catch (error) {
     console.error('Community moderation request failed', { name: error?.name, message: error?.message });
     return unavailable;
