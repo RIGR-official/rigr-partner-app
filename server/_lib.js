@@ -244,6 +244,24 @@ export async function twilioSms(to, body) {
   }
 }
 
+export async function brevoSms(to, body) {
+  const apiKey = env('BREVO_API_KEY').trim();
+  const sender = env('BREVO_SMS_SENDER').trim();
+  if (!apiKey || !sender) {
+    throw Object.assign(new Error('Server misconfiguration: Brevo SMS settings are required.'), { status: 500 });
+  }
+  const res = await fetch('https://api.brevo.com/v3/transactionalSMS/send', {
+    method: 'POST', signal: AbortSignal.timeout(8000),
+    headers: { accept: 'application/json', 'api-key': apiKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ sender, recipient: String(to).replace(/^\+/, ''), content: body, type: 'transactional', tag: 'rigr-otp' }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    console.error('Brevo SMS rejected message', { status: res.status, code: data?.code });
+    throw Object.assign(new Error(`Brevo SMS rejected the message (${res.status}).`), { status: 502, providerCode: data?.code });
+  }
+}
+
 // Scheduled jobs must not be repeatable by anyone who finds their address: each may run only once per interval.
 export async function claimRun(name, minHours) {
   const sb = sbAdmin();

@@ -8,8 +8,8 @@ export async function POST(req) {
   try {
     const body = await readJson(req, 500);
     const mobile = normMobile(body.mobile);
-    const code = String(body.code || '');
-    if (!mobile || !/^\d{6}$/.test(code)) return fail(400, 'Wrong or expired code.');
+    const code = String(body.code || '').toUpperCase();
+    if (!mobile || !/^[A-Z0-9]{6}$/.test(code)) return fail(400, 'Wrong or expired code.');
     const ip = ipOf(req);
     if (!throttle(`verify-ip:${ip}`, 600, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
     const wait = await reserveAuthAttempt('sms_verify_ip', [ip], { limit: 600 });

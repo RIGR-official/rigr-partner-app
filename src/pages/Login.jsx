@@ -89,7 +89,7 @@ export default function Login() {
               {DEMO && <div className="alert-ok small">Demo code: <strong>123456</strong></div>}
               <div>
                 <div className="otp-code-heading"><label htmlFor="otp">6-digit code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div>
-                <input id="otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => { const next = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(next); if (next.length === 6 && !busy) verify(null, next); }} autoFocus />
+                <input id="otp" className="auth-otp-input" type="text" inputMode="text" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => { const next = e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6); setCode(next); if (next.length === 6 && !busy) verify(null, next); }} autoFocus />
               </div>
               {err && <div className="field-error" role="alert">{err}</div>}
               <button className="btn primary block" disabled={busy || code.length < 6}>{busy ? '...' : t('Verify')}</button>

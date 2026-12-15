@@ -145,7 +145,7 @@ export const supa = {
     async sendOtp(mobile) { return callFn('send-otp', { mobile }); },
     async verifyOtp(mobile, code, { join = false } = {}) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
-      const r = await callFn('verify-otp', { mobile, code, join });
+      const r = await callFn('verify-otp', { mobile, code: String(code || '').toUpperCase(), join });
       const { data, error } = await sb.auth.verifyOtp({ token_hash: r.token_hash, type: 'magiclink' });
       if (error) throw new Error(error.message);
       return data.session;
