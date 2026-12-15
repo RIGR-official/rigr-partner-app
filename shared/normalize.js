@@ -117,5 +117,9 @@ export function hasSensitiveLocation(raw) {
   if (/[-+]?\d{1,3}\.\d{3,}\s*[,;]\s*[-+]?\d{1,3}\.\d{3,}/.test(s)) return true; // GPS coordinates
   if (/\b(?:live\s+location|my\s+location|our\s+location|location\s+is|my\s+address|our\s+address|address\s+is|pin\s*code|pincode|plot\s*(?:no|number)|house\s*(?:no|number)|flat\s*(?:no|number))\b/i.test(s)) return true;
   if (/\b(?:my|our|at)\s+(?:site|yard|worksite)\b/i.test(s)) return true;
+  // Block identifiable landmark and locality directions without blocking
+  // ordinary city or region names by themselves.
+  if (/\b(?:near|beside|besides|behind|front\s+of|in\s+front\s+of|opposite|next\s+to|close\s+to)\s+(?:the\s+)?[\p{L}\p{N}][\p{L}\p{N}'-]*(?:\s+[\p{L}\p{N}][\p{L}\p{N}'-]*){0,4}\s+(?:mandir|temple|mosque|masjid|church|school|hospital|market|mall|chowk|road|street|village|gaon|dhaba|station|petrol\s+pump)\b/iu.test(s)) return true;
+  if (/\b(?:village|gaon|mohalla|colony|society|sector|street|road|chowk)\s+(?:is|at|near|on)?\s*[\p{L}\p{N}][\p{L}\p{N}' -]*/iu.test(s)) return true;
   return false;
 }

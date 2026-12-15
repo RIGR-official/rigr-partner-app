@@ -1,4 +1,4 @@
-import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle, brevoSms } from '../_lib.js';
+import { env, fail, hmac, ipOf, json, readJson, sbAdmin, throttle, twilioSms } from '../_lib.js';
 import { authRateLimited, reserveAuthAttempt } from '../_authAttempts.js';
 import { normMobile } from '../../src/lib/validate.js';
 import { OTP_RESEND_SECONDS } from '../../shared/otpPolicy.js';
@@ -19,8 +19,9 @@ export async function POST(req) {
     const { mobile: raw } = await readJson(req, 500);
     const mobile = normMobile(raw);
     if (!mobile) return fail(400, 'Enter a 10-digit Indian mobile number.');
-    const missing = ['OTP_PEPPER', 'BREVO_API_KEY', 'BREVO_SMS_SENDER']
+    const missing = ['OTP_PEPPER', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN']
       .filter((name) => !env(name).trim());
+    if (!env('TWILIO_FROM_NUMBER').trim() && !env('TWILIO_MESSAGING_SERVICE_SID').trim()) missing.push('TWILIO_FROM_NUMBER or TWILIO_MESSAGING_SERVICE_SID');
     if (missing.length) return fail(500, `Server misconfiguration: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} required.`);
     // Allow shared office IPs. The database enforces the tighter per-number limit.
     if (!throttle(`otp-ip:${ipOf(req)}`, 250, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
@@ -33,7 +34,7 @@ export async function POST(req) {
     if (error) return fail(503, 'Could not prepare an SMS code. Please try again shortly.');
     const dispatchAt = Date.now();
     try {
-      await brevoSms(mobile, `Your RIGR verification code is ${code}. It expires in 10 minutes. Do not share this code.`);
+      await twilioSms(mobile, `Your RIGR verification code is ${code}. It expires in 10 minutes. Do not share this code.`);
     } catch (error) {
       return deliveryFailure(error);
     }
