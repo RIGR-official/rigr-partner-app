@@ -249,8 +249,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     catch (err) { setError(err.message || 'Could not send the verification code.'); }
     finally { setBusy(false); }
   };
-  const verify = async (event) => {
-    event.preventDefault(); setError('');
+  const verify = async (event, submittedCode = code) => {
+    event?.preventDefault(); setError('');
     const email = details.email.trim().toLowerCase();
     if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
     if (!/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address.'); return; }
@@ -260,7 +260,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     try {
       let id = verifiedId;
       if (!id) {
-        const auth = await db.auth.verifyOtp(normMobile(details.mobile), code.trim(), { join: true });
+        const auth = await db.auth.verifyOtp(normMobile(details.mobile), submittedCode.trim(), { join: true });
         id = auth?.user?.id || auth?.session?.user?.id;
         if (!id) throw new Error('Phone verified, but the account could not be created. Try again.');
         didVerify = true;
@@ -323,7 +323,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
     <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN</label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
     <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with SMS OTP.</p></div>
-    {sent && !verifiedId && <div><label htmlFor="register-otp">SMS OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /></div>}
+    {sent && !verifiedId && <div><label htmlFor="register-otp">SMS OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => { const next = event.target.value.replace(/\D/g, '').slice(0, 6); setCode(next); if (next.length === 6 && !busy && consent) verify(null, next); }} /></div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
     <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
     <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>

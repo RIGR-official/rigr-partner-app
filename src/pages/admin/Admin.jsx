@@ -268,12 +268,12 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
     setBusy(false);
   };
 
-  const verifyOtp = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
+  const verifyOtp = async (e, submittedCode = f.code) => {
+    e?.preventDefault(); setBusy(true); setErr('');
     try {
       const digits = f.mobile.replace(/\D/g, '').slice(-10);
       const mobile = `91${digits}`;
-      await db.auth.verifyOtp(mobile, f.code.trim(), {});
+      await db.auth.verifyOtp(mobile, submittedCode.trim(), {});
       const rows = await db.from('profiles').select({ eq: { mobile } }).catch(() => []);
       const allowed = (rows || []).some((p) => p.role === 'admin' || p.role === 'super_admin');
       if (!allowed) {
@@ -329,7 +329,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
                     <input id="am" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} />
                   </div>
                 </div>
-                {f.sent && <div><div className="otp-code-heading"><label htmlFor="ac">6-digit SMS code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="ac" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} autoFocus /></div>}
+                {f.sent && <div><div className="otp-code-heading"><label htmlFor="ac">6-digit SMS code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="ac" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => { const next = e.target.value.replace(/\D/g, '').slice(0, 6); setF((current) => ({ ...current, code: next })); if (next.length === 6 && !busy) verifyOtp(null, next); }} autoFocus /></div>}
                 {err && <div className="field-error" role="alert">{err}</div>}
                 <button className="btn primary block" disabled={busy}>{busy ? '...' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
                 {f.sent && <button type="button" className="btn block" disabled={busy || wait > 0} onClick={sendOtp}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>}

@@ -187,10 +187,15 @@ export default function EquipmentList() {
   useEffect(() => { if (preview) window.scrollTo(0, 0); }, [preview]);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const notificationId = params.get('notification');
+    const notificationId = params.get('notification') || params.get('notification_ref');
     const refId = params.get('notification_ref');
     if (!notificationId) return undefined;
-    const target = refId && machines?.some((machine) => machine.id === refId) ? refId : 'section';
+    // Wait for the equipment query to finish before starting the 3-second
+    // highlight timer; otherwise the target can be missed on first render.
+    if (machines === null) return undefined;
+    // Only highlight the machine referenced by the notification. A missing or
+    // stale reference must not make every card look like it has a new update.
+    const target = refId && machines?.some((machine) => machine.id === refId) ? refId : null;
     setHighlightedMachine(target);
     const timer = window.setTimeout(() => {
       setHighlightedMachine(null);
@@ -518,7 +523,7 @@ export default function EquipmentList() {
   return (
           <article
             key={m.id}
-            className={`eq-card ${isAdmin ? 'is-admin-card' : ''} ${highlightedMachine === m.id || highlightedMachine === 'section' ? 'notification-highlight' : ''}`}
+            className={`eq-card ${isAdmin ? 'is-admin-card' : ''} ${highlightedMachine === m.id ? 'notification-highlight' : ''}`}
             role="link"
             tabIndex={0}
             style={{ cursor: 'pointer' }}

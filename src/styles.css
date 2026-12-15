@@ -1983,23 +1983,27 @@ details summary {
 
 .notification-highlight {
   position: relative;
-  border-color: #334155 !important;
-  box-shadow: 0 0 0 2px rgba(51, 65, 85, .18), 0 8px 20px rgba(15, 23, 42, .12) !important;
+  overflow: visible !important;
+  border: 2px solid #ea580c !important;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, .2), 0 8px 20px rgba(234, 88, 12, .2) !important;
   transition: border-color .25s ease, box-shadow .25s ease;
 }
 
-.notification-highlight::after {
-  content: 'New update';
+.notification-highlight-label {
   position: absolute;
-  top: .5rem;
-  right: .55rem;
+  top: -14px;
+  right: 18px;
   z-index: 2;
-  padding: .2rem .45rem;
+  padding: .28rem .6rem;
   border-radius: 999px;
-  background: #172033;
-  color: #fff;
-  font-size: .65rem;
+  border: 2px solid #ea580c;
+  background: #f97316;
+  color: #172033;
+  box-shadow: 0 2px 5px rgba(234, 88, 12, .25);
+  font-size: .68rem;
   font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 .adm-mc-review-note {
