@@ -134,8 +134,10 @@ create table if not exists equipment_photos (
   original_name text,
   flagged boolean not null default false,
   flag_reason text,
+  locked boolean not null default false,
   created_at timestamptz not null default now()
 );
+alter table equipment_photos add column if not exists locked boolean not null default false;
 
 create table if not exists equipment_proofs (
   id uuid primary key default gen_random_uuid(),
@@ -860,6 +862,12 @@ create policy "owner files read" on storage.objects for select
 drop policy if exists "owner files write" on storage.objects;
 create policy "owner files write" on storage.objects for insert
   with check (bucket_id in ('owner-docs','machine-photos') and ((storage.foldername(name))[1] = auth.uid()::text or is_staff(array['admin'])));
+drop policy if exists "owner files delete" on storage.objects;
+create policy "owner files delete" on storage.objects for delete
+  using (bucket_id = 'machine-photos' and (is_staff(array['admin']) or exists (
+    select 1 from public.equipment e
+    where e.id::text = (storage.foldername(name))[2] and e.owner_id = auth.uid()
+  )));
 
 -- ============================================================ seed data
 insert into rooms (id, name, description, sort) values
@@ -932,12 +940,22 @@ end $$;
 create or replace function machine_files_changed() returns trigger language plpgsql security definer set search_path = public as $$
 declare eid uuid := coalesce(new.equipment_id, old.equipment_id);
 begin
+  if tg_table_name = 'equipment_photos' and tg_op = 'DELETE' and old.locked and not (is_staff(array['admin']) or auth.role() = 'service_role') then
+    raise exception 'Approved machine photos cannot be removed';
+  end if;
   if auth.role() = 'service_role' or is_staff(array['admin']) then return null; end if;
   if tg_table_name = 'equipment_proofs' then
     if (tg_op = 'DELETE' and old.kind like '%_pending')
       or (tg_op <> 'DELETE' and new.kind like '%_pending') then
       return null;
     end if;
+  end if;
+  if tg_table_name = 'equipment_photos' and tg_op in ('INSERT', 'DELETE') and exists (select 1 from equipment where id = eid and status = 'live') then
+    insert into notifications (user_id, kind, ref_id, text)
+      select owner_id, 'status', eid,
+        case when tg_op = 'INSERT' then 'New machine photos added. Your machine was sent to RIGR for photo review.'
+             else 'A machine photo was removed. Your machine was sent to RIGR for photo review.' end
+      from equipment where id = eid;
   end if;
   update equipment set status = 'pending' where id = eid and status = 'live';
   return null;
@@ -946,6 +964,18 @@ drop trigger if exists photos_changed on equipment_photos;
 create trigger photos_changed after insert or update or delete on equipment_photos for each row execute function machine_files_changed();
 drop trigger if exists proofs_changed on equipment_proofs;
 create trigger proofs_changed after insert or update or delete on equipment_proofs for each row execute function machine_files_changed();
+
+-- Photos present at approval become permanent. Later uploads remain removable
+-- until the next approval, when they are locked too.
+create or replace function lock_approved_machine_photos() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'live' and old.status is distinct from new.status then
+    update equipment_photos set locked = true where equipment_id = new.id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists lock_approved_photos on equipment;
+create trigger lock_approved_photos after update of status on equipment for each row execute function lock_approved_machine_photos();
 
 -- ============================================================ capacity checks for the admin panel
 create table if not exists app_settings (key text primary key, value text not null);
@@ -1031,7 +1061,7 @@ declare
   wait_seconds integer := 0;
   checked_at timestamptz;
 begin
-  if p_scope is null or p_scope not in ('email_otp', 'email_notice', 'whatsapp_otp', 'whatsapp_verify_ip', 'vendor_registration')
+  if p_scope is null or p_scope not in ('email_otp', 'email_notice', 'sms_otp', 'sms_verify_ip', 'whatsapp_otp', 'whatsapp_verify_ip', 'vendor_registration')
      or coalesce(cardinality(p_keys), 0) not between 1 and 2
      or exists (select 1 from unnest(p_keys) k where k is null or k !~ '^[0-9a-f]{64}$')
      or p_request is null or (p_limit is not null and p_limit not between 1 and 600)
@@ -1068,7 +1098,7 @@ begin
   return 0;
 end $$;
 
-create or replace function public.rigr_verify_whatsapp_code(p_mobile text, p_code_hash text)
+create or replace function public.rigr_verify_sms_code(p_mobile text, p_code_hash text)
 returns text language plpgsql security invoker set search_path = '' as $$
 declare challenge public.otp_codes%rowtype;
 begin
@@ -1084,9 +1114,9 @@ begin
 end $$;
 
 revoke execute on function public.rigr_reserve_auth_attempt(text, text[], uuid, integer, integer),
-  public.rigr_verify_whatsapp_code(text, text) from public, anon, authenticated;
+  public.rigr_verify_sms_code(text, text) from public, anon, authenticated;
 grant execute on function public.rigr_reserve_auth_attempt(text, text[], uuid, integer, integer),
-  public.rigr_verify_whatsapp_code(text, text) to service_role;
+  public.rigr_verify_sms_code(text, text) to service_role;
 
 -- Shared lockout for the RIGR email/password login endpoint.
 create table if not exists public.rigr_password_attempts (

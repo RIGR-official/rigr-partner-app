@@ -132,6 +132,7 @@ function EquipmentLocationFilter({ cities, value, onChange }) {
 // ------------------------------------------------------------------ list
 export default function EquipmentList() {
   useLang();
+  const location = useLocation();
   const { profile, isAdmin, mfa } = useAuth();
   const nav = useNavigate();
   const [sort, setSort] = useState('latest');
@@ -160,6 +161,7 @@ export default function EquipmentList() {
   const [dateSheet, setDateSheet] = useState(null);
   const [savingDate, setSavingDate] = useState(false);
   const [dateError, setDateError] = useState('');
+  const [highlightedMachine, setHighlightedMachine] = useState(null);
   const now = new Date();
   const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const saveNextDate = async (date) => {
@@ -181,6 +183,19 @@ export default function EquipmentList() {
     }
   };
   useEffect(() => { if (preview) window.scrollTo(0, 0); }, [preview]);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const notificationId = params.get('notification');
+    const refId = params.get('notification_ref');
+    if (!notificationId) return undefined;
+    const target = refId && machines?.some((machine) => machine.id === refId) ? refId : 'section';
+    setHighlightedMachine(target);
+    const timer = window.setTimeout(() => {
+      setHighlightedMachine(null);
+      nav(location.pathname, { replace: true });
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [location.search, location.pathname, machines, nav]);
 
   const [opt, setOpt] = useState({});
   const [changingDisabled, setChangingDisabled] = useState(null);
@@ -501,7 +516,7 @@ export default function EquipmentList() {
   return (
           <article
             key={m.id}
-            className={`eq-card ${isAdmin ? 'is-admin-card' : ''}`}
+            className={`eq-card ${isAdmin ? 'is-admin-card' : ''} ${highlightedMachine === m.id || highlightedMachine === 'section' ? 'notification-highlight' : ''}`}
             role="link"
             tabIndex={0}
             style={{ cursor: 'pointer' }}
@@ -516,6 +531,7 @@ export default function EquipmentList() {
               }
             }}
           >
+            {highlightedMachine === m.id && <span className="notification-highlight-label">New update</span>}
             <div className="eq-card-photo">
               <div
                 role="button"
@@ -936,6 +952,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       for (let offset = 0; offset < list.length; offset += parallelUploads) {
         await Promise.all(list.slice(offset, offset + parallelUploads).map(uploadAndSave));
       }
+      if (m.status === 'live') setMsg('New machine photos added. Your machine was sent to RIGR for photo review.');
       await reload();
     } catch (error) {
       errors.add(error.message || 'Could not refresh the photos.');
@@ -946,7 +963,17 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       if (errors.size) setErr([...errors].join(' '));
     }
   };
-  const removePhoto = async (p) => { await db.from('equipment_photos').delete({ eq: { id: p.id } }); reload(); };
+  const removePhoto = async (p) => {
+    if (busy || photoProgress) return;
+    setBusy(`remove-photo-${p.id}`); setErr('');
+    try {
+      await db.from('equipment_photos').delete({ eq: { id: p.id } });
+      await db.removeFiles('machine-photos', [p.path]).catch(() => {});
+      if (m.status === 'live') setMsg('A machine photo was removed. Your machine was sent to RIGR for photo review.');
+      await reload();
+    } catch (error) { setErr(error.message || 'Could not remove the photo.'); }
+    finally { setBusy(''); }
+  };
   const addProof = async (kind, file) => {
     if (!file) return; setBusy(kind); setErr(''); setMsg('');
     try {
@@ -1258,7 +1285,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               {photos.map((p) => (
                 <div key={p.id} className="photo">
                   <Thumb path={p.path} alt="Machine" />
-                  {m.status !== 'live' && <button type="button" className="x" aria-label="Remove photo" disabled={!!photoProgress} onClick={() => removePhoto(p)}>✕</button>}
+                  {!p.locked && <button type="button" className="x" aria-label="Remove photo" disabled={!!busy || !!photoProgress} onClick={() => removePhoto(p)}>✕</button>}
                   {p.flagged && <span className="chip warn">Under review</span>}
                 </div>
               ))}
@@ -1269,7 +1296,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               }} /></label>)}
             </div>
             {photoProgress && <p className="hint" role="status">{photoProgress.completed} of {photoProgress.total} photos processed</p>}
-            <p className="hint">{m.status === 'live' ? 'Approved photos are locked. You can still add new photos.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
+            <p className="hint">{m.status === 'live' ? 'Photos approved by RIGR are permanent. New photos go for review and can be removed until approved.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>
 
           <section className="card stack">

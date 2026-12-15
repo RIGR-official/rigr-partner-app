@@ -1981,6 +1981,27 @@ details summary {
   cursor: pointer;
 }
 
+.notification-highlight {
+  position: relative;
+  border-color: #334155 !important;
+  box-shadow: 0 0 0 2px rgba(51, 65, 85, .18), 0 8px 20px rgba(15, 23, 42, .12) !important;
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+
+.notification-highlight::after {
+  content: 'New update';
+  position: absolute;
+  top: .5rem;
+  right: .55rem;
+  z-index: 2;
+  padding: .2rem .45rem;
+  border-radius: 999px;
+  background: #172033;
+  color: #fff;
+  font-size: .65rem;
+  font-weight: 800;
+}
+
 .photo .chip {
   position: absolute;
   left: 4px;

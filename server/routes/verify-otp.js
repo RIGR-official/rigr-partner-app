@@ -12,11 +12,11 @@ export async function POST(req) {
     if (!mobile || !/^\d{6}$/.test(code)) return fail(400, 'Wrong or expired code.');
     const ip = ipOf(req);
     if (!throttle(`verify-ip:${ip}`, 600, 3600e3)) return fail(429, 'Too many tries. Please wait a while.');
-    const wait = await reserveAuthAttempt('whatsapp_verify_ip', [ip], { limit: 600 });
+    const wait = await reserveAuthAttempt('sms_verify_ip', [ip], { limit: 600 });
     if (wait > 0) return authRateLimited(wait, 'Too many tries. Please wait a while.');
     const sb = sbAdmin();
     const join = body.join === true;
-    const { data: verification, error } = await sb.rpc('rigr_verify_whatsapp_code', {
+    const { data: verification, error } = await sb.rpc('rigr_verify_sms_code', {
       p_mobile: mobile, p_code_hash: hmac(`${mobile}:${code}`),
     });
     if (error) return fail(503, 'Could not verify the code. Please try again shortly.');
@@ -25,7 +25,7 @@ export async function POST(req) {
 
     const email = `${mobile}@phone.rigr.invalid`;
     let { data: profile } = await sb.from('profiles').select('id, role, status').eq('mobile', mobile).maybeSingle();
-    // WhatsApp OTP is also a valid first factor for staff accounts. Admin and
+    // SMS OTP is also a valid first factor for staff accounts. Admin and
     // super-admin pages still require AAL2/MFA, so this does not bypass staff
     // security; it only lets them receive the OTP on their registered mobile.
     if (profile && !['owner', 'vendor', 'admin', 'super_admin'].includes(profile.role)) {
@@ -62,7 +62,7 @@ export async function POST(req) {
     const link = await sb.auth.admin.generateLink({ type: 'magiclink', email: u?.user?.email || email });
     const token_hash = link.data?.properties?.hashed_token;
     if (!token_hash) return fail(500, 'Could not sign you in.');
-    console.info('WhatsApp OTP verified', { durationMs: Date.now() - requestedAt });
+    console.info('SMS OTP verified', { durationMs: Date.now() - requestedAt });
     return json({ token_hash });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
 }

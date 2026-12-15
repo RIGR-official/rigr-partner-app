@@ -198,6 +198,30 @@ export async function whatsappTemplate(to, template, params, { button = false, l
   }
 }
 
+export async function twilioSms(to, body) {
+  const accountSid = env('TWILIO_ACCOUNT_SID').trim();
+  const authToken = env('TWILIO_AUTH_TOKEN').trim();
+  const from = env('TWILIO_FROM_NUMBER').trim();
+  const messagingServiceSid = env('TWILIO_MESSAGING_SERVICE_SID').trim();
+  if (!accountSid || !authToken || (!from && !messagingServiceSid)) {
+    throw Object.assign(new Error('Server misconfiguration: Twilio SMS settings are required.'), { status: 500 });
+  }
+  const form = new URLSearchParams({ To: `+${String(to).replace(/^\+/, '')}`, Body: body });
+  if (messagingServiceSid) form.set('MessagingServiceSid', messagingServiceSid);
+  else form.set('From', from);
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(8000),
+    headers: { authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: form,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    console.error('Twilio SMS rejected message', { status: res.status, code: data?.code, moreInfo: data?.more_info });
+    throw Object.assign(new Error(`Twilio SMS rejected the message (${res.status}).`), { status: 502, providerCode: data?.code });
+  }
+}
+
 // Scheduled jobs must not be repeatable by anyone who finds their address: each may run only once per interval.
 export async function claimRun(name, minHours) {
   const sb = sbAdmin();

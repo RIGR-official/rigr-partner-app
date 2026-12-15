@@ -182,7 +182,7 @@ export default function Landing() {
           <ol className="lp-steps">
             <li>
               <span className="lp-step-num">1</span>
-              <span>Verify Number on WhatsApp</span>
+              <span>Verify Number by SMS</span>
             </li>
             <li>
               <span className="lp-step-num">2</span>

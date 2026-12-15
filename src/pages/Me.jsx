@@ -159,10 +159,15 @@ export default function Me() {
         {!notes ? null : (() => {
           return notes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
             <div className="me-note-list">
-              {notes.map((n) => (
+              {notes.map((n) => {
+                const target = n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : n.kind?.startsWith('request_') ? '/app/parking' : '/app/equipment';
+                const params = new URLSearchParams({ notification: n.id });
+                if (n.ref_id) params.set('notification_ref', n.ref_id);
+                if (n.kind) params.set('notification_kind', n.kind);
+                return (
                 <div className="me-note-row" key={n.id}>
                 <Link
-                  to={(n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : n.kind?.startsWith('request_') ? '/app/parking' : '/app/equipment') + (n.read ? '' : '?notification=' + encodeURIComponent(n.id))}
+                  to={`${target}?${params.toString()}`}
                   className={`me-note ${n.read ? 'is-read' : ''}`}
                   onClick={() => { if (!n.read) void markNotificationRead(n.id); }}
                 >
@@ -172,7 +177,8 @@ export default function Me() {
                 </Link>
                 <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.text}`} disabled={clearing} onClick={() => clearNotifications(n.id)}>Clear</button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           );
         })()}

@@ -98,7 +98,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     let activeSession = createdSession;
     try {
       setProgress('Creating your account…');
-      if (!activeSession?.user?.id) throw new Error('Verify your mobile number with WhatsApp OTP before continuing.');
+      if (!activeSession?.user?.id) throw new Error('Verify your mobile number with SMS OTP before continuing.');
       const ownerId = activeSession.user.id;
       setProgress('Saving business details…');
       await updateProfileChecked(ownerId, {
@@ -163,7 +163,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
           <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN</label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
           <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
-          <div><label htmlFor="local-reg-email">Email address <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Optional. Vendor sign-in uses WhatsApp OTP and the required mobile number.</p></div>
+          <div><label htmlFor="local-reg-email">Email address <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Optional. Vendor sign-in uses SMS OTP and the required mobile number.</p></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
           {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
           <button className="btn primary block" disabled={!initialProfile && !f.consent}>Next Page</button>
@@ -322,8 +322,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
     <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN</label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
-    <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
-    {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /></div>}
+    <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with SMS OTP.</p></div>
+    {sent && !verifiedId && <div><label htmlFor="register-otp">SMS OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} /></div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
     <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
     <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
@@ -336,7 +336,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
 }
 
 function VendorEmailSetup({ nav }) {
-  return <Navigate to="/app/equipment" replace state={{ vendorAuth: 'whatsapp-only' }} />;
+  return <Navigate to="/app/equipment" replace state={{ vendorAuth: 'sms-only' }} />;
 }
 
 const STEP_NAMES = ['Business', 'KYC', 'Name', 'Review'];
@@ -398,7 +398,7 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
     setBusy(true);
     try {
       let pid = profile.id;
-      if (!pid) throw new Error('Verify your WhatsApp number before continuing registration.');
+      if (!pid) throw new Error('Verify your mobile number by SMS before continuing registration.');
       await saveProfilePatch({
         business_name: f.business_name.trim(), pan, gstin, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), email: f.email.trim() ? f.email.trim().toLowerCase() : null, digest_opt_in: f.digest,
         ...(f.consent ? { registration_consent_at: new Date().toISOString() } : {}),
@@ -423,7 +423,7 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
             <span className="auth-cc">+91</span>
             <input id="reg-mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={set('mobile')} />
           </div>
-          {err.mobile && <p className="field-error">{err.mobile}</p>}<p className="hint">Required. Vendor sign-in uses WhatsApp OTP.</p>
+          {err.mobile && <p className="field-error">{err.mobile}</p>}<p className="hint">Required. Vendor sign-in uses SMS OTP.</p>
         </div>
       )}
       <div><label htmlFor="em">Email address <span className="muted small">(optional)</span></label><input id="em" type="email" autoComplete="email" value={f.email} onChange={set('email')} />{err.email && <p className="field-error">{err.email}</p>}<p className="hint">Optional. This is only for contact information.</p></div>

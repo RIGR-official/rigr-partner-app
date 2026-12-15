@@ -9,7 +9,7 @@ export const INTERFACE_COPY = {
   'Welcome Back, Admin': 'फिर से स्वागत है, एडमिन',
   'Email & Password': 'ईमेल और पासवर्ड',
   'Mobile & OTP': 'मोबाइल और OTP',
-  'WhatsApp OTP': 'WhatsApp OTP',
+  'SMS OTP': 'SMS OTP',
   'Sign In To Console': 'कंसोल में लॉग इन करें',
   'Forgot Password?': 'पासवर्ड भूल गए?',
   'Registered Email': 'रजिस्टर्ड ईमेल',

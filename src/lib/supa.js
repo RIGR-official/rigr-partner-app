@@ -275,6 +275,11 @@ export const supa = {
     unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert, contentType: blob.type }));
     return path;
   },
+  async removeFiles(bucket, paths) {
+    const list = Array.isArray(paths) ? paths : [paths];
+    if (!list.length) return [];
+    return unwrap(await sb.storage.from(bucket).remove(list));
+  },
   async url(bucket, path) {
     const key = `${bucket}/${path}`;
     const hit = urlCache.get(key);

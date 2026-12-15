@@ -19,6 +19,7 @@ export const db = {
   from: (name) => new Proxy({}, { get: (_t, k) => async (...a) => (await getDb()).from(name)[k](...a) }),
   rpc: async (...a) => (await getDb()).rpc(...a),
   upload: async (...a) => (await getDb()).upload(...a),
+  removeFiles: async (...a) => (await getDb()).removeFiles(...a),
   url: async (...a) => (await getDb()).url(...a),
   callFn: async (...a) => (await getDb()).callFn(...a),
   subscribe(tables, cb, scope) {

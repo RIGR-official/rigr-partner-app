@@ -274,7 +274,7 @@ export const demo = {
     },
     async createVendorPasswordRecovery() {
       return {
-        async sendCode() { throw new Error('Email recovery requires Supabase Auth and SMTP. Use WhatsApp OTP in Demo Mode.'); },
+        async sendCode() { throw new Error('Email recovery requires Supabase Auth and SMTP. Use SMS OTP in Demo Mode.'); },
         async close() {},
       };
     },
@@ -400,6 +400,12 @@ export const demo = {
     d._files[`${bucket}/${path}`] = dataUrl;
     try { save(d); } catch { /* ignore */ }
     return path;
+  },
+  async removeFiles(bucket, paths) {
+    const d = load();
+    for (const path of (Array.isArray(paths) ? paths : [paths])) delete d._files[`${bucket}/${path}`];
+    save(d);
+    return [];
   },
   async url(bucket, path) { return load()._files[`${bucket}/${path}`] || ''; },
   subscribe(tables, cb) { const l = { tables, cb }; listeners.add(l); return () => listeners.delete(l); },

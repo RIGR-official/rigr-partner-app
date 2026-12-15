@@ -15,11 +15,13 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
 
   const scopes = [];
   let deliveries = 0;
-  let whatsappDeliveries = 0;
+  let smsDeliveries = 0;
   let reviewClaims = 0;
   let now = 0;
   const previousSend = new Map();
-  process.env.WHATSAPP_PHONE_NUMBER_ID = '0000000000';
+  process.env.TWILIO_ACCOUNT_SID = 'AC123';
+  process.env.TWILIO_AUTH_TOKEN = 'test-token';
+  process.env.TWILIO_FROM_NUMBER = '+15551234567';
   const ownerId = 'a0000000-0000-0000-0000-000000000001';
   const sessionId = 'a0000000-0000-0000-0000-000000000002';
   t.mock.method(globalThis, 'fetch', async (input, init) => {
@@ -36,7 +38,7 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
     if (pathname === '/rest/v1/rpc/rigr_reserve_auth_attempt') {
       assert.ok(body.p_keys.every((subject) => /^[0-9a-f]{64}$/.test(subject)));
       scopes.push(body.p_scope);
-      assert.ok(['email_otp', 'whatsapp_otp'].includes(body.p_scope));
+      assert.ok(['email_otp', 'sms_otp'].includes(body.p_scope));
       assert.equal(body.p_limit, null);
       assert.equal(body.p_cooldown, 30);
       const last = previousSend.get(body.p_scope) ?? -30;
@@ -45,9 +47,9 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
       return Response.json(wait);
     }
     if (pathname === '/rest/v1/otp_codes') return new Response(null, { status: 201 });
-    if (hostname === 'graph.facebook.com') {
-      assert.equal(body.to, '919876543210');
-      whatsappDeliveries++;
+    if (hostname === 'api.twilio.com') {
+      assert.equal(new URLSearchParams(init.body).get('To'), '+919876543210');
+      smsDeliveries++;
       return Response.json({});
     }
     if (pathname === '/v3/smtp/email') {
@@ -89,34 +91,34 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
 
   for (const time of [0, 30, 60]) {
     now = time;
-    const whatsapp = await submit('send-otp', { mobile: '9876543210' });
-    assert.equal(whatsapp.status, 200);
+    const sms = await submit('send-otp', { mobile: '9876543210' });
+    assert.equal(sms.status, 200);
     assert.equal((await callHook(`signed-event-${time}`)).statusCode, 200);
   }
 
   now = 89;
-  const earlyWhatsApp = await submit('send-otp', { mobile: '9876543210' });
-  assert.equal(earlyWhatsApp.status, 429);
-  assert.equal(earlyWhatsApp.headers.get('retry-after'), '1');
+  const earlySms = await submit('send-otp', { mobile: '9876543210' });
+  assert.equal(earlySms.status, 429);
+  assert.equal(earlySms.headers.get('retry-after'), '1');
   const emailLimited = await callHook('signed-event-early');
   assert.equal(emailLimited.statusCode, 429);
   assert.match(emailLimited.body.error.message, /wait 30 seconds/);
   assert.equal(reviewClaims, 1);
-  assert.deepEqual(new Set(scopes), new Set(['email_otp', 'whatsapp_otp']));
+  assert.deepEqual(new Set(scopes), new Set(['email_otp', 'sms_otp']));
   assert.equal(deliveries, 3);
-  assert.equal(whatsappDeliveries, 3);
+  assert.equal(smsDeliveries, 3);
 });
 
-test('WhatsApp verification delegates validity and attempt counting to a single database operation', async (t) => {
+test('SMS verification delegates validity and attempt counting to a single database operation', async (t) => {
   let verificationCalls = 0;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const { pathname } = new URL(input);
     const body = JSON.parse(init.body);
     if (pathname === '/rest/v1/rpc/rigr_reserve_auth_attempt') {
-      assert.equal(body.p_scope, 'whatsapp_verify_ip');
+      assert.equal(body.p_scope, 'sms_verify_ip');
       return Response.json(0);
     }
-    assert.equal(pathname, '/rest/v1/rpc/rigr_verify_whatsapp_code');
+    assert.equal(pathname, '/rest/v1/rpc/rigr_verify_sms_code');
     assert.equal(body.p_mobile, '919876543210');
     assert.match(body.p_code_hash, /^[0-9a-f]{64}$/);
     verificationCalls++;

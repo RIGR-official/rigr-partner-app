@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
@@ -18,8 +18,10 @@ function StatusCorner({ status, label }) {
 export default function Parking() {
   useLang();
   const { profile } = useAuth();
+  const location = useLocation();
   const nav = useNavigate();
   const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
+  const [highlightedRequest, setHighlightedRequest] = useState(null);
 
   // Rows for all 3 benefits
   const { rows: locs } = useRows('parking_locations', { eq: { active: true } });
@@ -53,6 +55,17 @@ export default function Parking() {
 
   const activeOperatorRequests = (opReqs || []).filter((r) => ['matching', 'provided', 'assigned'].includes(r.status));
   const activeTechnicianRequests = (techReqs || []).filter((r) => ['assigned', 'visited'].includes(r.status));
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const notificationId = params.get('notification');
+    if (!notificationId) return undefined;
+    setHighlightedRequest(params.get('notification_ref') || 'section');
+    const timer = window.setTimeout(() => {
+      setHighlightedRequest(null);
+      nav(location.pathname, { replace: true });
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [location.search, location.pathname, nav]);
 
   return (
     <div className="mp-page mp-reference-page stack">
@@ -101,14 +114,14 @@ export default function Parking() {
       {(parkReqs || []).length > 0 && (
         <section className="mp-reference-history" aria-labelledby="parking-history-heading">
           <h2 id="parking-history-heading">Your Parking Requests</h2>
-          {parkReqs.map((r) => <div key={r.id} className="mp-req-card"><strong>{loc(r.location_id)?.name || 'Yard'}</strong><div className="small muted">{fmtDate(r.from_date)} to {fmtDate(r.to_date)}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div>)}
+          {parkReqs.map((r) => <div key={r.id} className={`mp-req-card ${highlightedRequest === r.id || highlightedRequest === 'section' ? 'notification-highlight' : ''}`}><strong>{loc(r.location_id)?.name || 'Yard'}</strong><div className="small muted">{fmtDate(r.from_date)} to {fmtDate(r.to_date)}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div>)}
         </section>
       )}
       {(opReqs || []).some((r) => !activeOperatorRequests.includes(r)) && (
         <section className="mp-reference-history" aria-labelledby="operator-history-heading">
           <h2 id="operator-history-heading">Your Operator Requests</h2>
           {opReqs.filter((r) => !activeOperatorRequests.includes(r)).map((r) => (
-            <div key={r.id} className="mp-req-card">
+            <div key={r.id} className={`mp-req-card ${highlightedRequest === r.id || highlightedRequest === 'section' ? 'notification-highlight' : ''}`}>
               <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
               <div className="small muted">{r.shift || 'Day'} · {r.duration || 'Long term'} · Operators: {r.operator_count ?? 1}{r.start_date ? ` · Starts ${fmtDate(r.start_date)}` : ''}</div>
               {['requested', 'matching'].includes(r.status) && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'operator', reloadOperators)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
@@ -121,7 +134,7 @@ export default function Parking() {
         <section className="mp-reference-history" aria-labelledby="expert-history-heading">
           <h2 id="expert-history-heading">Your Expert Service Requests</h2>
           {techReqs.map((r) => (
-            <div key={r.id} className="mp-req-card">
+            <div key={r.id} className={`mp-req-card ${highlightedRequest === r.id || highlightedRequest === 'section' ? 'notification-highlight' : ''}`}>
               <strong>{r.problem_type || 'General Service'}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</strong>
               <div className="small muted">Urgency: {r.urgency || 'Planned'}{r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}</div>
               {r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
