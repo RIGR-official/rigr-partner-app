@@ -258,6 +258,59 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
 }
 
 // ------------------------------------------------------------------ machines
+function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, openDoc, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload }) {
+  const ph = (photos || []).filter((p) => p.equipment_id === m.id);
+  const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
+  const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
+  return (
+    <article className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
+      <div className="adm-mc-head">
+        <div className="adm-mc-title">
+          {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
+          <strong>{m.make_model}</strong>
+          <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
+          <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
+          {m.review_note && <div className="adm-mc-review-note"><strong>Review reason:</strong> {m.review_note}</div>}
+          <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}><span className="adm-mc-tag">{m.type}</span><span className="adm-mc-tag">{m.city}</span></div>
+        </div>
+        <div className="row wrap-r" style={{ gap: '.35rem' }}><Chip kind={statusKind(m.status)}>{m.status}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div>
+      </div>
+      <div className="adm-mc-specs">
+        <div className="adm-mc-spec"><span>Monthly Rate</span><strong>{fmtMoney(m.monthly_rate)}/mo</strong></div>
+        <div className="adm-mc-spec"><span>Year</span><strong>{m.year || '-'}</strong></div>
+        <div className="adm-mc-spec"><span>Reg No.</span><strong>{m.reg_number || '-'}</strong></div>
+        <div className="adm-mc-spec"><span>Serial No.</span><strong>{m.serial_number || '-'}</strong></div>
+      </div>
+      {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
+      {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="View uploaded document" className="btn small" onClick={() => openDoc('machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
+      {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
+        const baseKind = p.kind.replace('_pending', '');
+        return <div key={`upd-${p.id}`} className="row between" style={{ gap: '.45rem', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
+          <span className="small"><strong>{baseKind.toUpperCase()}</strong> update pending</span>
+          <div className="row" style={{ gap: '.35rem' }}>
+            <button type="button" className="btn primary small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { equipment_id: m.id, kind: baseKind } }); const [updated] = await db.from('equipment_proofs').update({ kind: baseKind }, { eq: { id: p.id } }); if (!updated) return; await audit(me, 'approve_doc_update', m.id); notify(m.owner_id, 'Your machine document update was approved.'); reload?.(); }}>Approve</button>
+            <button type="button" className="btn small" onClick={async () => { const [removed] = await db.from('equipment_proofs').delete({ eq: { id: p.id } }); if (!removed) return; await audit(me, 'reject_doc_update', m.id); notify(m.owner_id, 'Your machine document update was declined.'); reload?.(); }}>Reject</button>
+          </div>
+        </div>;
+      })}
+      <div className="adm-mc-footer">
+        <FileAdder m={m} me={me} />
+        {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin)) && <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
+          <div className="row wrap-r" style={{ gap: '.45rem' }}>
+            {review && <>
+              <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>
+              <input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => { setWhy((current) => ({ ...current, [m.id]: e.target.value })); if (whyErr[m.id]) setWhyErr((current) => ({ ...current, [m.id]: '' })); }} style={{ flex: 1, minWidth: 150, minHeight: 40 }} />
+              <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
+            </>}
+            {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
+          </div>
+          {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
+        </div>}
+      </div>
+    </article>
+  );
+}
+
 export function Machines({ me, highlightedRequest }) {
   const { rows: all, reload } = useRows('equipment', { order: ['created_at', false] });
   const { rows: photos } = useRows('equipment_photos');
@@ -380,9 +433,9 @@ export function Machines({ me, highlightedRequest }) {
         <h1 style={{ margin: 0 }}>Machine requests</h1>
         <button className="btn primary small" onClick={() => setAdding(true)}>+ Add machine for an owner</button>
       </div>
-      {pending.length === 0 ? <Empty /> : pending.map((m) => <Card key={m.id} m={m} review />)}
+      {pending.length === 0 ? <Empty /> : pending.map((m) => <MachineCard key={m.id} m={m} review photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
       <h2>Other machines</h2>
-      {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <Card key={m.id} m={m} />)}
+      {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <MachineCard key={m.id} m={m} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
       {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machine added to the vendor’s account.'); }} />}
     </div>
   );
