@@ -6,8 +6,17 @@ import { isStandalone } from './install.js';
 
 // Installed apps keep their session across launches in a separate storage namespace.
 export const trustedNow = () => false;
+const tabId = () => {
+  const key = 'rigr_browser_tab_id';
+  try {
+    let id = window.sessionStorage.getItem(key);
+    if (!id) { id = crypto.randomUUID(); window.sessionStorage.setItem(key, id); }
+    return id;
+  } catch { return 'memory-tab'; }
+};
 const sessionStorageTarget = () => isStandalone() ? window.localStorage : window.sessionStorage;
-const sessionKey = (key) => isStandalone() ? `rigr-installed:${key}` : key;
+const sessionKey = (key) => isStandalone() ? `rigr-installed:${key}` : `rigr-browser:${tabId()}:${key}`;
+const sessionMaxAge = () => isStandalone() ? 10 * 365 * 86400 : 3 * 86400;
 const cookieName = (key, index = '') => `rigr_auth_${encodeURIComponent(sessionKey(key))}${index}`;
 const cookieMetaName = (key) => cookieName(key, '_count');
 const readCookie = (name) => document.cookie.split('; ').find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) || null;
@@ -27,8 +36,9 @@ const cookieStorage = {
     const chunkSize = 3000;
     const chunks = Array.from({ length: Math.ceil(encoded.length / chunkSize) }, (_, index) => encoded.slice(index * chunkSize, (index + 1) * chunkSize));
     const secure = location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${cookieMetaName(key)}=${chunks.length}; Max-Age=2592000; Path=/; SameSite=Lax${secure}`;
-    chunks.forEach((chunk, index) => { document.cookie = `${cookieName(key, index ? String(index) : '')}=${chunk}; Max-Age=2592000; Path=/; SameSite=Lax${secure}`; });
+    const maxAge = sessionMaxAge();
+    document.cookie = `${cookieMetaName(key)}=${chunks.length}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`;
+    chunks.forEach((chunk, index) => { document.cookie = `${cookieName(key, index ? String(index) : '')}=${chunk}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`; });
     try { sessionStorageTarget().removeItem(sessionKey(key)); } catch { /* optional legacy storage */ }
   },
   removeItem: (key) => {
@@ -114,6 +124,22 @@ async function callFn(name, body) {
   return json;
 }
 
+async function registerSessionClient() {
+  const res = await fetch(`${FN}/session-policy`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await authHeader()),
+      'X-Rigr-Client': isStandalone() ? 'installed' : 'browser',
+    },
+  });
+  const raw = await res.text();
+  const json = raw ? JSON.parse(raw) : null;
+  if (!res.ok) throw Object.assign(new Error(json?.error || 'Could not verify your session.'), { code: json?.code });
+  return json;
+}
+
 const urlCache = new Map();
 const rtListeners = new Map(); // table -> Set<cb>
 let rtChannels = new Map(); // table -> RealtimeChannel (one shared channel per table app-wide)
@@ -132,6 +158,7 @@ export const supa = {
   mode: 'supabase',
   auth: {
     async getSession() { const { data } = await sb.auth.getSession(); return data.session; },
+    async registerSessionClient() { return registerSessionClient(); },
     async sessionDeadline() {
       const { data, error } = await sb.rpc('rigr_current_session_deadline');
       if (error?.code === 'PT401') return null;

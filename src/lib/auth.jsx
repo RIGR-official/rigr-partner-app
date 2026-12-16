@@ -23,6 +23,7 @@ export function AuthProvider({ children }) {
     let deadline = null;
     if (db.mode !== 'demo') {
       try {
+        await db.auth.registerSessionClient();
         const token = session.access_token;
         if (!recheck && token && verifiedDeadline.current?.token === token && Date.parse(verifiedDeadline.current.deadline) > Date.now()) {
           deadline = verifiedDeadline.current.deadline;

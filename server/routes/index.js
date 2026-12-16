@@ -12,6 +12,7 @@ import * as passwordLogin from './password-login.js';
 import * as post from './post.js';
 import * as pushConfirmation from './push-confirmation.js';
 import * as removeUser from './remove-user.js';
+import * as sessionPolicy from './session-policy.js';
 import * as sendOtp from './send-otp.js';
 import * as teaser from './teaser.js';
 import * as translate from './translate.js';
@@ -25,7 +26,7 @@ export default {
   'auth-email': authEmail,
   'create-admin': createAdmin, 'create-vendor': createVendor, digest, 'doc-url': docUrl, 'edit-message': editMessage,
   'health-alert': healthAlert, moderate, notify, 'notification-worker': notificationWorker,
-  'password-login': passwordLogin,
+  'password-login': passwordLogin, 'session-policy': sessionPolicy,
   'push-confirmation': pushConfirmation, 'remove-user': removeUser,
   post, 'send-otp': sendOtp, teaser, translate,
   'translate-interface': translateInterface, 'update-vendor': updateVendor,
