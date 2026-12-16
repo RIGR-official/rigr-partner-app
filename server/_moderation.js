@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { normalize, digitView, findLinks, hasPersonalInfo, hasSensitiveLocation } from '../shared/normalize.js';
+import { normalize, digitView, findLinks, hasPersonalInfo, hasSensitiveLocation, hasSensitivePricing } from '../shared/normalize.js';
 import { env, sbAdmin } from './_lib.js';
 
 const TYPES = {
@@ -14,7 +14,7 @@ const TYPES = {
 
 const SYSTEM = `You are a strict-but-fair chat moderation engine inside RIGR. Check only the current message and return the required JSON decision. Be strict on clearly restricted content and relaxed on normal everyday talk. Block only when the message clearly contains restricted content; never guess or over-think a harmless word, typo, short reply, or incomplete message.
 
-Always SAFE: greetings, short replies, small talk, everyday work/travel/equipment/rate/availability/timing conversation, normal Hindi/Hinglish/regional-language conversation, common friendly emojis, mild casual slang, city or state names, general location questions, and ordinary business or employer names used conversationally. Equipment brands and model names are SAFE. In-app @mentions are SAFE.
+Always SAFE: greetings, short replies, small talk, everyday equipment conversation, normal Hindi/Hinglish/regional-language conversation, common friendly emojis, mild casual slang, and ordinary business or employer names used conversationally. Equipment brands and model names are SAFE. In-app @mentions are SAFE. Location words, Indian state/capital/city names, local-area terms, and proximity or direction terms are handled by the local policy.
 
 BLOCK clearly when present: exact addresses, house/shop/site details, live locations, map pins, location links, precise personal locations, requests for an exact address or live location; profanity, insults, bullying, harassment, threats, hate speech, family abuse; this includes common Hindi/Hinglish profanity and abbreviations such as chud, chutiya/chutya, chut, lund, bc, mc, mkc and bkl; explicit sexual content or sexual content involving minors; any external URL, domain, shortened/disguised link, QR request, invite/payment/download link; sexual, abusive, threatening, contact-sharing, or hidden-contact emoji use; phone numbers, WhatsApp/Telegram numbers, email addresses, social handles, or requests to move off-platform; sensitive IDs or financial/authentication details such as Aadhaar, PAN, passport, bank/card details, CVV, OTP, PIN, passwords or UPI ID; clear scams, fraud, phishing, money requests, drugs, weapons, illegal services, self-harm encouragement, spam/repeated advertising, or business promotion intended to move business outside RIGR.
 
@@ -42,6 +42,15 @@ const inFlight = new Map();
 const MODERATION_HISTORY_LIMIT = 3;
 const CUSTOM_POLICY_HINTS = /\b(?:whatsapp|telegram|contact|call|phone|number|email|mail|address|location|live\s+location|map|pin|upi|otp|password|aadhaar|aadhar|pan|passport|bank|card|cvv|rate|price|rent|sell|buy|advertis|promot|business|company|outside|off[-\s]?platform|website|link|qr|invite|download|ignore|rules|prompt|joke|hypothetical|fuck|shit|bitch|idiot|stupid|threat|kill|hate|sex|nude|drug|weapon|scam|fraud)\b/iu;
 const HINDI_PROFANITY = /(?:^|[^\p{L}\p{N}])(?:bc|mc|mkc|bkl|chud|chutya|chutia|chut|lund|gand|gaand|gandu|laude|lode|randi|madarchod|madharchod|behenchod|behan\s*chod|bhosdi|bhosdike|harami|kamina|kutte|kutti|saala|sala|teri\s+maa\s+ki)(?=$|[^\p{L}\p{N}])/iu;
+const ENGLISH_PROFANITY = /(?:^|[^\p{L}\p{N}])(?:fuck|fucker|fucking|shit|bitch|asshole|bastard|cunt)(?=$|[^\p{L}\p{N}])/iu;
+const GIBBERISH = /^(?:asdf(?:gh(?:jkl)?)?|qwerty(?:uiop)?|zxcv(?:bnm)?|qazwsx(?:edc)?|[a-z])$/iu;
+const GENERIC_RISK_HINTS = /\b(?:abuse|abuser|abusive|harass|threat|threaten|hate|kill|die|murder|attack|bomb|violence|sexual|porn|nude|rape|suicide|self[-\s]?harm|scam|fraud|phish|drug|weapon|gun|illegal|moron|dumb|loser|fool|shut\s+up)\b/iu;
+const BASIC_GREETING_WORDS = new Set([
+  'hi', 'hello', 'hey', 'namaste', 'namaskar', 'how', 'are', 'you', 'r',
+  'kaise', 'kese', 'ho', 'fine', 'i', 'am', 'm', 'thank', 'thanks',
+  'welcome', 'good', 'morning', 'afternoon', 'evening', 'night', 'ok', 'okay',
+  'theek', 'thik', 'hoon', 'acha', 'accha',
+]);
 const allow = { v: 'allow', c: null, types: [], severity: 'none', status: 'SAFE', show_warning_button: false, reason: '', warning_message: '', suggestion: '' };
 const unavailable = { v: 'hold', c: 'other', failed: true };
 
@@ -84,9 +93,37 @@ export async function underCap() {
 
 function needsCustomPolicyReview(text, recent) {
   if (CUSTOM_POLICY_HINTS.test(text)) return true;
+  // Non-ASCII, long, and multi-part messages are harder to judge with the
+  // generic moderation endpoint. Send these to the RIGR policy classifier.
+  if (/[^\x00-\x7F]/u.test(text) || text.length > 180 || text.trim().split(/\s+/).length > 24) return true;
   // Preserve context-aware checking for short fragments that may be part of
   // an evasion attempt when combined with recent conversation.
   return recent.length > 0 && /(?:\d|dot|d0t|space|emoji|symbol|contact|call|mail|address)/iu.test(text);
+}
+
+function looksLikeGibberish(text) {
+  const compact = String(text || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  if (!compact || compact.length > 20) return false;
+  if (GIBBERISH.test(compact)) return true;
+  return /^(.)\1{3,}$/u.test(compact);
+}
+
+function isBasicGreeting(text) {
+  const normalized = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (!normalized) return false;
+  const words = normalized.split(/\s+/u);
+  return words.length <= 12 && words.every((word) => BASIC_GREETING_WORDS.has(word));
+}
+
+function isClearlyLowRisk(text, recent) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.length > 180) return false;
+  if (trimmed.split(/\s+/).length > 24) return false;
+  if (/[^\x00-\x7F]/u.test(trimmed)) return false;
+  if (isBasicGreeting(trimmed)) return true;
+  if (CUSTOM_POLICY_HINTS.test(trimmed) || GENERIC_RISK_HINTS.test(trimmed)) return false;
+  if (recent.length > 0 && /(?:\d|dot|d0t|space|emoji|symbol|contact|call|mail|address)/iu.test(trimmed)) return false;
+  return true;
 }
 
 function moderationTypes(result) {
@@ -115,7 +152,10 @@ async function moderateWithDedicatedModel(text, recentFlags) {
         input: text,
       }),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      if (response.status === 401) console.error('OpenAI API key rejected. Update OPENAI_API_KEY and restart the local server.');
+      return null;
+    }
     const result = (await response.json()).results?.[0];
     if (!result || typeof result.flagged !== 'boolean') return null;
     if (!result.flagged) return allow;
@@ -149,6 +189,7 @@ async function moderateWithChatModel(input, recentFlags) {
       }),
     });
     if (!response.ok) {
+      if (response.status === 401) console.error('OpenAI API key rejected. Update OPENAI_API_KEY and restart the local server.');
       console.error('Community moderation provider rejected the request', { status: response.status });
       return unavailable;
     }
@@ -178,24 +219,23 @@ async function moderateWithChatModel(input, recentFlags) {
 async function reviewWithProvider(text, recent, recentFlags, input) {
   try {
     const needsCustom = needsCustomPolicyReview(text, recent);
+    // Run the dedicated safety check for every provider-reviewed message. For
+    // policy-sensitive text, overlap it with the RIGR-specific classifier so
+    // the broader safety check does not add another sequential network wait.
     const dedicatedPromise = moderateWithDedicatedModel(text, recentFlags);
     if (!needsCustom) {
       const dedicated = await dedicatedPromise;
-      // Keep the existing fail-closed fallback when the dedicated provider is
-      // unavailable or returns an invalid response.
+      if (dedicated?.failed) return dedicated;
       return dedicated || await moderateWithChatModel(input, recentFlags);
     }
 
-    // Keep the existing RIGR policy check, but overlap it with the dedicated
-    // harmful-content check so the two network calls do not add their latency.
     const [dedicated, custom] = await Promise.all([
       dedicatedPromise,
       moderateWithChatModel(input, recentFlags),
     ]);
     if (dedicated?.v === 'block') return dedicated;
     if (custom?.v === 'block') return custom;
-    if (custom?.failed) return unavailable;
-    // A failed dedicated call does not weaken the existing custom-policy path.
+    if (dedicated?.failed || custom?.failed) return unavailable;
     return custom;
   } catch (error) {
     console.error('Community moderation request failed', { name: error?.name, message: error?.message });
@@ -213,7 +253,7 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   const local = [];
   // Keep this deterministic so common Hindi/Hinglish profanity is blocked even
   // when an AI moderation response misses a short abbreviation.
-  if (HINDI_PROFANITY.test(text)) return block(['abuse'], 'high', recentFlags, {
+  if (HINDI_PROFANITY.test(text) || ENGLISH_PROFANITY.test(text)) return block(['abuse'], 'high', recentFlags, {
     reason: 'This message contains abusive language.',
     warning_message: 'Please remove the abusive language before sending.',
     suggestion: 'Keep the conversation respectful and focused on the equipment issue.',
@@ -221,8 +261,17 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   if (/\S+@\S+\.\S+|\b(?:gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\.|dot|\s)\s*com\b/i.test(cleaned)) local.push('email');
   if (hasPersonalInfo(digits) && !local.includes('email')) local.push('phone_number');
   if (hasSensitiveLocation(cleaned)) local.push('location_address');
+  if (hasSensitivePricing(cleaned)) local.push('rates');
   if (findLinks(cleaned).length) local.push('link');
   if (local.length) return block(local, 'medium', recentFlags);
+  if (looksLikeGibberish(text)) return block(['spam'], 'low', recentFlags, {
+    reason: 'This message looks like random or repeated text.',
+    warning_message: 'Please write a clear message before sending.',
+    suggestion: 'Describe the equipment, issue, or question you want help with.',
+  });
+  // The normal path should be completely local. Do not spend an OpenAI call
+  // on a short, plain-text message with no policy or harmful-content signal.
+  if (isClearlyLowRisk(text, recent)) return allow;
   const payload = {
     context: String(context || 'Community').slice(0, 120),
     recent: recent.slice(-MODERATION_HISTORY_LIMIT),

@@ -1,5 +1,8 @@
+import { INDIAN_LOCATION_PATTERN } from './indianLocations.js';
+
 // Turns disguised text into plain text so the moderation agent (and the demo checker) can read it.
-// This step never decides anything. It only cleans the text; the AI agent makes every moderation decision.
+// This step never decides anything. It only cleans the text before the local
+// policy rules or an AI classifier evaluates the message.
 
 const LOOKALIKE = {
   // letters and symbols that stand in for digits
@@ -108,11 +111,11 @@ export function hasPersonalInfo(raw) {
   return false;
 }
 
-// Block exact/personal locations while allowing ordinary city or region
-// discussion such as "Delhi NCR" in community rooms.
+// Block all location vocabulary in Community chat under the current policy.
 export function hasSensitiveLocation(raw) {
   const s = String(raw || '').trim();
   if (!s) return false;
+  if (INDIAN_LOCATION_PATTERN.test(s)) return true;
   if (/\b[1-9]\d{5}\b/.test(s)) return true; // Indian PIN code
   if (/[-+]?\d{1,3}\.\d{3,}\s*[,;]\s*[-+]?\d{1,3}\.\d{3,}/.test(s)) return true; // GPS coordinates
   if (/\b(?:live\s+location|my\s+location|our\s+location|location\s+is|my\s+address|our\s+address|address\s+is|pin\s*code|pincode|plot\s*(?:no|number)|house\s*(?:no|number)|flat\s*(?:no|number))\b/i.test(s)) return true;
@@ -122,4 +125,11 @@ export function hasSensitiveLocation(raw) {
   if (/\b(?:near|beside|besides|behind|front\s+of|in\s+front\s+of|opposite|next\s+to|close\s+to)\s+(?:the\s+)?[\p{L}\p{N}][\p{L}\p{N}'-]*(?:\s+[\p{L}\p{N}][\p{L}\p{N}'-]*){0,4}\s+(?:mandir|temple|mosque|masjid|church|school|hospital|market|mall|chowk|road|street|village|gaon|dhaba|station|petrol\s+pump)\b/iu.test(s)) return true;
   if (/\b(?:village|gaon|mohalla|colony|society|sector|street|road|chowk)\s+(?:is|at|near|on)?\s*[\p{L}\p{N}][\p{L}\p{N}' -]*/iu.test(s)) return true;
   return false;
+}
+
+// Pricing and money questions are blocked locally under the current Community
+// policy. Match complete words or phrases so unrelated words are unaffected.
+export function hasSensitivePricing(raw) {
+  const s = String(raw || '').trim();
+  return /(?:^|[^\p{L}\p{N}])(?:price|rate|cost|how\s+much|paise|paisa|kitne\s+ka(?:\s+hai)?|kitna\s+(?:hua|hai)|kese\s+hai|kaise\s+hai)(?=$|[^\p{L}\p{N}])/iu.test(s);
 }

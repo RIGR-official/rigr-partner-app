@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { BackBtn, Brand, DemoFlag } from '../../components/ui.jsx';
 import { db } from '../../lib/db.js';
 import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
+import { t, useLang } from '../../lib/i18n.js';
 
 export function AdminAuthFrame({ title, subtitle, children }) {
+  useLang();
   return (
     <div className="auth-page">
       <DemoFlag />
@@ -12,11 +14,11 @@ export function AdminAuthFrame({ title, subtitle, children }) {
       <main className="staff-signin">
         <div className="staff-signin-shell">
           <div className="staff-signin-intro">
-            <h1>{title}</h1>
-            <p>{subtitle}</p>
+            <h1>{t(title)}</h1>
+            <p>{t(subtitle)}</p>
           </div>
           {children}
-          <footer className="staff-signin-footer"><span>Encrypted Session</span><Link to="/login">Vendor Login</Link></footer>
+          <footer className="staff-signin-footer"><span>{t('Encrypted Session')}</span><Link to="/login">{t('Vendor Login')}</Link></footer>
         </div>
       </main>
     </div>

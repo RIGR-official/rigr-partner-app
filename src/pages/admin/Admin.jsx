@@ -400,17 +400,17 @@ function TwoStep({ mfa, refresh }) {
       <div className="staff-signin-card stack">
       {enroll ? (
         <div className="stack">
-          <p>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator or similar), then enter the 6-digit code.</p>
-          <img alt="QR code to set up the authenticator app" src={enroll.totp?.qr_code} style={{ width: 200, height: 200, background: '#fff' }} />
-          <p className="small muted">Cannot scan? Enter this key: <code>{enroll.totp?.secret}</code></p>
+          <p>{t('Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator or similar), then enter the 6-digit code.')}</p>
+          <img alt={t('QR code to set up the authenticator app')} src={enroll.totp?.qr_code} style={{ width: 200, height: 200, background: '#fff' }} />
+          <p className="small muted">{t('Cannot scan? Enter this key:')} <code>{enroll.totp?.secret}</code></p>
         </div>
       ) : null}
       <form onSubmit={verify} className="stack">
-        <div><label htmlFor="staff-authenticator-code">6-digit code</label><input id="staff-authenticator-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></div>
+        <div><label htmlFor="staff-authenticator-code">{t('6-digit code')}</label><input id="staff-authenticator-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></div>
         {err && <div className="field-error" role="alert">{err}</div>}
-        <button className="btn primary block" disabled={busy || code.length < 6}>Verify</button>
+        <button className="btn primary block" disabled={busy || code.length < 6}>{t('Verify')}</button>
       </form>
-      <button type="button" className="staff-signin-forgot" onClick={() => db.auth.signOut()}>Use a different account</button>
+      <button type="button" className="staff-signin-forgot" onClick={() => db.auth.signOut()}>{t('Use a different account')}</button>
       </div>
     </AdminAuthFrame>
   );

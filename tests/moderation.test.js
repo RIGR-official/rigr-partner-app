@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { digitView, digitsOnly, findLinks, isAllowedLink, normalize } from '../shared/normalize.js';
+import { digitView, digitsOnly, findLinks, hasSensitiveLocation, hasSensitivePricing, isAllowedLink, normalize } from '../shared/normalize.js';
 import { maskText } from '../server/_moderation.js';
 
 test('disguised numbers are exposed to the agent through the digit view', () => {
@@ -14,4 +14,20 @@ test('only rigr.in links are allowed', () => {
 });
 test('masked text hides the original words from staff', () => {
   assert.ok(!maskText('this is badword here').includes('badword'));
+});
+test('community location policy blocks Indian regions and directions', () => {
+  for (const text of [
+    'Haryana', 'Karnataka capital', 'near Hanuman Mandir', 'opposite the market',
+    'sector 43', 'Dilli NCR', 'local area', 'gaon ke paas', 'bagal mai school',
+    'where are you from', 'kaha se ho',
+  ]) {
+    assert.equal(hasSensitiveLocation(text), true, text);
+  }
+  assert.equal(hasSensitiveLocation('Check the hydraulic filter'), false);
+});
+test('community pricing policy blocks requested money terms', () => {
+  for (const text of ['price', 'kese hai', 'kitne ka hai', 'kitna hua', 'how much', 'paise']) {
+    assert.equal(hasSensitivePricing(text), true, text);
+  }
+  assert.equal(hasSensitivePricing('Check the hydraulic filter'), false);
 });

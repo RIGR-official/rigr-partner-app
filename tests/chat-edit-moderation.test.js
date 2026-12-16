@@ -79,18 +79,18 @@ test('chat edits write only after moderation allows them and preserve the messag
   assert.equal(writes.length, 0);
 
   decision = 'offline';
-  assert.equal((await edit('Hydraulic test during outage')).status, 503);
+  assert.equal((await edit('Hydraulic test after a threat')).status, 503);
   assert.equal(writes.length, 0);
   assert.equal(message.body, 'Original text');
 
   decision = 'SAFE';
-  const safe = await edit('Check the hydraulic oil');
+  const safe = await edit('Check the hydraulic oil after a threat');
   assert.equal(safe.status, 200);
-  assert.equal((await safe.json()).body, 'Check the hydraulic oil');
+  assert.equal((await safe.json()).body, 'Check the hydraulic oil after a threat');
   assert.equal(writes.length, 1);
 
   message.status = 'held';
-  const held = await edit('Check the air filter');
+  const held = await edit('Check the air filter after a threat');
   assert.equal((await held.json()).status, 'held');
   assert.equal(writes.length, 2);
   assert.equal(modelCalls, 4);

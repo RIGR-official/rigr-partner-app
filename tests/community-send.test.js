@@ -12,6 +12,9 @@ const other = randomUUID();
 const count = (n) => new Response(null, { headers: { 'content-range': `*/${n}` } });
 const inserted = () => new Response(null, { status: 201 });
 const unavailable = () => new Response(null, { status: 403 });
+const modelResult = (content) => Response.json({
+  choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(content) } }],
+});
 
 function services(t, options = {}) {
   process.env.SUPABASE_URL = 'https://verification.invalid';
@@ -79,7 +82,9 @@ function services(t, options = {}) {
         return options.offline ? unavailable() : Response.json({ results: [{ flagged: false }] });
       case '/v1/chat/completions':
         events.push('fallback');
-        return unavailable();
+        await options.modelGate;
+        if (options.offline) return unavailable();
+        return modelResult({ status: 'SAFE', violation_type: [], severity: 'none', show_warning_button: false, reason: '', warning_message: '', suggestion: '' });
       default:
         unknown.push(pathname);
         return unavailable();
@@ -99,12 +104,12 @@ test('reply starts independent reads together, then waits for all checks before 
   const { send, events, writes, notifications } = services(t, {
     threadGate: thread.promise, modelGate: model.promise, blockGate: blocks.promise,
   });
-  const result = send({ text: '@Mechanic check the pump', parentId, tagged: [randomUUID()] });
+  const result = send({ text: '@Mechanic is this a hypothetical machine filter example?', parentId, tagged: [randomUUID()] });
   await nextTurn();
   assert.deepEqual([...events].sort(), ['authors', 'flags', 'history', 'limit', 'parent', 'thread']);
   thread.resolve();
   await nextTurn();
-  assert.ok(events.includes('model') && events.includes('blocks'));
+  assert.ok(events.includes('fallback') && events.includes('blocks'));
   assert.equal(writes.length, 0);
   model.resolve();
   await nextTurn();
@@ -147,6 +152,36 @@ test('blocked message is audited and never saved or notified', async (t) => {
   assert.equal(writes.length + notifications.length, 0);
 });
 
+test('ordinary equipment messages use the local path and never call OpenAI', async (t) => {
+  const { send, events, writes } = services(t);
+  assert.equal((await send({ text: 'Check the hydraulic filter' })).status, 200);
+  assert.equal(events.filter((event) => event === 'model' || event === 'fallback').length, 0);
+  assert.equal(writes.length, 1);
+});
+
+test('basic greetings and polite replies use the local path', async (t) => {
+  const { send, events, writes } = services(t);
+  assert.equal((await send({ text: 'hi hello how are you fine thank you' })).status, 200);
+  assert.equal(events.filter((event) => event === 'model' || event === 'fallback').length, 0);
+  assert.equal(writes.length, 1);
+});
+
+test('a greeting with additional policy-sensitive content is reviewed', async (t) => {
+  const { send, events } = services(t);
+  assert.equal((await send({ text: 'hi explain this hypothetical example' })).status, 200);
+  assert.ok(events.includes('model') || events.includes('fallback'));
+});
+
+test('keyboard gibberish is blocked locally without OpenAI', async (t) => {
+  const { send, events, writes } = services(t);
+  const response = await (await send({ text: 'asdfgh' })).json();
+  assert.equal(response.ok, false);
+  assert.equal(response.verdict.v, 'block');
+  assert.equal(response.verdict.c, 'spam');
+  assert.equal(events.filter((event) => event === 'model' || event === 'fallback').length, 0);
+  assert.equal(writes.length, 0);
+});
+
 test('a failed moderation audit prevents saving even an allowed message', async (t) => {
   const { send, writes } = services(t, { auditFailure: true });
   assert.equal((await send()).status, 503);
@@ -169,8 +204,8 @@ test('a machine channel still resolves its thread before loading moderation cont
   const response = await (await send({ threadId: undefined, channel: 'Jcb', text: 'Check the fuel pump' })).json();
   assert.equal(response.threadId, threadId);
   assert.equal(response.message.thread_id, threadId);
-  assert.deepEqual(events.filter((event) => ['thread', 'history', 'model', 'save'].includes(event)),
-    ['thread', 'history', 'model', 'save']);
+  assert.deepEqual(events.filter((event) => ['thread', 'history', 'model', 'fallback', 'save'].includes(event)),
+    ['thread', 'history', 'save']);
 });
 
 test('blocked mentions are filtered before storing the message', async (t) => {
@@ -190,23 +225,23 @@ test('reply to a muted thread saves without notifying the muted user', async (t)
 test('provider outage fails closed and does not cache the failure', async (t) => {
   const options = { offline: true };
   const { send, events, writes } = services(t, options);
-  const text = 'Check for hydraulic leaks';
+  const text = 'Check for hydraulic leaks after a threat report';
   assert.equal((await send({ text })).status, 503);
   assert.ok(events.includes('fallback'));
   assert.equal(writes.length, 0);
   options.offline = false;
   assert.equal((await moderate(text, [{ sender: 'other', text: 'Equipment issue' }], 'Technical')).v, 'allow');
-  assert.equal(events.filter((e) => e === 'model').length, 2);
+  assert.equal(events.filter((e) => e === 'fallback').length, 2);
 });
 
 test('only identical concurrent moderation inputs share provider work', async (t) => {
   const gate = Promise.withResolvers();
   const { events } = services(t, { modelGate: gate.promise });
-  const text = 'Inspect the boom';
+  const text = 'This is a hypothetical example';
   const checks = [moderate(text), moderate(text), moderate(text, [], 'Technical'),
     moderate(text, [], 'Technical', 1), moderate(text, [{ sender: 'other', text: 'New context' }])];
   await nextTurn();
-  assert.equal(events.filter((e) => e === 'model').length, 4);
+  assert.equal(events.filter((e) => e === 'fallback').length, 4);
   gate.resolve();
   assert.ok((await Promise.all(checks)).every((v) => v.v === 'allow'));
 });

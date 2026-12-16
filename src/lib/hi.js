@@ -72,6 +72,19 @@ export const HI = {
   'RIGR staff login': 'RIGR स्टाफ़ लॉगिन',
   'Language': 'भाषा',
 
+  // Admin authentication / two-step verification
+  'Welcome Back, Admin': 'वापस स्वागत है, एडमिन',
+  'Sign In To Manage Your Fleet Network.': 'अपना फ़्लीट नेटवर्क मैनेज करने के लिए साइन इन करें।',
+  'Two-step verification': 'दो-चरणीय सत्यापन',
+  'Set up your authenticator app.': 'अपना ऑथेंटिकेटर ऐप सेट करें।',
+  'Enter the current code from your authenticator app.': 'अपने ऑथेंटिकेटर ऐप का वर्तमान कोड डालें।',
+  'Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator or similar), then enter the 6-digit code.': 'इसे किसी ऑथेंटिकेटर ऐप (Google Authenticator, Microsoft Authenticator या ऐसे ही ऐप) से स्कैन करें, फिर 6 अंकों का कोड डालें।',
+  'QR code to set up the authenticator app': 'ऑथेंटिकेटर ऐप सेट करने के लिए QR कोड',
+  'Cannot scan? Enter this key:': 'स्कैन नहीं कर पा रहे? यह कुंजी डालें:',
+  'Use a different account': 'दूसरे अकाउंट से लॉग इन करें',
+  'Encrypted Session': 'सुरक्षित सेशन',
+  'Vendor Login': 'वेंडर लॉगिन',
+
   // Registration
   'Your business': 'आपका बिज़नेस',
   'Business name': 'बिज़नेस का नाम',

@@ -1,5 +1,6 @@
 // DEMO ONLY. A rough stand-in so the screens can be tried without a backend.
-// In the real app every moderation decision is made by the server AI agent.
+// In the real app the server makes deterministic decisions first and uses AI
+// only for messages that cannot be judged safely with local policy rules.
 import { digitsOnly, squashed, findLinks, normalize, hasSensitiveLocation } from '../../shared/normalize.js';
 
 const PROFANE = ['fuck', 'shit', 'bitch', 'asshole', 'bastard', 'madarchod', 'madharchod', 'behenchod', 'behan chod', 'bhosdi', 'bhosdike', 'chutiya', 'chutia', 'gandu', 'gand', 'gaand', 'harami', 'kamina', 'kutte', 'kutti', 'saala', 'sala', 'chud', 'chutya', 'chut', 'lund', 'laude', 'lode', 'randi', 'bkl', 'mkc', 'bc', 'mc', 'teri maa ki'];
