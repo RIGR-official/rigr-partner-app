@@ -177,11 +177,26 @@ async function moderateWithChatModel(input, recentFlags) {
 
 async function reviewWithProvider(text, recent, recentFlags, input) {
   try {
-    if (!needsCustomPolicyReview(text, recent)) {
-      const fastResult = await moderateWithDedicatedModel(text, recentFlags);
-      if (fastResult) return fastResult;
+    const needsCustom = needsCustomPolicyReview(text, recent);
+    const dedicatedPromise = moderateWithDedicatedModel(text, recentFlags);
+    if (!needsCustom) {
+      const dedicated = await dedicatedPromise;
+      // Keep the existing fail-closed fallback when the dedicated provider is
+      // unavailable or returns an invalid response.
+      return dedicated || await moderateWithChatModel(input, recentFlags);
     }
-    return await moderateWithChatModel(input, recentFlags);
+
+    // Keep the existing RIGR policy check, but overlap it with the dedicated
+    // harmful-content check so the two network calls do not add their latency.
+    const [dedicated, custom] = await Promise.all([
+      dedicatedPromise,
+      moderateWithChatModel(input, recentFlags),
+    ]);
+    if (dedicated?.v === 'block') return dedicated;
+    if (custom?.v === 'block') return custom;
+    if (custom?.failed) return unavailable;
+    // A failed dedicated call does not weaken the existing custom-policy path.
+    return custom;
   } catch (error) {
     console.error('Community moderation request failed', { name: error?.name, message: error?.message });
     return unavailable;
