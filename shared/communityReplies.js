@@ -12,7 +12,7 @@ export function buildReplyTree(messages, sort) {
     : (a, b) => oldestFirst(b, a);
   children.get('root')?.sort(rootOrder);
   for (const [key, rows] of children) {
-    if (key !== 'root') rows.sort(oldestFirst);
+    if (key !== 'root') rows.sort(sort === 'helpful' ? oldestFirst : (a, b) => oldestFirst(b, a));
   }
   return children;
 }

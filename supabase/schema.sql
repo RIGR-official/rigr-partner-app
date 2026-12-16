@@ -171,7 +171,12 @@ $$;
 
 create or replace function enforce_equipment_rules() returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  -- Owners can never set 'live' themselves; they can only submit for review.
+  -- RIGR-created machines do not enter the owner approval queue. Once the
+  -- required files are present, a pending legacy/admin submission is live.
+  if coalesce(new.added_by_admin, false) and new.status = 'pending' then
+    new.status := 'live';
+    new.review_note := null;
+  end if;
   if new.status in ('live','pending') and not equipment_ready(new.id) then
     raise exception 'A machine needs 3 photos, a rate and proof of ownership first';
   end if;

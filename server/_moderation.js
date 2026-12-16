@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { normalize, digitView, findLinks, hasPersonalInfo, hasSensitiveLocation, hasSensitivePricing } from '../shared/normalize.js';
 import { env, sbAdmin } from './_lib.js';
+import { hasIndianGeography } from './_indiaLocationPolicy.js';
 
 const TYPES = {
   phone_number: 'contact', email: 'contact', personal_id: 'contact', social_handle: 'contact',
@@ -14,7 +15,7 @@ const TYPES = {
 
 const SYSTEM = `You are a strict-but-fair chat moderation engine inside RIGR. Check only the current message and return the required JSON decision. Be strict on clearly restricted content and relaxed on normal everyday talk. Block only when the message clearly contains restricted content; never guess or over-think a harmless word, typo, short reply, or incomplete message.
 
-Always SAFE: greetings, short replies, small talk, everyday equipment conversation, normal Hindi/Hinglish/regional-language conversation, common friendly emojis, mild casual slang, and ordinary business or employer names used conversationally. Equipment brands and model names are SAFE. In-app @mentions are SAFE. Location words, Indian state/capital/city names, local-area terms, and proximity or direction terms are handled by the local policy.
+Always SAFE: greetings, short replies, small talk, everyday equipment conversation, normal Hindi/Hinglish/regional-language conversation, common friendly emojis, mild casual slang, and ordinary business or employer names used conversationally. Equipment brands and model names are SAFE. In-app @mentions are SAFE. Location words, Indian state/capital/city names, local-area terms, and proximity or direction terms are handled by the local policy. When this request reaches you, inspect the complete message for any location: states, districts, cities, towns, villages, colonies, neighbourhoods, landmarks, addresses, localities, misspellings, transliterations, mixed scripts, and disguised or spaced text. Do not require the location to be in a dictionary. A message that says a person or machine is from, in, at, near, available in, located in, or working in a place is BLOCKED even when the place is unfamiliar.
 
 BLOCK clearly when present: exact addresses, house/shop/site details, live locations, map pins, location links, precise personal locations, requests for an exact address or live location; profanity, insults, bullying, harassment, threats, hate speech, family abuse; this includes common Hindi/Hinglish profanity and abbreviations such as chud, chutiya/chutya, chut, lund, bc, mc, mkc and bkl; explicit sexual content or sexual content involving minors; any external URL, domain, shortened/disguised link, QR request, invite/payment/download link; sexual, abusive, threatening, contact-sharing, or hidden-contact emoji use; phone numbers, WhatsApp/Telegram numbers, email addresses, social handles, or requests to move off-platform; sensitive IDs or financial/authentication details such as Aadhaar, PAN, passport, bank/card details, CVV, OTP, PIN, passwords or UPI ID; clear scams, fraud, phishing, money requests, drugs, weapons, illegal services, self-harm encouragement, spam/repeated advertising, or business promotion intended to move business outside RIGR.
 
@@ -41,6 +42,7 @@ const cache = new Map();
 const inFlight = new Map();
 const MODERATION_HISTORY_LIMIT = 3;
 const CUSTOM_POLICY_HINTS = /\b(?:whatsapp|telegram|contact|call|phone|number|email|mail|address|location|live\s+location|map|pin|upi|otp|password|aadhaar|aadhar|pan|passport|bank|card|cvv|rate|price|rent|sell|buy|advertis|promot|business|company|outside|off[-\s]?platform|website|link|qr|invite|download|ignore|rules|prompt|joke|hypothetical|fuck|shit|bitch|idiot|stupid|threat|kill|hate|sex|nude|drug|weapon|scam|fraud)\b/iu;
+const LOCATION_CONTEXT_HINT = /\b(?:i\s*(?:am|'m)|we\s+are|from|located|available|working|machine|equipment|here)\b[\s\S]{0,40}\b(?:in|at|near|from|around|beside)\b/iu;
 const HINDI_PROFANITY = /(?:^|[^\p{L}\p{N}])(?:bc|mc|mkc|bkl|chud|chutya|chutia|chut|lund|gand|gaand|gandu|laude|lode|randi|madarchod|madharchod|behenchod|behan\s*chod|bhosdi|bhosdike|harami|kamina|kutte|kutti|saala|sala|teri\s+maa\s+ki)(?=$|[^\p{L}\p{N}])/iu;
 const ENGLISH_PROFANITY = /(?:^|[^\p{L}\p{N}])(?:fuck|fucker|fucking|shit|bitch|asshole|bastard|cunt)(?=$|[^\p{L}\p{N}])/iu;
 const GIBBERISH = /^(?:asdf(?:gh(?:jkl)?)?|qwerty(?:uiop)?|zxcv(?:bnm)?|qazwsx(?:edc)?|[a-z])$/iu;
@@ -51,6 +53,11 @@ const BASIC_GREETING_WORDS = new Set([
   'welcome', 'good', 'morning', 'afternoon', 'evening', 'night', 'ok', 'okay',
   'theek', 'thik', 'hoon', 'acha', 'accha',
 ]);
+const DISGUISED_POLICY_WORD = /(?:h\s*[0o]\s*u\s*s\s*e|f\s*l\s*a\s*t|p\s*l\s*[0o]\s*t|s\s*h\s*[0o]\s*p|[0o]\s*f\s*f\s*i\s*c\s*e|s\s*i\s*t\s*e|p\s*i\s*n\s*c\s*[0o]\s*d\s*e)/iu;
+const ADDRESS_NUMBER = /\b(?:house|flat|plot|shop|office|site|room|h(?:ouse)?\s*no|plot\s*no|flat\s*no|shop\s*no|office\s*no|site\s*no)\s*[-#.:]?\s*[a-z0-9]{1,8}\b/iu;
+const SECTOR_LOCATION = /\b(?:sec|sect|sectr|secor|sektor|sector)\s*[-#.:]?\s*(?:\d{1,4})?\b/iu;
+const PROXIMITY_LANDMARK = /\b(?:near|nearby|opposite|behind|beside|besides|next\s+to|in\s+front\s+of|front\s+of|close\s+to)\b\s+(?:the\s+)?[\p{L}\p{N}][\p{L}\p{N}'-]*(?:\s+[\p{L}\p{N}][\p{L}\p{N}'-]*){0,7}/iu;
+const LOCATION_LINK = /(?:google\.[^\s/]+\/maps|maps\.google\.[^\s/]+|maps\.app\.goo\.gl|goo\.gl\/maps|maps\.apple\.com)/iu;
 const allow = { v: 'allow', c: null, types: [], severity: 'none', status: 'SAFE', show_warning_button: false, reason: '', warning_message: '', suggestion: '' };
 const unavailable = { v: 'hold', c: 'other', failed: true };
 
@@ -92,7 +99,7 @@ export async function underCap() {
 }
 
 function needsCustomPolicyReview(text, recent) {
-  if (CUSTOM_POLICY_HINTS.test(text)) return true;
+  if (CUSTOM_POLICY_HINTS.test(text) || LOCATION_CONTEXT_HINT.test(text)) return true;
   // Non-ASCII, long, and multi-part messages are harder to judge with the
   // generic moderation endpoint. Send these to the RIGR policy classifier.
   if (/[^\x00-\x7F]/u.test(text) || text.length > 180 || text.trim().split(/\s+/).length > 24) return true;
@@ -121,7 +128,7 @@ function isClearlyLowRisk(text, recent) {
   if (trimmed.split(/\s+/).length > 24) return false;
   if (/[^\x00-\x7F]/u.test(trimmed)) return false;
   if (isBasicGreeting(trimmed)) return true;
-  if (CUSTOM_POLICY_HINTS.test(trimmed) || GENERIC_RISK_HINTS.test(trimmed)) return false;
+  if (CUSTOM_POLICY_HINTS.test(trimmed) || LOCATION_CONTEXT_HINT.test(trimmed) || GENERIC_RISK_HINTS.test(trimmed)) return false;
   if (recent.length > 0 && /(?:\d|dot|d0t|space|emoji|symbol|contact|call|mail|address)/iu.test(trimmed)) return false;
   return true;
 }
@@ -260,9 +267,10 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   });
   if (/\S+@\S+\.\S+|\b(?:gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\.|dot|\s)\s*com\b/i.test(cleaned)) local.push('email');
   if (hasPersonalInfo(digits) && !local.includes('email')) local.push('phone_number');
-  if (hasSensitiveLocation(cleaned)) local.push('location_address');
+  if (hasSensitiveLocation(cleaned) || hasIndianGeography(cleaned) || ADDRESS_NUMBER.test(cleaned) || SECTOR_LOCATION.test(cleaned) || DISGUISED_POLICY_WORD.test(text) || PROXIMITY_LANDMARK.test(cleaned)) local.push('location_address');
   if (hasSensitivePricing(cleaned)) local.push('rates');
-  if (findLinks(cleaned).length) local.push('link');
+  if (LOCATION_LINK.test(cleaned)) local.push('location_address');
+  else if (findLinks(cleaned).length) local.push('link');
   if (local.length) return block(local, 'medium', recentFlags);
   if (looksLikeGibberish(text)) return block(['spam'], 'low', recentFlags, {
     reason: 'This message looks like random or repeated text.',

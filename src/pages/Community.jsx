@@ -627,7 +627,9 @@ function Thread() {
   const nav = useNavigate();
   const { profile, isAdmin } = useAuth();
   const authors = useAuthors();
-  const [sort, setSort] = useState('helpful');
+  // Community chat opens with the newest messages at the top. Users can still
+  // switch to the helpful ranking when they want the best technical answer.
+  const [sort, setSort] = useState('new');
   const [q, setQ] = useState('');
   const threadFilter = roomId ? { id: threadId, room_id: roomId } : { id: threadId };
   const { rows: ths, error: threadError, reload: reloadThread } = useRows(tbl.threads, { eq: threadFilter }, [roomId, threadId], true, 'id');

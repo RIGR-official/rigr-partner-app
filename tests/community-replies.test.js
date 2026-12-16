@@ -29,3 +29,14 @@ test('a parent that cannot be read does not trigger repeated fetches', async () 
   assert.deepEqual(requests, [['hidden']]);
   assert.deepEqual(parents, []);
 });
+
+test('newest chat messages are ordered before older messages', () => {
+  const tree = buildReplyTree([
+    { id: 'old', parent_id: null, created_at: '2026-01-01T10:00:00.000Z' },
+    { id: 'new', parent_id: null, created_at: '2026-01-01T12:00:00.000Z' },
+    { id: 'old-reply', parent_id: 'new', created_at: '2026-01-01T12:01:00.000Z' },
+    { id: 'new-reply', parent_id: 'new', created_at: '2026-01-01T12:02:00.000Z' },
+  ], 'new');
+  assert.deepEqual(tree.get('root').map((row) => row.id), ['new', 'old']);
+  assert.deepEqual(tree.get('new').map((row) => row.id), ['new-reply', 'old-reply']);
+});

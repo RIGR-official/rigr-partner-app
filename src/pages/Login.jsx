@@ -62,7 +62,7 @@ export default function Login() {
         <div className="staff-signin-shell">
         <div className="staff-signin-intro">
           <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
-          <p>{method === 'email' ? 'Sign In To Manage Equipment & Bookings.' : !sent ? 'Verify Your Mobile Number By SMS.' : `Code sent to +${normMobile(mobile)}`}</p>
+          <p>{method === 'email' ? 'Sign In To Manage Equipment & Bookings.' : !sent ? 'Verify your mobile number on WhatsApp.' : `WhatsApp code sent to +${normMobile(mobile)}`}</p>
         </div>
         <div className="staff-signin-card stack">
           {sessionError && <div className="field-error" role="alert">

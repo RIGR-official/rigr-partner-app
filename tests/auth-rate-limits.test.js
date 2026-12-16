@@ -15,13 +15,13 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
 
   const scopes = [];
   let deliveries = 0;
-  let smsDeliveries = 0;
+  let whatsappDeliveries = 0;
   let reviewClaims = 0;
   let now = 0;
   const previousSend = new Map();
-  process.env.TWILIO_ACCOUNT_SID = 'AC123';
-  process.env.TWILIO_AUTH_TOKEN = 'test-token';
-  process.env.TWILIO_FROM_NUMBER = '+15551234567';
+  process.env.WHATSAPP_PHONE_NUMBER_ID = 'AC123';
+  process.env.WHATSAPP_TOKEN = 'test-token';
+  process.env.WHATSAPP_OTP_TEMPLATE = 'rigr_otp';
   const ownerId = 'a0000000-0000-0000-0000-000000000001';
   const sessionId = 'a0000000-0000-0000-0000-000000000002';
   t.mock.method(globalThis, 'fetch', async (input, init) => {
@@ -47,9 +47,9 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
       return Response.json(wait);
     }
     if (pathname === '/rest/v1/otp_codes') return new Response(null, { status: 201 });
-    if (hostname === 'api.twilio.com') {
-      assert.equal(new URLSearchParams(init.body).get('To'), '+919876543210');
-      smsDeliveries++;
+    if (hostname === 'graph.facebook.com') {
+      assert.equal(body.to, '919876543210');
+      whatsappDeliveries++;
       return Response.json({});
     }
     if (pathname === '/v3/smtp/email') {
@@ -91,22 +91,22 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
 
   for (const time of [0, 30, 60]) {
     now = time;
-    const sms = await submit('send-otp', { mobile: '9876543210' });
-    assert.equal(sms.status, 200);
+    const otp = await submit('send-otp', { mobile: '9876543210' });
+    assert.equal(otp.status, 200);
     assert.equal((await callHook(`signed-event-${time}`)).statusCode, 200);
   }
 
   now = 89;
-  const earlySms = await submit('send-otp', { mobile: '9876543210' });
-  assert.equal(earlySms.status, 429);
-  assert.equal(earlySms.headers.get('retry-after'), '1');
+  const earlyOtp = await submit('send-otp', { mobile: '9876543210' });
+  assert.equal(earlyOtp.status, 429);
+  assert.equal(earlyOtp.headers.get('retry-after'), '1');
   const emailLimited = await callHook('signed-event-early');
   assert.equal(emailLimited.statusCode, 429);
   assert.match(emailLimited.body.error.message, /wait 30 seconds/);
   assert.equal(reviewClaims, 1);
   assert.deepEqual(new Set(scopes), new Set(['email_otp', 'sms_otp']));
   assert.equal(deliveries, 3);
-  assert.equal(smsDeliveries, 3);
+  assert.equal(whatsappDeliveries, 3);
 });
 
 test('SMS verification delegates validity and attempt counting to a single database operation', async (t) => {

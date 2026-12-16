@@ -42,7 +42,7 @@ With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `lo
 - **Membership Benefits (`/app/parking`):** Book complimentary parking bays at RIGR yards, request vetted operators, and request complimentary technician/expert service visits.
 - **Request notifications:** New machinery, technician, operator, and free-parking requests open the correct Admin queue and exact card. The matching card is highlighted for exactly 3 seconds from both phone notifications and the Admin notification panel. Owner-side benefit status notifications open the Benefits page and highlight the matching request.
 - **Admin Panel (`/admin`):** KYC approval queue, machine review queue, held-message moderation, flagged photos, parking/operator/technician requests, and system health alerts.
-- **Authentication:** Vendors use a required mobile number and Twilio SMS OTP only. Vendor email is optional contact information. Admin and Super Admin accounts retain email/password and SMS OTP sign-in with staff MFA.
+- **Authentication:** Vendors use a required mobile number and WhatsApp OTP only. Vendor email is optional contact information. Admin and Super Admin accounts retain email/password and WhatsApp OTP sign-in with staff MFA.
 
 ---
 
@@ -61,7 +61,7 @@ Landing page (/)
 ```
 
 - Visitors can browse the logged-out teaser page and choose Login or Register.
-- Login sends owners through Twilio SMS OTP verification. Staff can use the Staff Login link to open the admin sign-in flow.
+- Login sends owners through WhatsApp OTP verification. Staff can use the Staff Login link to open the admin sign-in flow.
 - Registration collects owner/business details, KYC documents, a community name, and consent before submitting the application for review.
 
 ### 2. Owner registration and approval flow
@@ -117,7 +117,7 @@ Machine submissions and benefit requests are persisted and become visible to sta
 
 ```text
 Staff Login (/admin)
-  → Email/password or SMS OTP
+  → Email/password or WhatsApp OTP
   → Authenticator MFA
   → Role-based admin console
   → Review queues and system alerts
@@ -167,7 +167,7 @@ Staff actions update the owner or request status, trigger notifications where co
 
 1. **Supabase** (create project, region Mumbai):
    - Run `supabase/schema.sql` in the SQL Editor.
-   - For existing projects, run every file in `supabase/migrations/` in filename order. These migrations include manual registration and machine review, staff notifications and sessions, reply notification targets and the notification outbox, staff/vendor mobile requirements, vendor SMS-only authentication, and machine administrative disable controls.
+   - For existing projects, run every file in `supabase/migrations/` in filename order. These migrations include manual registration and machine review, staff notifications and sessions, reply notification targets and the notification outbox, staff/vendor mobile requirements, vendor mobile authentication, and machine administrative disable controls.
    - Run `supabase/seed_nicknames.sql` once to seed the 40,000 community aliases.
    - **Authentication > Providers:** Disable "Allow new users to sign up" (accounts are created server-side) and enable TOTP MFA for staff.
    - **First Admin:** Create a user in Authentication > Users, then promote them in SQL Editor:
@@ -179,10 +179,10 @@ Staff actions update the owner or request status, trigger notifications where co
    - Import this repository with the project root as Root Directory. The Vite build publishes `dist`; `api/[...route].js` dispatches all `/api/*` URLs through one Node.js Function, which stays within Vercel Hobby's 12-function limit. `vercel.json` handles SPA deep links, security headers, and cron schedules.
    - Configure environment variables from `.env.example` in **Project Settings > Environment Variables** for Production. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the browser, and `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for the server. The URLs should point to the same Supabase project. Never commit real keys.
    - Set a strong, random `OTP_PEPPER` and `CRON_SECRET`. Vercel sends `Authorization: Bearer <CRON_SECRET>` for cron requests; jobs refuse requests if the secret is absent or wrong.
-   - Add the other integrations you use (OpenAI, Twilio SMS, optional WhatsApp alerts, Web Push, optional GST API) from `.env.example`. `VITE_*` values are embedded into the public build; keep service keys unprefixed. Redeploy after changing a build-time variable.
+   - Add the other integrations you use (OpenAI, WhatsApp, optional WhatsApp alerts, Web Push, optional GST API) from `.env.example`. `VITE_*` values are embedded into the public build; keep service keys unprefixed. Redeploy after changing a build-time variable.
    - The schedules run in UTC: health alert daily at 03:30 UTC (09:00 IST), digest Mondays at 04:00 UTC (09:30 IST), and the notification worker daily at 05:00 UTC (10:30 IST). The worker delivers queued chat-reply pushes without delaying the message-save response. Cron runs on production deployments.
 3. **OpenAI:** Create an API key, set a monthly spending limit, and set `OPENAI_MODEL`, `OPENAI_MODERATION_MODEL` (normally `omni-moderation-latest`), and `OPENAI_MONTHLY_CALL_CAP`. OpenAI moderation remains required for chat; the fast moderation model only reduces request and payload overhead.
-4. **Twilio SMS:** Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and either `TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID` in Vercel Production. The server generates a six-character uppercase alphanumeric OTP, stores only its HMAC hash in Supabase, expires it after 10 minutes, limits failed attempts, and sends it through Twilio SMS. Do not expose these credentials to the browser. WhatsApp credentials are no longer used for authentication; they remain optional only for the separate alert/digest features.
+4. **WhatsApp OTP:** Configure the server-only WhatsApp settings in `.env.example` and `OTP_PEPPER` in each deployment. Use the production Phone Number ID and an approved authentication template matching the language and button settings. The backend stores only an HMAC of the six-character code for ten minutes. Existing SMS-named database functions and rate limits are retained.
    - For delivery reports, set `WHATSAPP_WEBHOOK_VERIFY_TOKEN` to a private random string and `WHATSAPP_APP_SECRET` to the Meta application's App Secret in Vercel Production. Keep both server-side and redeploy.
    - In Meta's webhook settings, use `https://partner.rigr.in/api/whatsapp-webhook` and the same verify token. Click **Verify and save**, subscribe to **messages**, and check the app's subscription to the production WhatsApp account. Publish the Meta app to receive production events.
    - The GET handler returns the verification challenge. POST checks the signature against the original bytes and logs aggregate delivery counts and numeric errors. It does not store incoming messages or change login state. Sending OTPs requires separate messaging permissions.

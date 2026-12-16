@@ -25,7 +25,7 @@ export async function POST(req) {
 
     const email = `${mobile}@phone.rigr.invalid`;
     let { data: profile } = await sb.from('profiles').select('id, role, status').eq('mobile', mobile).maybeSingle();
-    // SMS OTP is also a valid first factor for staff accounts. Admin and
+    // WhatsApp OTP is also a valid first factor for staff accounts. Admin and
     // super-admin pages still require AAL2/MFA, so this does not bypass staff
     // security; it only lets them receive the OTP on their registered mobile.
     if (profile && !['owner', 'vendor', 'admin', 'super_admin'].includes(profile.role)) {
@@ -62,7 +62,7 @@ export async function POST(req) {
     const link = await sb.auth.admin.generateLink({ type: 'magiclink', email: u?.user?.email || email });
     const token_hash = link.data?.properties?.hashed_token;
     if (!token_hash) return fail(500, 'Could not sign you in.');
-    console.info('SMS OTP verified', { durationMs: Date.now() - requestedAt });
+    console.info('WhatsApp OTP verified', { durationMs: Date.now() - requestedAt });
     return json({ token_hash });
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
 }

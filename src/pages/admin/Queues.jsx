@@ -296,13 +296,14 @@ function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, op
       })}
       <div className="adm-mc-footer">
         <FileAdder m={m} me={me} />
-        {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin)) && <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
+          {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin) || (m.status === 'pending' && m.added_by_admin)) && <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
           <div className="row wrap-r" style={{ gap: '.45rem' }}>
-            {review && <>
+              {review && <>
               <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>
               <input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => { setWhy((current) => ({ ...current, [m.id]: e.target.value })); if (whyErr[m.id]) setWhyErr((current) => ({ ...current, [m.id]: '' })); }} style={{ flex: 1, minWidth: 150, minHeight: 40 }} />
               <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
             </>}
+              {!review && m.status === 'pending' && m.added_by_admin && <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>}
             {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
           </div>
           {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
@@ -323,7 +324,10 @@ export function Machines({ me, highlightedRequest }) {
   const [busyId, setBusyId] = useState('');
   const [adding, setAdding] = useState(false);
   const [, setToast, toastEl] = useToast();
-  const pending = (all || []).filter((m) => m.status === 'pending');
+  // Admin-created machines are approved by RIGR at creation time and never
+  // belong in the owner approval queue. The migration below repairs any
+  // older rows that were left pending by an interrupted/legacy flow.
+  const pending = (all || []).filter((m) => m.status === 'pending' && !m.added_by_admin);
   const setStatus = async (m, status, reason = null) => {
     if (status === 'rejected' && !(reason || '').trim()) {
       setWhyErr((e) => ({ ...e, [m.id]: 'Please enter a reason before sending back.' }));
@@ -436,7 +440,7 @@ export function Machines({ me, highlightedRequest }) {
       </div>
       {pending.length === 0 ? <Empty /> : pending.map((m) => <MachineCard key={m.id} m={m} review photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
       <h2>Other machines</h2>
-      {(all || []).filter((m) => m.status !== 'pending').slice(0, 20).map((m) => <MachineCard key={m.id} m={m} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
+      {(all || []).filter((m) => m.status !== 'pending' || m.added_by_admin).slice(0, 20).map((m) => <MachineCard key={m.id} m={m} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
       {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machine added to the vendor’s account.'); }} />}
     </div>
   );

@@ -274,7 +274,7 @@ export const demo = {
     },
     async createVendorPasswordRecovery() {
       return {
-        async sendCode() { throw new Error('Email recovery requires Supabase Auth and SMTP. Use SMS OTP in Demo Mode.'); },
+        async sendCode() { throw new Error('Email recovery requires Supabase Auth and SMTP. Use WhatsApp OTP in Demo Mode.'); },
         async close() {},
       };
     },
