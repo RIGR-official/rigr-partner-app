@@ -136,6 +136,8 @@ export const HI = {
   'Deleted.': 'हटा दिया।',
   'Loading': 'लोड हो रहा है',
   'Sending': 'भेज रहे हैं',
+  'Not sent': 'मैसेज नहीं भेजा गया',
+  'Could not check mentions. Please try again.': 'टैग किए गए लोगों की जाँच नहीं हो सकी। फिर कोशिश करें।',
   'See all': 'सब देखें',
   'Other': 'दूसरा',
   'Both': 'दोनों',
@@ -518,6 +520,7 @@ Object.assign(HI, {
 });
 
 HI_PATTERNS.push(
+  [/^Show (\d+) more repl(?:y|ies)$/, (m) => `${m[1]} और जवाब दिखाएँ`],
   [/^· (.+)$/, (m) => `· ${HI[m[1]] || m[1]}`],
   [/^Parking: (.+)$/, (m) => `पार्किंग: ${m[1]}`],
   [/^This yard allows up to (\d+) days per request\.$/, (m) => `यह यार्ड हर रिक्वेस्ट पर ज़्यादा से ज़्यादा ${m[1]} दिन देता है।`],

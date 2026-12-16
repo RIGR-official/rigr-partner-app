@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import test from 'node:test';
+import { moderate } from '../server/_moderation.js';
+import { POST } from '../server/routes/post.js';
+
+const threadId = randomUUID();
+const parentId = randomUUID();
+const messageId = randomUUID();
+const other = randomUUID();
+const count = (n) => new Response(null, { headers: { 'content-range': `*/${n}` } });
+const inserted = () => new Response(null, { status: 201 });
+const unavailable = () => new Response(null, { status: 403 });
+
+function services(t, options = {}) {
+  process.env.SUPABASE_URL = 'https://verification.invalid';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+  process.env.OPENAI_API_KEY = 'test-key';
+  const user = randomUUID();
+  const claims = Buffer.from(JSON.stringify({ sub: user, session_id: randomUUID() })).toString('base64url');
+  const events = [];
+  const notifications = [];
+  const writes = [];
+  const audit = [];
+  const unknown = [];
+  t.after(() => assert.deepEqual(unknown, []));
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const { pathname, searchParams } = new URL(input);
+    const method = init.method;
+    const body = () => JSON.parse(init.body);
+    switch (pathname) {
+      case '/auth/v1/user': return Response.json({ id: user });
+      case '/rest/v1/rpc/rigr_session_deadline': return Response.json('2099-01-01T00:00:00Z');
+      case '/rest/v1/profiles': return Response.json([{ id: user, alias_id: 'set', status: 'approved' }]);
+      case '/rest/v1/post_log':
+        events.push(method === 'HEAD' ? 'limit' : 'record');
+        return method === 'HEAD' ? count(options.limit ?? 0) : inserted();
+      case '/rest/v1/community_general_threads':
+        events.push('thread');
+        await options.threadGate;
+        return Response.json([{ id: threadId, room_id: 'general', author_id: user, status: 'ok', replies_locked: options.locked }]);
+      case '/rest/v1/community_general_messages':
+        if (method === 'POST') {
+          events.push('save');
+          writes.push(body());
+          return Response.json({ ...body(), id: messageId });
+        }
+        if (searchParams.has('id')) {
+          events.push('parent');
+          return Response.json([{ id: parentId, thread_id: threadId, author_id: other, status: 'ok', ...options.parent }]);
+        }
+        events.push('history');
+        return Response.json([{ author_id: other, body: 'Equipment issue' }]);
+      case '/rest/v1/authors':
+        events.push('authors');
+        return Response.json([{ id: other, alias: 'Mechanic' }]);
+      case '/rest/v1/blocks':
+        events.push('blocks');
+        await options.blockGate;
+        return Response.json(options.blocked ? [{ blocker_id: other }] : []);
+      case '/rest/v1/thread_mutes': return Response.json(options.muted ? [{ user_id: other }] : []);
+      case '/rest/v1/notifications':
+        events.push('notify');
+        notifications.push(body());
+        return Response.json([{ id: randomUUID() }]);
+      case '/rest/v1/notification_outbox':
+        events.push('queue');
+        return inserted();
+      case '/rest/v1/moderation_events':
+        if (method === 'HEAD') { events.push('flags'); return count(0); }
+        events.push('audit');
+        audit.push(body());
+        return options.auditFailure ? unavailable() : inserted();
+      case '/rest/v1/rpc/increment_usage_counter': return Response.json(true);
+      case '/v1/moderations':
+        events.push('model');
+        await options.modelGate;
+        return options.offline ? unavailable() : Response.json({ results: [{ flagged: false }] });
+      case '/v1/chat/completions':
+        events.push('fallback');
+        return unavailable();
+      default:
+        unknown.push(pathname);
+        return unavailable();
+    }
+  });
+  const send = (data = {}) => POST(new Request('https://rigr.invalid/api/post', {
+    method: 'POST', headers: { authorization: `Bearer e30.${claims}.signature`, 'content-type': 'application/json' },
+    body: JSON.stringify({ threadId, roomId: 'general', text: 'Check the hydraulic filter', ...data }),
+  }));
+  return { user, send, events, writes, audit, notifications };
+}
+
+test('reply starts independent reads together, then waits for all checks before saving and notifying', async (t) => {
+  const thread = Promise.withResolvers();
+  const model = Promise.withResolvers();
+  const blocks = Promise.withResolvers();
+  const { send, events, writes, notifications } = services(t, {
+    threadGate: thread.promise, modelGate: model.promise, blockGate: blocks.promise,
+  });
+  const result = send({ text: '@Mechanic check the pump', parentId, tagged: [randomUUID()] });
+  await nextTurn();
+  assert.deepEqual([...events].sort(), ['authors', 'flags', 'history', 'limit', 'parent', 'thread']);
+  thread.resolve();
+  await nextTurn();
+  assert.ok(events.includes('model') && events.includes('blocks'));
+  assert.equal(writes.length, 0);
+  model.resolve();
+  await nextTurn();
+  assert.equal(writes.length, 0);
+  blocks.resolve();
+  const response = await (await result).json();
+  await nextTurn();
+  assert.equal(response.ok, true);
+  assert.deepEqual(response.message, { ...writes[0], id: messageId });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].parent_id, parentId);
+  assert.deepEqual(writes[0].tagged, [other]);
+  assert.deepEqual(events.filter((e) => ['audit', 'save', 'record', 'notify', 'queue'].includes(e)),
+    ['audit', 'save', 'record', 'notify', 'queue']);
+  assert.equal(notifications[0].message_id, messageId);
+  assert.equal((await send()).status, 429);
+});
+
+for (const [name, options, status] of [
+  ['locked thread', { locked: true }, 403],
+  ['daily limit', { limit: 150 }, 429],
+  ['parent in another thread', { parent: { thread_id: randomUUID() } }, 400],
+  ['held parent from another author', { parent: { status: 'held' } }, 400],
+  ['excessive reply depth', { parent: { parent_id: parentId } }, 400],
+]) {
+  test(`${name} prevents model calls and saving`, async (t) => {
+    const { send, events, writes } = services(t, options);
+    assert.equal((await send({ parentId })).status, status);
+    assert.ok(!events.includes('model'));
+    assert.equal(writes.length, 0);
+  });
+}
+
+test('blocked message is audited and never saved or notified', async (t) => {
+  const { send, audit, writes, notifications } = services(t);
+  const response = await (await send({ text: 'bc', parentId })).json();
+  assert.equal(response.ok, false);
+  assert.equal(response.verdict.v, 'block');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+});
+
+test('a failed moderation audit prevents saving even an allowed message', async (t) => {
+  const { send, writes } = services(t, { auditFailure: true });
+  assert.equal((await send()).status, 503);
+  assert.equal(writes.length, 0);
+});
+
+test('a reply to your own held message stays under review and sends no notification', async (t) => {
+  const parent = { status: 'held' };
+  const { send, notifications, user } = services(t, { parent });
+  parent.author_id = user;
+  const response = await (await send({ parentId, text: '@Mechanic inspect the alternator' })).json();
+  await nextTurn();
+  assert.equal(response.message.status, 'held');
+  assert.equal(response.verdict.v, 'hold');
+  assert.equal(notifications.length, 0);
+});
+
+test('a machine channel still resolves its thread before loading moderation context', async (t) => {
+  const { send, events } = services(t);
+  const response = await (await send({ threadId: undefined, channel: 'Jcb', text: 'Check the fuel pump' })).json();
+  assert.equal(response.threadId, threadId);
+  assert.equal(response.message.thread_id, threadId);
+  assert.deepEqual(events.filter((event) => ['thread', 'history', 'model', 'save'].includes(event)),
+    ['thread', 'history', 'model', 'save']);
+});
+
+test('blocked mentions are filtered before storing the message', async (t) => {
+  const { send, writes, notifications } = services(t, { blocked: true });
+  assert.equal((await send({ text: '@Mechanic check the oil' })).status, 200);
+  assert.deepEqual(writes[0].tagged, []);
+  assert.equal(notifications.length, 0);
+});
+
+test('reply to a muted thread saves without notifying the muted user', async (t) => {
+  const { send, notifications } = services(t, { muted: true });
+  assert.equal((await send({ parentId })).status, 200);
+  await nextTurn();
+  assert.equal(notifications.length, 0);
+});
+
+test('provider outage fails closed and does not cache the failure', async (t) => {
+  const options = { offline: true };
+  const { send, events, writes } = services(t, options);
+  const text = 'Check for hydraulic leaks';
+  assert.equal((await send({ text })).status, 503);
+  assert.ok(events.includes('fallback'));
+  assert.equal(writes.length, 0);
+  options.offline = false;
+  assert.equal((await moderate(text, [{ sender: 'other', text: 'Equipment issue' }], 'Technical')).v, 'allow');
+  assert.equal(events.filter((e) => e === 'model').length, 2);
+});
+
+test('only identical concurrent moderation inputs share provider work', async (t) => {
+  const gate = Promise.withResolvers();
+  const { events } = services(t, { modelGate: gate.promise });
+  const text = 'Inspect the boom';
+  const checks = [moderate(text), moderate(text), moderate(text, [], 'Technical'),
+    moderate(text, [], 'Technical', 1), moderate(text, [{ sender: 'other', text: 'New context' }])];
+  await nextTurn();
+  assert.equal(events.filter((e) => e === 'model').length, 4);
+  gate.resolve();
+  assert.ok((await Promise.all(checks)).every((v) => v.v === 'allow'));
+});

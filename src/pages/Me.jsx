@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, usePagedRows } from '../lib/auth.jsx';
@@ -18,11 +18,43 @@ function notificationTime(value) {
   return fmtDate(value);
 }
 
+// Chat activity is displayed in six-hour windows in Me (roughly four digest
+// slots per day). The individual rows remain in the database so links,
+// read-state, and audit history are not lost.
+function groupChatNotifications(rows) {
+  const groups = new Map();
+  const result = [];
+  for (const row of rows || []) {
+    if (!['reply', 'mention'].includes(row.kind)) {
+      result.push(row);
+      continue;
+    }
+    const time = new Date(row.created_at).getTime();
+    const bucket = Number.isFinite(time) ? Math.floor(time / (6 * 60 * 60 * 1000)) : `unknown:${row.id}`;
+    let group = groups.get(bucket);
+    if (!group) {
+      group = { ...row, id: `chat-digest-${bucket}`, digest: true, items: [], kind: 'chat', read: true };
+      groups.set(bucket, group);
+      result.push(group);
+    }
+    group.items.push(row);
+    group.read &&= !!row.read;
+    if (new Date(row.created_at).getTime() > new Date(group.created_at).getTime()) {
+      group.created_at = row.created_at;
+      group.ref_id = row.ref_id;
+      group.message_id = row.message_id;
+      group.latest_kind = row.kind;
+    }
+  }
+  return result;
+}
+
 export default function Me() {
   useLang();
   const { profile, alias, refresh } = useAuth();
   const nav = useNavigate();
   const { rows: notes, reload, loadMore, hasMore, loading: notesLoading, error: notesError } = usePagedRows('notifications', { eq: { user_id: profile.id }, order: ['created_at', false] }, 20);
+  const displayNotes = useMemo(() => groupChatNotifications(notes), [notes]);
   const displayName = profile.business_name || alias || 'RIGR Member';
   const handle = alias ? `@${alias}` : 'Username unavailable';
   const initials = displayName.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
@@ -49,6 +81,14 @@ export default function Me() {
     } catch {
       setToast('Could not mark the notification as read.');
     }
+  };
+  const markChatDigestRead = async (group) => {
+    const ids = group.items.filter((item) => !item.read).map((item) => item.id);
+    if (!ids.length) return;
+    try {
+      await Promise.all(ids.map((id) => db.from('notifications').update({ read: true }, { eq: { id, user_id: profile.id, read: false } })));
+      reload();
+    } catch { setToast('Could not mark the chat notifications as read.'); }
   };
   const doPush = async () => {
     if (pushBusy) return;
@@ -99,7 +139,9 @@ export default function Me() {
     if (!id && !(await confirm('Clear all notifications?', 'This permanently deletes your saved notifications, including older ones.', 'Clear all'))) return;
     setClearing(true);
     try {
-      const deleted = await db.from('notifications').delete({ eq: { user_id: profile.id, ...(id ? { id } : {}) } });
+      const deleted = Array.isArray(id)
+        ? (await Promise.all(id.map((notificationId) => db.from('notifications').delete({ eq: { user_id: profile.id, id: notificationId } })))).flat()
+        : await db.from('notifications').delete({ eq: { user_id: profile.id, ...(id ? { id } : {}) } });
       await reload();
       if (!deleted?.length) {
         setToast('No notifications were cleared. Refresh and try again.');
@@ -157,11 +199,12 @@ export default function Me() {
           </div>}
         </div>
         {!notes ? null : (() => {
-          return notes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
+          return displayNotes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
             <div className="me-note-list">
-              {notes.map((n) => {
-                const target = n.ref_id && (n.kind === 'reply' || n.kind === 'mention') ? `/app/community/t/${n.ref_id}` : n.kind?.startsWith('request_') ? '/app/parking' : '/app/equipment';
-                const params = new URLSearchParams({ notification: n.id });
+              {displayNotes.map((n) => {
+                const latestKind = n.digest ? n.latest_kind : n.kind;
+                const target = n.ref_id && (latestKind === 'reply' || latestKind === 'mention') ? `/app/community/t/${n.ref_id}` : latestKind?.startsWith('request_') ? '/app/parking' : '/app/equipment';
+                const params = new URLSearchParams({ notification: n.digest ? (n.items[0]?.id || n.id) : n.id });
                 if (n.ref_id) params.set('notification_ref', n.ref_id);
                 if (n.message_id) params.set('notification_message', n.message_id);
                 if (n.kind) params.set('notification_kind', n.kind);
@@ -170,13 +213,16 @@ export default function Me() {
                 <Link
                   to={`${target}?${params.toString()}`}
                   className={`me-note ${n.read ? 'is-read' : ''}`}
-                  onClick={() => { if (!n.read) void markNotificationRead(n.id); }}
+                  onClick={() => {
+                    if (n.digest) void markChatDigestRead(n);
+                    else if (!n.read) void markNotificationRead(n.id);
+                  }}
                 >
                   <span className="me-note-dot">●</span>
-                  <span className="me-note-body"><strong>{n.text}</strong><small>{n.kind || 'RIGR update'}</small></span>
+                  <span className="me-note-body"><strong>{n.digest ? `${n.items.length} new chat notification${n.items.length === 1 ? '' : 's'}` : n.text}</strong><small>{n.digest ? 'Chat updates' : n.kind || 'RIGR update'}</small></span>
                   <span className="me-note-time"><time dateTime={n.created_at}>{notificationTime(n.created_at)}</time></span>
                 </Link>
-                <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.text}`} disabled={clearing} onClick={() => clearNotifications(n.id)}>Clear</button>
+                <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.digest ? 'chat updates' : n.text}`} disabled={clearing} onClick={() => clearNotifications(n.digest ? n.items.map((item) => item.id) : n.id)}>Clear</button>
                 </div>
                 );
               })}

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
@@ -81,7 +81,6 @@ const BLOCK_TEXT = {
   link: 'Links cannot be shared in Community chat.',
   rates: "Rates can't be discussed here. Please ask RIGR.", business: 'Please do not share business or employer names here.', spam: 'This looks like spam.',
 };
-const SAFE_SHORT_MESSAGE = /^(?:hi|hello|hey|h(?:i|ello) there|good morning|good afternoon|good evening|thanks|thank you|ok|okay|yes|no)[.!\s]*$/iu;
 const ago = (d) => { const s = Math.max(1, (Date.now() - new Date(d)) / 1000); if (s < 60) return 'now'; if (s < 3600) return `${Math.floor(s / 60)}m`; if (s < 86400) return `${Math.floor(s / 3600)}h`; return fmtDate(d); };
 
 function useAuthors() {
@@ -103,7 +102,15 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   const [blockedDraft, setBlockedDraft] = useState(null);
   const [listening, setListening] = useState(false);
   const [cool, setCool] = useState(false);
-  const [sendBusy, setSendBusy] = useState(false);
+  // Private preview stays in the visible composer, even for a first channel
+  // message or a reply outside the current page. Only saved rows enter the feed.
+  const [outgoing, setOutgoing] = useState(null);
+  const [unsent, setUnsent] = useState(null);
+  const draft = useRef(null);
+  useLayoutEffect(() => { draft.current = { title, text, replyTo }; }, [title, text, replyTo]);
+  const sending = useRef(false);
+  const cooldown = useRef(null);
+  useEffect(() => () => clearTimeout(cooldown.current), []);
   const [err, setErr] = useState('');
   const stop = useRef(null);
   const taRef = useRef(null);
@@ -116,7 +123,6 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
   }, [replyTo]);
 
   const full = `${title} ${text}`.trim();
-  const safeShortMessage = !withTitle && SAFE_SHORT_MESSAGE.test(text.trim());
 
   const mentionList = useMemo(
     () => (participantIds ? authors.list.filter((a) => participantIds.has(a.id)) : authors.list),
@@ -138,14 +144,8 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
     setText(e.target.value);
   };
 
-  const blocked = !safeShortMessage && blockedDraft === full;
-  const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !tooManyTags && !cool && !sendBusy;
-
-  useEffect(() => {
-    if (!safeShortMessage) return;
-    setBlockedDraft(null);
-    setErr('');
-  }, [safeShortMessage]);
+  const blocked = blockedDraft === full;
+  const canSend = !!text.trim() && (!withTitle || !!title.trim()) && text.length <= MAX && !blocked && !tooManyTags && !cool && !outgoing;
 
   const mic = () => {
     if (listening) { stop.current?.(); return; }
@@ -161,25 +161,60 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
 
   const send = async (e) => {
     e.preventDefault();
-    if (!canSend) return;
-    setErr(''); setCool(true); setTimeout(() => setCool(false), 3000); // about one message per 3 seconds
+    if (!canSend || sending.current) return;
+    sending.current = true;
+    setErr(''); setCool(true);
+    cooldown.current = setTimeout(() => setCool(false), 3000);
     const payload = { title: title.trim().slice(0, 25), text: text.trim(), tagged: manualTags.slice(0, 3).map((a) => a.id) };
     setTitle(''); setText(''); setBlockedDraft(null);
-    setSendBusy(true);
+    setOutgoing({ ...payload, replyTo });
+    let res;
     try {
-      const res = await onSend(payload);
-      if (res?.ok === false) {
-        setText((draft) => draft || payload.text);
-        setTitle(payload.title);
-        if (res.verdict?.v === 'block') setBlockedDraft((payload.title + ' ' + payload.text).trim());
-        setErr(BLOCK_TEXT[res.verdict?.c] || res.error || 'This message cannot be posted.');
+      res = await onSend(payload);
+    } catch (error) {
+      res = { ok: false, error: error.message };
+    } finally {
+      sending.current = false;
+      setOutgoing(null);
+    }
+    if (!res?.ok) {
+      const reason = BLOCK_TEXT[res?.verdict?.c] || res?.error || 'This message cannot be posted.';
+      const next = draft.current;
+      if (next.replyTo !== replyTo || (next.text && next.text !== text) || (next.title && next.title !== title)) {
+        // Don't overwrite the next draft or put a failed reply on a different parent.
+        setUnsent({ ...payload, reason });
+      } else {
+        setText(text);
+        setTitle(title);
+        if (res?.verdict?.v === 'block') setBlockedDraft(full);
+        setErr(reason);
       }
-    } finally { setSendBusy(false); }
+    }
   };
 
   return (
     <form className="composer stack" onSubmit={send} noValidate style={{ borderRadius: 20, padding: '.5rem .6rem' }}>
-      {replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>Replying to <b>@{replyTo.alias}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
+      {outgoing && <div className="composer-preview" role="status">
+        <div className="pending-send-state">
+          <span className="pull-refresh-spinner" aria-hidden="true" />
+          <b>{t('You')}</b>
+          {outgoing.replyTo && <span>{t('Replying to')} <b data-no-translate>@{outgoing.replyTo.alias}</b></span>}
+          <span>{t('Sending')}…</span>
+        </div>
+        <div data-no-translate>
+          {outgoing.title && <strong>{outgoing.title}</strong>}
+          <div>{outgoing.text}</div>
+        </div>
+      </div>}
+      {unsent && !outgoing && <div className="composer-preview" role="alert">
+        <div className="row between small">
+          <b>{t('Not sent')}</b>
+          <button type="button" className="linkbtn" onClick={() => setUnsent(null)}>{t('Dismiss')}</button>
+        </div>
+        <span className="field-error">{t(unsent.reason)}</span>
+        <div data-no-translate>{unsent.title && <strong>{unsent.title}</strong>}<div>{unsent.text}</div></div>
+      </div>}
+      {replyTo && replyTo !== outgoing?.replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>{t('Replying to')} <b data-no-translate>@{replyTo.alias}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
       {withTitle && <input aria-label="Title" placeholder="Title (max 25 characters)" maxLength={25} value={title} onChange={(e) => { setTitle(e.target.value); setErr(''); setBlockedDraft(null); }} />}
       <div className="row" style={{ alignItems: 'center', gap: '.4rem' }}>
         <textarea
@@ -222,8 +257,8 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
         ) : (
           <button
             className="btn primary"
-            disabled={!canSend || sendBusy}
-            aria-busy={sendBusy}
+            disabled={!canSend}
+            aria-busy={!!outgoing}
             aria-label={t('Send')}
             style={{ width: 42, height: 42, minWidth: 42, minHeight: 42, borderRadius: '50%', padding: 0 }}
           >
@@ -234,7 +269,6 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           </button>
         )}
       </div>
-      {sendBusy && <span className="composer-sending" role="status"><span className="pull-refresh-spinner" aria-hidden="true" /> Sending…</span>}
       {suggestions.length > 0 && <div className="suggest" role="listbox">{suggestions.map((a) => <button type="button" key={a.id} role="option" onClick={() => pick(a)}>@{a.alias}</button>)}</div>}
       {(text.length > 800 || tooManyTags) && (
         <div className="row between small muted" style={{ padding: '0 .35rem' }}>
@@ -296,7 +330,6 @@ export function Room() {
   const { rows: threads, loadMore: loadMoreThreads, hasMore: hasMoreThreads, loading: threadsLoading } = usePagedRows(tbl.threads, { eq: { room_id: roomId, status: 'ok' }, order: [sortBy, false] }, 25, [roomId, sortBy], !isGeneral, 'room_id');
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const [composing, setComposing] = useState(false);
-  const [pendingPost, setPendingPost] = useState(null);
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const blocked = new Set((blocks || []).map((b) => b.blocked_id));
@@ -313,19 +346,15 @@ export function Room() {
   }, [hasMoreThreads, loadMoreThreads]);
 
   const post = async ({ title, text, tagged }) => {
-    const optimistic = { key: `pending-${Date.now()}`, title: String(title || '').trim().slice(0, 25), text };
-    setPendingPost(optimistic);
     try {
-      const res = await db.callFn('post', { roomId, title: optimistic.title, text, tagged });
+      const res = await db.callFn('post', { roomId, title, text, tagged });
       if (res.ok) {
-        setPendingPost(null);
         setComposing(false);
         setToast(res.verdict?.v === 'hold' ? 'Sent for review.' : 'Posted.');
         if (res.id && res.verdict?.v !== 'hold') nav(`/app/community/${roomId}/t/${res.id}`);
-      } else setPendingPost(null);
+      }
       return res;
     } catch (error) {
-      setPendingPost(null);
       return { ok: false, error: error.message || 'Could not post. Please try again.' };
     }
   };
@@ -423,8 +452,7 @@ export function Room() {
       ) : (
         <>
           {!composing ? <button className="btn primary block" onClick={() => setComposing(true)}>+ New post</button>
-            : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} onCancel={() => { setComposing(false); setPendingPost(null); }} />}
-          {pendingPost && <div className="card thread optimistic-post" role="status"><strong data-no-translate>{pendingPost.title}</strong><span className="small muted">You · Sending…</span><span data-no-translate>{pendingPost.text}</span><span className="composer-sending"><span className="pull-refresh-spinner" aria-hidden="true" /> Saving post…</span></div>}
+            : <Composer withTitle authors={authors} selfId={profile.id} onSend={post} />}
           {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
             const a = authors.byId.get(th.author_id);
             return (
@@ -535,8 +563,8 @@ export function ChannelEntry() {
         return result;
       }
       return result?.ok === false ? result : { ok: false };
-    } catch {
-      return { ok: false };
+    } catch (error) {
+      return { ok: false, error: error.message };
     } finally {
       sending.current = false;
     }
@@ -585,6 +613,12 @@ function useThreadPullToRefresh(reloadThread, reloadMessages, messagesLoading) {
 }
 
 export function ThreadView() {
+  const { roomId, threadId } = useParams();
+  const { profile } = useAuth();
+  return <Thread key={`${profile.id}:${roomId}:${threadId}`} />;
+}
+
+function Thread() {
   useLang();
   const location = useLocation();
   const { roomId, threadId } = useParams();
@@ -597,38 +631,32 @@ export function ThreadView() {
   const [q, setQ] = useState('');
   const threadFilter = roomId ? { id: threadId, room_id: roomId } : { id: threadId };
   const { rows: ths, error: threadError, reload: reloadThread } = useRows(tbl.threads, { eq: threadFilter }, [roomId, threadId], true, 'id');
-  const { rows: msgs, reload: reloadMsgs, mergeRow: mergeMessage, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError, loading: messagesLoading } = usePagedRows(
+  const { rows: msgs, reload: reloadMsgs, mergeRows: mergeMessages, loadMore: loadMoreMsgs, hasMore: hasMoreMsgs, error: messageError, loading: messagesLoading } = usePagedRows(
     tbl.messages,
     { eq: { thread_id: threadId }, order: sort === 'helpful' ? ['helpful_count', false] : ['created_at', false] },
     INITIAL_MESSAGE_PAGE_SIZE,
     [roomId, threadId, sort],
     true,
-    // Use offset pagination here. Helpful counts are not unique and may be
-    // null on older rows, which makes a keyset cursor unreliable.
-    null,
+    'thread_id',
     NEXT_MESSAGE_PAGE_SIZE,
   );
-  const [parentPage, setParentPage] = useState(null);
+  // Keep fetched parents alongside the other rows so each new reply doesn't
+  // fetch the same ancestors again. Pagination still follows the server cursor.
   useEffect(() => {
     if (!msgs) return undefined;
     let active = true;
     loadReplyParents(msgs, (ids) => db.from(tbl.messages).select({ eq: { thread_id: threadId, id: ids } }))
-      .then((parents) => { if (active) setParentPage({ threadId, parents }); })
+      .then((parents) => { if (active) mergeMessages(parents); })
       .catch(() => {});
     return () => { active = false; };
-  }, [msgs, tbl.messages, threadId]);
-  const threadMessages = useMemo(() => {
-    const rows = new Map();
-    if (parentPage?.threadId === threadId) parentPage.parents.forEach((parent) => rows.set(parent.id, parent));
-    (msgs || []).forEach((message) => rows.set(message.id, message));
-    return [...rows.values()];
-  }, [msgs, parentPage, threadId]);
+  }, [msgs, tbl.messages, threadId, mergeMessages]);
+  const threadMessages = useMemo(() => msgs || [], [msgs]);
   const refreshing = useThreadPullToRefresh(reloadThread, reloadMsgs, messagesLoading);
   const { rows: marks, reload: reloadMarks } = useRows('helpful_marks', { eq: { user_id: profile.id } });
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { thread_id: threadId } }, [threadId]);
   const [replyTo, setReplyTo] = useState(null); // message
-  const [pending, setPending] = useState([]);
+  const [sentId, setSentId] = useState(null);
   const [highlightedMessage, setHighlightedMessage] = useState(null);
   const notificationTargetFetchRef = useRef(null);
   const highlightedNotificationRef = useRef(null);
@@ -663,6 +691,11 @@ export function ThreadView() {
     .filter((m) => !q.trim() || String(m.body || '').toLowerCase().includes(q.trim().toLowerCase())),
   [threadMessages, deletedIds, blocked, profile.id, editedMap, q]);
   const tree = useMemo(() => buildReplyTree(visible, sort), [visible, sort]);
+  useLayoutEffect(() => {
+    if (!sentId) return;
+    const row = document.getElementById(`community-message-${sentId}`);
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [sentId]);
   const participantIds = useMemo(() => {
     const ids = new Set();
     if (thread?.author_id) ids.add(thread.author_id);
@@ -676,10 +709,10 @@ export function ThreadView() {
     if (!notificationMessageId || !msgs || notificationTargetLoaded || notificationTargetFetchRef.current === notificationMessageId) return undefined;
     notificationTargetFetchRef.current = notificationMessageId;
     db.from(tbl.messages).select({ eq: { id: notificationMessageId, thread_id: threadId } })
-      .then(([target]) => { if (target) mergeMessage(target); })
+      .then((targets) => mergeMessages(targets))
       .catch(() => {});
     return undefined;
-  }, [notificationMessageId, msgs, notificationTargetLoaded, tbl.messages, threadId, mergeMessage]);
+  }, [notificationMessageId, msgs, notificationTargetLoaded, tbl.messages, threadId, mergeMessages]);
 
   useEffect(() => {
     if (!notificationMessageId || !notificationTargetLoaded || highlightedNotificationRef.current === notificationMessageId) return undefined;
@@ -731,24 +764,18 @@ export function ThreadView() {
   const send = async ({ text, tagged }) => {
     const target = replyTo;
     const parentId = target?.id ?? null;
-    const key = `p${Date.now()}`;
-    setPending((p) => [...p, { key, text, parentId, state: 'sent' }]); // single tick: instantly visible to the sender
-    let res;
-    try {
-      res = await db.callFn('post', { roomId: activeRoomId, threadId, parentId, text, tagged, autoTag: target?.author_id });
-    } catch (e) {
-      setPending((p) => p.filter((x) => x.key !== key));
-      return { ok: false, error: e.message };
-    }
-    if (res.ok === false) {
-      setPending((p) => p.filter((x) => x.key !== key));
-      return res;
-    }
+    const scrollAtSend = window.scrollY;
+    const res = await db.callFn('post', { roomId: activeRoomId, threadId, parentId, text, tagged, autoTag: target?.author_id });
+    if (!res?.ok) return res;
     setReplyTo((selected) => selected === target ? null : selected);
-    // The server returns the inserted row, so the sender does not need a
-    // second round trip before the optimistic message is reconciled.
-    if (res.message) mergeMessage(res.message);
-    setPending((p) => p.filter((x) => x.key !== key));
+    if (parentId) setOpen((prev) => ({ ...prev, [parentId]: true }));
+    if (res.message) {
+      // Keep the reader's place if they scrolled while moderation was running.
+      if (Math.abs(window.scrollY - scrollAtSend) < 40) setSentId(res.message.id);
+      mergeMessages([res.message]);
+    } else {
+      void reloadMsgs();
+    }
     if (res.verdict?.v === 'hold') setToast('Sent for review.');
     return res;
   };
@@ -861,7 +888,7 @@ export function ThreadView() {
 
   const initials = (name) => String(name || 'M').replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'M';
 
-  const renderNode = (m, depth = 0, renderChildren = true) => {
+  const renderNode = (m, depth = 0) => {
     const a = authors.byId.get(m.author_id);
     const mine = m.author_id === profile.id;
     const maskedSelf = !!a?.is_staff;
@@ -871,15 +898,13 @@ export function ThreadView() {
     const shown = collapsed ? kids.slice(0, 2) : kids;
     const marked = (marks || []).some((x) => x.message_id === m.id);
     const tagNames = (m.tagged || []).map((id) => authors.byId.get(id)?.alias).filter(Boolean);
-    const pend = pending.filter((p) => p.parentId === m.id);
-    const hasChildren = renderChildren && (shown.length > 0 || pend.length > 0);
     return (
-      <div id={`community-message-${m.id}`} key={m.id} className={`tw-node ${depth > 0 ? 'tw-flat-reply' : ''} ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''} ${highlightedMessage === m.id ? 'notification-highlight' : ''}`}>
+      <Fragment key={m.id}>
+      <div id={`community-message-${m.id}`} className={`tw-node ${depth > 0 ? 'tw-flat-reply' : ''} ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''} ${highlightedMessage === m.id ? 'notification-highlight' : ''}`}>
         {highlightedMessage === m.id && <span className="notification-highlight-label">Someone replied</span>}
         <div className="tw-row">
           <div className="tw-gutter">
             <div className={`tw-avatar ${a?.is_expert && !maskedSelf ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
-            {hasChildren && <div className="tw-line" aria-hidden="true" />}
           </div>
           <div className="tw-content">
             <div className="tw-head">
@@ -914,24 +939,15 @@ export function ThreadView() {
                 {(mine || isAdmin) && <button type="button" className="danger" onClick={() => del(m)}>{t('Delete')}</button>}
               </MoreMenu>
             </div>
-            {renderChildren && hasChildren && (
-              <div className="tw-children" style={depth >= 1 ? { paddingLeft: 0, marginLeft: 0, borderLeft: 'none' } : undefined}>
-                {shown.map((k) => renderNode(k, depth + 1))}
-                {pend.map((p) => <PendingMsg key={p.key} p={p} />)}
-                {collapsed && <button className="linkbtn small" onClick={() => setOpen({ ...open, [key]: true })}>Show {kids.length - 2} more {kids.length - 2 === 1 ? 'reply' : 'replies'}</button>}
-              </div>
-            )}
           </div>
         </div>
       </div>
+      {shown.map((child) => renderNode(child, depth + 1))}
+      {collapsed && <button type="button" className="linkbtn small tw-show-replies" onClick={() => setOpen((prev) => ({ ...prev, [key]: true }))}>
+        {t(`Show ${kids.length - 2} more ${kids.length === 3 ? 'reply' : 'replies'}`)}
+      </button>}
+      </Fragment>
     );
-  };
-  const rootPending = pending.filter((p) => !p.parentId);
-  const flatReplies = (parentId) => {
-    const direct = tree.get(parentId) || [];
-    const collapsed = direct.length > 2 && !open[parentId];
-    const shown = collapsed ? direct.slice(0, 2) : direct;
-    return shown.flatMap((message) => [message, ...flatReplies(message.id)]);
   };
   const a0 = authors.byId.get(thread.author_id);
   const maskedRoot = !!a0?.is_staff;
@@ -985,15 +1001,9 @@ export function ThreadView() {
           <button type="button" className="btn small" onClick={msgs ? loadMoreMsgs : reloadMsgs}>Try again</button>
         </div>
       ) : !msgs && <div className="channel-entry-status" role="status"><Spinner /><span>Loading messages…</span></div>}
-      {(roots.length > 0 || rootPending.length > 0 || (msgs && hasMore)) && (
+      {(roots.length > 0 || (msgs && hasMore)) && (
         <div className="tw-feed">
-          {roots.map((m) => (
-            <Fragment key={m.id}>
-              {renderNode(m, 0, false)}
-              {flatReplies(m.id).map((reply) => renderNode(reply, 1, false))}
-            </Fragment>
-          ))}
-          {rootPending.map((p) => <PendingMsg key={p.key} p={p} />)}
+          {roots.map((m) => renderNode(m))}
           {hasMore && (
             <div ref={loadMoreRef} className="tw-load-more" role="status" aria-label="Loading more messages">
               {loadingMore || messagesLoading ? <><span className="pull-refresh-spinner" aria-hidden="true" /><span>Loading more messages…</span></> : (
@@ -1036,20 +1046,6 @@ function EditBox({ initial, busy, err, onSave, onCancel }) {
       <div className="row" style={{ gap: '.4rem' }}>
         <button type="button" className="btn primary small" disabled={busy} onClick={() => onSave(draft)}>{busy ? 'Checking…' : 'Save'}</button>
         <button type="button" className="btn small" disabled={busy} onClick={onCancel}>{t('Cancel')}</button>
-      </div>
-    </div>
-  );
-}
-
-function PendingMsg({ p }) {
-  return (
-    <div className="tw-node pending">
-      <div className="tw-row">
-        <div className="tw-gutter"><div className="tw-avatar">YO</div></div>
-        <div className="tw-content">
-          <div className="tw-head"><b>You</b><span className="pending-send-state" role="status"><span className="pull-refresh-spinner" aria-hidden="true" /> Sending</span></div>
-          <p className="tw-text" data-no-translate>{p.text}</p>
-        </div>
       </div>
     </div>
   );

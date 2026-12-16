@@ -57,11 +57,16 @@ test('chat edits write only after moderation allows them and preserve the messag
       flags.push(JSON.parse(init.body));
       return new Response(null, { status: 201 });
     }
+    // Exercise the fallback classifier, including its required response fields.
+    if (pathname === '/v1/moderations') return new Response(null, { status: 503 });
     if (pathname === '/v1/chat/completions') {
       modelCalls++;
       if (decision === 'offline') return new Response(null, { status: 503 });
       const blocked = decision === 'BLOCKED';
-      return modelResult({ status: decision, violation_type: blocked ? ['abuse'] : [], severity: blocked ? 'high' : 'none' });
+      return modelResult({
+        status: decision, violation_type: blocked ? ['abuse'] : [], severity: blocked ? 'high' : 'none',
+        show_warning_button: blocked, reason: '', warning_message: '', suggestion: '',
+      });
     }
     throw new Error(`Unexpected request to ${pathname}`);
   });

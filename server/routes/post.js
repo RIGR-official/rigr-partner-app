@@ -38,35 +38,55 @@ export async function POST(req) {
     // about one message per 3 seconds, and a daily cap
     if (!throttle(`post:${user.id}`, 1, 2500)) return fail(429, 'Please wait a moment between messages.');
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
-    // Start these independent reads together while resolving the destination below.
-    const postLimitPromise = Promise.resolve(sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since));
+    if (!channel && !title && (typeof b.threadId !== 'string' || !uuidRe.test(b.threadId))) return fail(400, 'Unknown post.');
+    if (b.parentId && (typeof b.parentId !== 'string' || !uuidRe.test(b.parentId))) return fail(400, 'Unknown reply target.');
+
+    // Parse mentions here, never from the client's tagged array. The character
+    // allowlist also excludes PostgREST operators. Recheck exact aliases below.
+    const names = [...new Set([...text.matchAll(/@([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()))];
+    const destination = channel
+      ? sb.from(tbl.threads).select('id, author_id, replies_locked').eq('room_id', b.roomId).eq('title', channel).eq('status', 'ok').order('created_at').limit(1).maybeSingle()
+      : title
+        ? sb.from('rooms').select('id').eq('id', String(b.roomId || '')).maybeSingle()
+        : sb.from(tbl.threads).select('id,room_id,author_id,replies_locked,status').eq('id', b.threadId).maybeSingle();
+    // No provider call or write until the destination, limits and reply chain
+    // are validated. Only channel lookups need the destination to read history.
+    const [limit, target, parentResult, authors, history, recentFlags] = await Promise.all([
+      sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since),
+      destination,
+      b.parentId ? sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status').eq('id', b.parentId).maybeSingle() : null,
+      names.length ? sb.from('authors').select('id, alias').or(names.map((name) => `alias.ilike.${name}`).join(',')) : { data: [] },
+      conversationHistory(sb, tbl.messages, b.threadId, user.id),
+      recentModerationFlags(sb, user.id),
+    ]);
+    if (limit.error || limit.count == null) {
+      console.error('Community post limit lookup failed', { code: limit.error?.code });
+      return fail(503, 'Chat storage is not ready. Check the post_log table in Supabase.');
+    }
+    if (limit.count >= DAILY_CAP) return fail(429, 'You have reached today\'s message limit.');
 
     // Resolve the destination room or the specific thread being replied to.
+    const { data, error } = target;
     let thread = null; let parent = null; let room = null;
     let heldAncestor = false;
     if (channel) {
       room = b.roomId;
-      const { data, error } = await sb.from(tbl.threads).select('id, author_id, replies_locked').eq('room_id', room).eq('title', channel).eq('status', 'ok').order('created_at').limit(1).maybeSingle();
       if (error) return fail(500, 'Could not open the chat.');
       if (data?.replies_locked) return fail(403, 'Replies are locked.');
       thread = data;
     } else if (title) {
-      const { data } = await sb.from('rooms').select('id').eq('id', String(b.roomId || '')).maybeSingle();
-      if (!data) return fail(400, 'Unknown room.');
+      if (error || !data) return fail(400, 'Unknown room.');
       room = data.id;
     } else {
-      if (!uuidRe.test(String(b.threadId || ''))) return fail(400, 'Unknown post.');
-      const { data } = await sb.from(tbl.threads).select('id,room_id,author_id,replies_locked,status').eq('id', b.threadId).maybeSingle();
-      if (!data || data.status !== 'ok' || (b.roomId && b.roomId !== data.room_id)) return fail(400, 'This post is not available.');
+      if (error || !data || data.status !== 'ok' || (b.roomId && b.roomId !== data.room_id)) return fail(400, 'This post is not available.');
       if (data.replies_locked) return fail(403, 'Replies are locked.');
       thread = data;
       if (b.parentId) {
-        if (!uuidRe.test(String(b.parentId))) return fail(400, 'Unknown reply target.');
-        const { data: p } = await sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status').eq('id', b.parentId).maybeSingle();
-        if (!p || p.thread_id !== thread.id || (p.status !== 'ok' && !(p.status === 'held' && p.author_id === user.id))) return fail(400, 'That message is not available.');
+        const p = parentResult.data;
+        if (parentResult.error || !p || p.thread_id !== thread.id || (p.status !== 'ok' && !(p.status === 'held' && p.author_id === user.id))) return fail(400, 'That message is not available.');
         let depth = 0; let cur = p;
         heldAncestor = p.status === 'held';
-        while (cur.parent_id && depth < 5) {
+        while (cur.parent_id && depth < 3) {
           depth++;
           const { data: ancestor, error } = await sb.from(tbl.messages).select('id, parent_id, status').eq('id', cur.parent_id).eq('thread_id', thread.id).maybeSingle();
           if (error || !ancestor) return fail(400, 'That reply chain is not available.');
@@ -78,39 +98,19 @@ export async function POST(req) {
       }
     }
 
-    const { count, error: logReadError } = await postLimitPromise;
-    if (logReadError) {
-      console.error('Community post limit lookup failed', { code: logReadError.code, message: logReadError.message });
-      return fail(503, 'Chat storage is not ready. Check the post_log table in Supabase.');
-    }
-    if ((count || 0) >= DAILY_CAP) return fail(429, 'You have reached today\'s message limit.');
-
-    // tags: parsed from the text on the server (never trusted from the browser). Max 3 manual; auto-tag of the replied-to author is extra.
-    const names = [...new Set([...text.matchAll(/@([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()))];
-    const authorsQuery = names.length ? sb.from('authors').select('id, alias') : Promise.resolve({ data: [] });
-    const [{ data: auth }, recent, recentFlags] = await Promise.all([
-      authorsQuery,
-      conversationHistory(sb, tbl.messages, thread?.id, user.id),
-      recentModerationFlags(sb, user.id),
-    ]);
-    let manual = [];
-    if (names.length) {
-      manual = (auth || []).filter((a) => names.includes(a.alias.toLowerCase()) && a.id !== user.id).map((a) => a.id);
-    }
-    if (manual.length > 3) return fail(400, 'You can tag up to 3 people.');
-    if (manual.length) {
-      const { data: blockedMe } = await sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', manual);
-      const set = new Set((blockedMe || []).map((x) => x.blocker_id));
-      manual = manual.filter((id) => !set.has(id)); // a blocked alias cannot tag the person who blocked them
-    }
-    const auto = parent && parent.author_id !== user.id ? [parent.author_id] : [];
-    const tagged = [...new Set([...auto, ...manual])];
+    if (authors.error) return fail(503, 'Could not check mentions. Please try again.');
+    const mentions = authors.data.filter((a) => names.includes(a.alias.toLowerCase()) && a.id !== user.id).map((a) => a.id);
+    if (mentions.length > 3) return fail(400, 'You can tag up to 3 people.');
 
     // moderation
     const communityId = room || thread?.room_id || String(b.roomId || '');
     const communityLabel = COMMUNITY_LABELS[communityId] || 'Community';
     const message = title ? `${title}\n${text}` : text;
-    const verdict = await moderate(message, recent, communityLabel, recentFlags);
+    const recent = channel && thread ? await conversationHistory(sb, tbl.messages, thread.id, user.id) : history;
+    const [verdict, blocks] = await Promise.all([
+      moderate(message, recent, communityLabel, recentFlags),
+      mentions.length ? sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', mentions) : { data: [] },
+    ]);
     if (verdict.failed) return fail(503, 'Message checking is temporarily unavailable. Please try again.');
     const { error: moderationLogError } = await sb.from('moderation_events').insert(moderationEvent(user.id, message, verdict));
     if (moderationLogError) {
@@ -120,6 +120,11 @@ export async function POST(req) {
     if (verdict.v === 'block') {
       return json({ ok: false, verdict: { v: 'block', c: verdict.c } });
     }
+    if (blocks.error) return fail(503, 'Could not check mentions. Please try again.');
+    const blockedMe = new Set(blocks.data.map((x) => x.blocker_id));
+    const manual = mentions.filter((id) => !blockedMe.has(id));
+    const auto = parent && parent.author_id !== user.id ? [parent.author_id] : [];
+    const tagged = [...new Set([...auto, ...manual])];
     const status = verdict.v === 'hold' || heldAncestor ? 'held' : 'ok';
 
     if (channel && !thread) {
@@ -179,7 +184,15 @@ export async function POST(req) {
         }));
       })();
     }
-    const [{ error: logWriteError }] = await Promise.all([logWritePromise, notificationPromise]);
+    // The message is already durable at this point. Keep the rate-limit write
+    // on the response path, but do not make the sender wait for optional
+    // mention/reply notification fan-out (which can involve several users and
+    // push-queue writes). This preserves moderation and abuse controls while
+    // making the chat response return as soon as the post is safely recorded.
+    void notificationPromise.catch((error) => {
+      console.error('Community notification fan-out failed', { name: error?.name, message: error?.message });
+    });
+    const { error: logWriteError } = await logWritePromise;
     if (logWriteError) {
       console.error('Community post limit write failed', { code: logWriteError.code, message: logWriteError.message });
       return fail(503, 'Chat message saved, but the message limit could not be recorded. Check the post_log table in Supabase.');

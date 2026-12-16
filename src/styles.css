@@ -881,6 +881,7 @@ a.card:hover {
 .tw-node {
   padding: .85rem .95rem;
   border-bottom: 1px solid #edf2f7;
+  scroll-margin-block: 5rem 7rem;
 }
 
 .tw-node:last-child {
@@ -897,8 +898,8 @@ a.card:hover {
   background: #f2fbf6;
 }
 
-.tw-node.pending {
-  opacity: .72;
+.tw-show-replies {
+  margin: .3rem 0 .6rem 3.85rem;
 }
 
 .tw-row {
@@ -932,15 +933,6 @@ a.card:hover {
 
 .tw-avatar.expert {
   background: #18583e;
-}
-
-.tw-line {
-  width: 2px;
-  flex: 1;
-  background: #cbd5e1;
-  margin-top: 5px;
-  border-radius: 2px;
-  min-height: 12px;
 }
 
 .tw-content {
@@ -1003,15 +995,6 @@ a.card:hover {
   color: var(--ok);
   background: #e6f4ea;
   font-weight: 700;
-}
-
-.tw-children {
-  margin-top: .5rem;
-}
-
-.tw-children .tw-node {
-  padding: .65rem 0 0;
-  border-bottom: 0;
 }
 
 .tw-composer-dock {
@@ -1805,9 +1788,29 @@ body {
   border-width: 2px;
 }
 
-.composer-sending,
+.composer-preview {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+  max-height: min(28dvh, 10rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--orange);
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: var(--navy);
+  font-size: .9rem;
+  padding: .5rem .75rem;
+}
+
+.composer-preview > [data-no-translate] {
+  white-space: pre-wrap;
+  min-width: 0;
+}
+
 .pending-send-state {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: .4rem;
   color: var(--muted, #64748b);
@@ -1815,21 +1818,10 @@ body {
   line-height: 1.2;
 }
 
-.composer-sending { padding: .1rem .35rem .2rem; }
-.pending-send-state .pull-refresh-spinner,
-.composer-sending .pull-refresh-spinner,
-.optimistic-post .pull-refresh-spinner {
+.pending-send-state .pull-refresh-spinner {
   width: .9rem;
   height: .9rem;
   border-width: 2px;
-}
-
-.optimistic-post {
-  display: flex;
-  flex-direction: column;
-  gap: .35rem;
-  pointer-events: none;
-  animation: pullRefreshEnter .22s ease-out both;
 }
 
 .register-transition {
@@ -1860,8 +1852,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pull-refresh-status,
   .pull-refresh-inline,
-  .pull-refresh-spinner,
-  .optimistic-post {
+  .pull-refresh-spinner {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
   }
@@ -6525,15 +6516,6 @@ label.row:has(input[type=checkbox]:not([role])) {
   font-size: .7rem;
   white-space: nowrap;
   flex-shrink: 0;
-}
-
-.tw-children .tw-actions {
-  gap: .18rem;
-}
-
-.tw-children .tw-actions .linkbtn {
-  padding-inline: .28rem;
-  font-size: .65rem;
 }
 
 .tw-actions .tw-actions-more {

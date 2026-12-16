@@ -150,10 +150,8 @@ export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn)
   return { rows, error, reload };
 }
 
-// Paginated list for screens that can grow large. It fetches one page at a time
-// and replaces the first page after realtime changes instead of refetching the
-// entire list on every update. A smaller first page can be followed by larger
-// continuation pages for mobile-style progressive loading.
+// Scoped subscriptions merge individual changes and reconcile on reconnect.
+// Unscoped lists refresh the first page when a table changes.
 export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], enabled = true, scopeColumn, nextPageSize = pageSize) {
   const [rows, setRows] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -167,7 +165,8 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
   const loadedCountRef = useRef(0);
   const key = JSON.stringify(opts);
   const activeList = useRef(null);
-  const listKey = `${tableName}:${key}`;
+  // A completed send belongs to the same thread even if the sort changed.
+  const listKey = JSON.stringify([tableName, opts.eq]);
   activeList.current = listKey;
 
   const loadPage = useCallback(async (page, replace = false) => {
@@ -176,7 +175,9 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
     changesDuringFetch.current = [];
     loadingRef.current = request; setLoading(true); setError(null);
     try {
-      const requestSize = replace ? pageSize : nextPageSize;
+      // A subscription reconnect should keep the pages the reader has loaded.
+      const refreshSize = scopeColumn ? Math.max(pageSize, loadedCountRef.current) : pageSize;
+      const requestSize = replace ? refreshSize : nextPageSize;
       const pagination = scopeColumn && db.mode !== 'demo'
         ? { keyset: true, cursor: replace ? null : cursorRef.current }
         : { offset: replace ? 0 : loadedCountRef.current };
@@ -245,17 +246,22 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
 
   const loadMore = useCallback(() => loadPage(pageRef.current + 1), [loadPage]);
   const reload = useCallback(() => {
+    if (loadingRef.current) { pendingRefresh.current = true; return; }
     pageRef.current = 0;
     cursorRef.current = null;
-    loadedCountRef.current = 0;
     setHasMore(true);
     return loadPage(0, true);
   }, [loadPage]);
-  const mergeRow = (row) => {
-    if (activeList.current !== listKey) return;
-    const apply = (current) => [...new Map([...(current || []), row].map((item) => [item.id, item])).values()];
+  const mergeRows = useCallback((incoming) => {
+    if (!incoming.length || activeList.current !== listKey) return;
+    // A realtime copy may already exist, including more recent edits.
+    const apply = (current) => {
+      const existing = new Set(current?.map((item) => item.id));
+      const added = incoming.filter((item) => !existing.has(item.id));
+      return added.length ? [...(current || []), ...added] : current;
+    };
     if (loadingRef.current) changesDuringFetch.current.push(apply);
     setRows(apply);
-  };
-  return { rows, loadMore, reload, mergeRow, hasMore, loading, error };
+  }, [listKey]);
+  return { rows, loadMore, reload, mergeRows, hasMore, loading, error };
 }

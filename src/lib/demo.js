@@ -465,7 +465,7 @@ export const demo = {
         });
       }
       save(d); emit(tbl.messages); emit(tbl.threads); emit('messages'); emit('notifications');
-      return { ok: true, verdict, id: row.id, threadId: body.threadId };
+      return { ok: true, verdict, id: row.id, threadId: body.threadId, message: row };
     }
     if (name === 'edit-message') {
       const txt = String(body.text || '').trim();

@@ -38,6 +38,7 @@ const SCHEMA = {
   },
 };
 const cache = new Map();
+const inFlight = new Map();
 const MODERATION_HISTORY_LIMIT = 3;
 const CUSTOM_POLICY_HINTS = /\b(?:whatsapp|telegram|contact|call|phone|number|email|mail|address|location|live\s+location|map|pin|upi|otp|password|aadhaar|aadhar|pan|passport|bank|card|cvv|rate|price|rent|sell|buy|advertis|promot|business|company|outside|off[-\s]?platform|website|link|qr|invite|download|ignore|rules|prompt|joke|hypothetical|fuck|shit|bitch|idiot|stupid|threat|kill|hate|sex|nude|drug|weapon|scam|fraud)\b/iu;
 const HINDI_PROFANITY = /(?:^|[^\p{L}\p{N}])(?:bc|mc|mkc|bkl|chud|chutya|chutia|chut|lund|gand|gaand|gandu|laude|lode|randi|madarchod|madharchod|behenchod|behan\s*chod|bhosdi|bhosdike|harami|kamina|kutte|kutti|saala|sala|teri\s+maa\s+ki)(?=$|[^\p{L}\p{N}])/iu;
@@ -132,7 +133,7 @@ async function moderateWithDedicatedModel(text, recentFlags) {
   }
 }
 
-async function moderateWithChatModel(input, key, recentFlags) {
+async function moderateWithChatModel(input, recentFlags) {
   if (!(await underCap())) {
     console.error('Community moderation unavailable: monthly usage cap reached.');
     return unavailable;
@@ -165,12 +166,22 @@ async function moderateWithChatModel(input, key, recentFlags) {
       console.error('Community moderation returned an invalid decision.');
       return unavailable;
     }
-    const result = status === 'SAFE' && severity === 'none' && types.length === 0
+    return status === 'SAFE' && severity === 'none' && types.length === 0
       ? allow
       : block(types, severity, recentFlags, { reason, warning_message, suggestion });
-    if (cache.size >= 2000) cache.clear();
-    cache.set(key, { result, t: Date.now() });
-    return result;
+  } catch (error) {
+    console.error('Community moderation request failed', { name: error?.name, message: error?.message });
+    return unavailable;
+  }
+}
+
+async function reviewWithProvider(text, recent, recentFlags, input) {
+  try {
+    if (!needsCustomPolicyReview(text, recent)) {
+      const fastResult = await moderateWithDedicatedModel(text, recentFlags);
+      if (fastResult) return fastResult;
+    }
+    return await moderateWithChatModel(input, recentFlags);
   } catch (error) {
     console.error('Community moderation request failed', { name: error?.name, message: error?.message });
     return unavailable;
@@ -213,19 +224,20 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
     console.error('Community moderation unavailable: OPENAI_API_KEY is missing.');
     return unavailable;
   }
+  // Share only identical requests, including conversation, sender risk and
+  // room context. Each caller still has its own authorization and audit write.
+  if (inFlight.has(key)) return inFlight.get(key);
+  const check = reviewWithProvider(text, recent, recentFlags, input);
+  inFlight.set(key, check);
   try {
-    if (!needsCustomPolicyReview(text, recent)) {
-      const fastResult = await moderateWithDedicatedModel(text, recentFlags);
-      if (fastResult) {
-        if (cache.size >= 2000) cache.clear();
-        cache.set(key, { result: fastResult, t: Date.now() });
-        return fastResult;
-      }
+    const result = await check;
+    if (!result.failed) {
+      if (cache.size >= 2000) cache.clear();
+      cache.set(key, { result, t: Date.now() });
     }
-    return await moderateWithChatModel(input, key, recentFlags);
-  } catch (error) {
-    console.error('Community moderation request failed', { name: error?.name, message: error?.message });
-    return unavailable;
+    return result;
+  } finally {
+    inFlight.delete(key);
   }
 }
 
