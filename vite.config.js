@@ -45,6 +45,12 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
     plugins: [react(), localApi(env)],
+    server: {
+      fs: {
+        // Preserve Vite's default exclusions and keep the server index off HTTP.
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/server/data/**', '**/india-places.*'],
+      },
+    },
     build: {
       target: 'es2019',
       sourcemap: false,

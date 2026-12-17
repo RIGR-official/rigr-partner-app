@@ -159,6 +159,26 @@ test('ordinary equipment messages use the local path and never call OpenAI', asy
   assert.equal(writes.length, 1);
 });
 
+test('locality in a reply is blocked before message storage, push or AI calls', async t => {
+  const { send, events, writes, notifications, audit } = services(t);
+  const result = await (await send({ text: 'Excavator available Adho Majra', parentId })).json();
+  assert.equal(result.ok, false);
+  assert.equal(result.verdict.c, 'location');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
+test('a mixed language location request is stopped even without a place name', async t => {
+  const { send, events, writes, notifications, audit } = services(t);
+  const result = await (await send({ text: 'Bhai JCB कहाँ खड़ी है?', parentId })).json();
+  assert.equal(result.ok, false);
+  assert.equal(result.verdict.c, 'location');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
 test('basic greetings and polite replies use the local path', async (t) => {
   const { send, events, writes } = services(t);
   assert.equal((await send({ text: 'hi hello how are you fine thank you' })).status, 200);

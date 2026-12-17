@@ -1,0 +1,130 @@
+// Backend-only phrase dictionary. Separate alternate spellings with |.
+// direct = self-contained requests. Other columns combine across languages.
+// Keep ordinary words like "send", "machine" and "which" out of direct.
+export const locationRequestTerms = {
+  destinations: {
+    direct: 'drop ur pin|pin drop|pin on the map|addr pls|loc plz|map pe pin daal do|map par dikhao|map pe dikhao|what is the nearest metro|ghar ka pta|site ka pta|pata share karo|your pickup spot|your dropoff point|पता शेयर करो|पता भेज दीजिए|एरिया बताओ|किस तरफ आना है|कितनी दूर आना है|ਪਿੰਡ ਦਾ ਨਾਮ|এলাকার নাম|উপজেলার নাম|എവിടെയുണ്ട്',
+    place: 'address|addr|construction yard|workshop|site address|pickup address|delivery address|nearest stop|एरिया|सिटी|टाउन|नगर|ग्राम पंचायत|कॉलोनी|तहसिल|मोहल्ले|स्थल|સ્થળ|উপজেলা|এলাকার|ਗਰਾਂ',
+    ask: 'knsi|knsa|kiski|kaunsi|ka|ki|konse|कौनसी|कोन|कोनसे|कोनसी|कोनसा|किसका|नाम|कहिये|ਕਿੱਥੋਂ|ਨਾਮ|नाम बताइए|নাম|কি|କଣ|പേര്',
+  },
+  shorthand: {
+    // A destination can be requested in the same sentence as a repair.
+    explicit: 'apna pata batao|apna pata bhejo|pata bhej do|kya hai aapka pata|pata bhejiye|apna pta do|apna pta bhejo|आपका पता क्या है|अपना पता भेजें|अपना पता बताओ|लोकेशन शेयर करो|मैप भेजो|map pe dikhao|send me directions|send directions|drop a pin|drop your pin|share your coordinates|where are you based|where do you live|where do you stay|where are you from|where should we meet|where can we meet|where should i come|aap kaha rehte ho|aap kahan rehte ho|machine kaha khadi hai|where is your machine parked|kahan milna hai|कहाँ मिलना है|मशीन कहाँ खड़ी है|कहाँ से हो|कहां से हो|कहाँ रहते हो',
+    subject: 'machines|stock|we|this|lorries|trucks|cars|trailers|vehicles|drivers|operators|team|truck driver|godown|parking|depot|fleet|project site|plot|yard|material|माल|वाहन|सामान|कामवाली जगह',
+    where: 'kithi|kit se|kit te|कित ते|कित से|kit t|kis ore|kis or|किस ओर|किस दिशा|konsa side|kaun se side|kon se side|किधर मिलोगे',
+    movement: 'go|pickup|deliver|reach there|unloading|waiting|meeting|aaoge|aaun|aoge|rukna|aana hai|पहुंचूं|पहुँचूँ|खड़े|रुके',
+    direct: 'send pin|send me pin|send a pin|share pin|send me your pin|live pin|pin share|pin bhej|bhej de pin|pin de do|pin send|send your gps|send coordinates|gps please|locate yourself|where can i find you|wru|where u at|where you at|where r you|exact location|send your position|where do you belong|kese phochu|kaise pohchu|kaise pahuchna hai|kaise aana hai|kaise aau|kit te hai|kit te se|kaha ka h|kaha ki h|kaha se hona|kha se hai|kaha se hai|कहाँहै|कहांहै|कहाँहो|किधरहो|कहाँसेहो|कौन सी जगह|लोकेशन भेज दो|लोकेशन भेजना|लोकेशन सेंड करो',
+    place: 'area|sheher|sheher name|shehar|jgha|pta|loctn|lokeshn|locn|pind|gaon ka naam|ठिकाना|लॉकेशन|लोकेशन|लोकेसन|लोकेशन लिंक|ठिकाण|जगहा',
+    ask: 'apna|apni|send me|de|do share|kaunse|konse|show me|bta dena|bataiye|btaoge|btao na|bhjdo|भेज दो|सेंड|देना|दो|अपना|अपनी',
+  },
+  direction: {
+    direct: 'how can i reach there|how do i get to you|how to get to you|how to come there|how to get there|how to get to the site|how do i find you|how to reach your site|where do we go|which way to come|which way should i come|from which part|which part of town|exact address|kaise pahunchna hai|kaise pohonchu|kaise pahunche|kaise pahuchna hai|kaha par hai|kidhar hai|kidar hai|कहाँ पर है|कहां पर है|कहाँ जाना है|कहाँ पहुँचूँ|कहाँ पहुंचना है|पता बताइए|पता कहाँ है|पता क्या है|पता दे दो|पास का लैंडमार्क|send the pin|send map pin|your current position|current coordinates|share your position|nearest metro station|nearest bus stand|nearest railway station|where to drop|पिन साझा करें|पिन डालो|પિન મોકલો',
+    place: 'city name|village name|current position|meeting spot|job location|pickup spot|bus stand|metro station|railway station|zip|जगह का नाम|निकटतम स्टेशन',
+    ask: 'exact|name|nearest|नजदीकी|नज़दीकी|सबसे पास',
+  },
+  english: {
+    direct: 'where are you from|where you from|where are you based|where do you live|where do you stay|where are you staying|where is your base|where do you operate from|whereabouts|where to meet|where shall we meet|how do i get there|how can i get there|how to reach you|how do i reach you|how to reach there|how far are you|how far from here|give me directions|send directions|drop a pin|drop the pin|drop your pin|share a pin|share your pin|send me a pin|send your coordinates|send gps|send loc|share loc|your loc|ur loc|live loc|loc pls|loc please|wru|whr r u frm|which part of india|what part of india|where should i come|where should i go|where can i pick it up|where to deliver|where to collect|where to pick up|where should i send it|your hometown|your home town|your postal code|nearest landmark',
+    where: 'where|wheres|where s|wher|whre|whr|wherre|wer|wr|whrz|whrabout|whereabouts|which side|which part|what side|which direction|how far',
+    subject: 'you|u|ur|yourself|he|she|they|it|machine|machinery|equipment|unit|rig|vehicle|truck|jcb|excavator|loader|backhoe|poclain|poklane|crane|hydra|dumper|tipper|roller|bulldozer|tractor|operator|driver|vendor|owner|contractor|dealer|workshop|yard|warehouse|office|worksite|site|company|base|project|factory|shop|depot|godown|job|work|team|delivery|pickup',
+    movement: 'based|located|stay|live|reside|parked|standing|kept|deployed|working|posted|stationed|available|come|meet|reach|visit|pick up|collect|deliver|unload|dispatch|go there|send the machine',
+    place: 'city|town|district|village|locality|neighbourhood|neighborhood|region|zone|state|province|country|taluk|tehsil|block|hometown|home town|landmark|pincode|pin code|postcode|postal code|zip code|coordinates|gps|map pin|map link|map|location|loc|address|directions|route|meeting point|pickup point|drop point|destination|construction site|job site|work site|industrial estate|yard|warehouse',
+    ask: 'which|what|whats|what s|where|which is|your|ur|send|share|drop|give|tell|show|reveal|name of|tell me|forward|post|provide|mention|please|pls|plz|from which|nearest',
+  },
+  hinglish: {
+    direct: 'kahan se ho|kaha se ho|kha se ho|kaha se h|kha se h|khn se ho|kidhar se ho|kidr se ho|kaha ke ho|kahan ke ho|kha ke ho|kaha rehte ho|kaha rahte ho|kidhar rehte ho|kaha ho|kahan ho|kidhar ho|kaha par ho|kha pr ho|aap kaha|aap kahan|ap kha|aap kidhar|kaha miloge|kaha aau|kidhar aana hai|kaise pahuchu|kaise pahunchu|rasta batao|rasta btao|kitni dur ho|kitni door ho|loc bhejo|loc bhej|lokeshan bhejo|lokation bhejo|pin bhejo|pin dal do|naksha bhejo|kis taraf ho|kidhar ka hai|kidhar ke ho|kis side ho|kaha khadi hai|kaha milegi|kaha milna hai|kaha aana h|kahan aana hai|kaha se aap|kaha se aana hai|kaha tak pahuche|aapka thikana',
+    where: 'kaha|kahaa|kahan|kahaan|kahn|khaan|kha|khaaa|kha pe|khn|khha|kha par|kha se|kha pr|kaaha|kanha|kaha pe|kahanpe|kahape|khape|kiddar|kidhar|kidar|kiddhar|kidhr|kidr|kdhr|kdr|kidher|kidharse|kahase|kahanse|khase|kis taraf|kis side|kis jagah|kon si jagah|kitni door|kitni dur|kaun si taraf',
+    subject: 'aap|ap|aapka|apka|aapki|apki|aapke|tum|tumhara|tumhari|tu|tera|teri|banda|bande|bhai|bhaiya|sir ji|gaadi|gadi|gaadiya|mashin|masin|machine|machin|masheen|mashine|jcb|j c b|puklane|poclain|poklen|pokland|hydra|haiva|hyva|maal|saaman|saman|kaam|kam|ghar|dukan|dukkan|godam|adda|plant|malik',
+    movement: 'ho|rehta|rehti|rehte|rahte|rhte|rehte ho|rahte ho|rhte ho|se ho|ke ho|khada|khadi|khadhi|khari|park|lagi|laga|chal rahi|chal raha|padi|pada|rakhi|rakha|milegi|milega|miloge|milenge|milna|milun|mil sakte|aana|ana|aau|aun|aaye|aana padega|jaana|jana|pahuchna|pahunchna|pahuchu|pahunchu|bhejna|bhijwana|lana|le jana|uthana|utarna|bheju|lagani|lagana',
+    place: 'shehar|shahar|sahar|shehr|shahr|shher|jila|zila|jile|zile|district|gaon|gaav|gaanv|gau|gao|gram|panchayat|gram panchayat|mohalla|mohalle|tehsil|tahsil|kasba|ilaka|ilaaka|ilake|jagah|jgah|jagha|thikana|pataa|ghar|rasta|raasta|naksha|lokeshan|lokation|loction|locaton|locatn|l0cation|loacation|lokasan|adres|adress|addres|rajya|pradesh|taluka',
+    ask: 'kis|konsa|konsi|kaunsa|kaunsi|kounsa|konse|kaunse|kaun sa|kaun si|kaun se|kon sa|kon si|kon se|kya|bata|bta|btao|batao|bta do|bata do|btana|batana|bataye|batayein|bataiye|btaoge|bataoge|bhej|bhejo|bejo|bhejna|bhejiye|bhj|bhjo|bhejdo|bhej do|bhej dena|bhej dijiye|dal do|daalo|dalo|dikhao|bata dena|naam|aapka|apka|tumhara|aapki|apki|tumhari|tera|teri|de do|boliye|bol do',
+  },
+  hindi: {
+    direct: 'कहाँ से हो|कहां से हो|किधर से हो|कहाँ के हो|कहाँ रहते हो|कहाँ हो|कहां हो|किधर हो|कहाँ मिलोगे|कहाँ आना है|कैसे पहुंचूं|कैसे पहुँचूँ|रास्ता बताओ|कितनी दूर हो|पिन भेजो|पता बताओ|पता भेजो|तुम्हारा पता|आपका पता|किस तरफ हो|किस साइड हो',
+    where: 'कहाँ|कहां|कहा|किधर|किदर|किधर से|किस तरफ|किस जगह|किस साइड|कितनी दूर|कहाँपे|कहाँसे',
+    subject: 'आप|आपका|आपकी|तुम|तुम्हारा|तुम्हारी|तू|तेरा|तेरी|भाई|भैया|साहब|मशीन|मशीनरी|मशिन|जेसीबी|जे सी बी|गाड़ी|गाड़ी|गाडी|क्रेन|ट्रक|ट्रैक्टर|पोकलेन|हाइड्रा|डंपर|लोडर|ऑपरेटर|ड्राइवर|मालिक|साइट|ऑफिस|काम|घर|दुकान|गोदाम|कंपनी',
+    movement: 'हो|रहते|रहती|रहता|खड़ी|खड़ी|खड़ा|खड़ा|लगी|लगा|पड़ी|रखी|मिलेगी|मिलेगा|मिलना|मिलेंगे|मिलोगे|आना|आऊं|आऊँ|आएं|आएँ|जाना|भेजना|भेजूं|पहुंचना|पहुँचना|ले जाना|उतारना',
+    place: 'शहर|गाँव|गांव|जिला|ज़िला|जिले|ज़िले|राज्य|प्रदेश|पंचायत|ग्राम|तहसील|कस्बा|मोहल्ला|इलाका|इलाके|क्षेत्र|जगह|ठिकाना|लोकेशन|लोकेसन|एड्रेस|नक्शा|नक़्शा|पिन कोड|पिनकोड|रास्ता|लैंडमार्क|ब्लॉक',
+    ask: 'किस|कौन|कौनसा|कौनसी|कौनसे|क्या|कहाँ|कहां|बताओ|बताना|बताइए|बतायें|बताएं|बता दो|बोलो|भेजो|भेज|भेजना|भेजें|भेजिए|शेयर|दिखाओ|नाम|आपका|आपकी|तुम्हारा|तुम्हारी',
+  },
+  punjabi: {
+    direct: 'tusi kithon ho|tusi kithe ho|kithe rehnde ho|kithe aa|kithe o|kithe khadi aa|kehde pind ton|pind daso|pata daso|ਤੁਸੀਂ ਕਿੱਥੋਂ ਹੋ|ਤੁਸੀਂ ਕਿੱਥੇ ਹੋ|ਕਿੱਥੇ ਰਹਿੰਦੇ ਹੋ|ਕਿੱਥੇ ਆ|ਕਿਹੜੇ ਪਿੰਡ ਤੋਂ|ਪਤਾ ਦੱਸੋ',
+    where: 'kithe|kitthe|kithon|kitho|kithhe|ਕਿੱਥੇ|ਕਿਥੇ|ਕਿੱਥੋਂ|ਕਿਥੋਂ',
+    subject: 'tusi|tussi|tuhadi|gaddi|ਤੁਸੀਂ|ਤੁਹਾਡੀ|ਗੱਡੀ|ਮਸ਼ੀਨ|ਮਸ਼ੀਨ|ਜੇਸੀਬੀ',
+    place: 'pind|shehar|jilla|ਪਿੰਡ|ਸ਼ਹਿਰ|ਜ਼ਿਲ੍ਹਾ|ਪਤਾ|ਲੋਕੇਸ਼ਨ',
+    ask: 'kehda|kehde|kehri|das|daso|dasso|ghallo|tuhada|ਕਿਹੜਾ|ਕਿਹੜੇ|ਦੱਸੋ|ਭੇਜੋ|ਤੁਹਾਡਾ',
+  },
+  westernAndEasternHindi: {
+    direct: 'kitt se ho|kit te ho|kit ka se|kit jaoge|tu kit se|kit khadi se|kit aana se|kade ho|kathai ho|kathai ro hai|kathun su|konsa gam se|kahan ba|kaha ba|kahwa ba|kaha bani|kahan bani|kahan ke bani|kaha se haw|kaha se hau|kaha rahala|kaha rahat ho|kahwa se ho|kaun gaon ke|कहवाँ बा|कहाँ बानी|कहाँ के बाड़े|कित तै हो|कठै हो|कहाँ हव|कतय छी|katai chhi|kahan hav',
+    where: 'kathai|kathe|kathhe|kitt|kahwa|kahwan|kahanwa|kahava|kahanva|katai|katek dur|कठै|कहवाँ|कहवा|कतय',
+    subject: 'raua|rauwa|tohar|tharo|thari|tanne|रउआ|तोहार|थारी|थारो',
+    place: 'gaam|gam|गाम|गाँव|गांव', ask: 'batawa|batayi|bataiye|bataiyo|batavo|bata de|बतावा|बताईं|बताइयो',
+  },
+  marathi: {
+    direct: 'kuthe ahat|kuthe aahat|kuthe ahes|kuthun ahat|kuthe rahata|kuthe rahta|kuthe aahe|kuthe ahe|patta pathva|पत्ता पाठवा|कुठे आहात|कुठून आहात|कुठे राहता|कुठे आहे|कुठे यायचं',
+    where: 'kuthe|kuthun|kothe|kuthay|kuthlya|कुठे|कोठे|कुठून|कुठं|कुठल्या',
+    subject: 'tumhi|tuzi|tumchi|तुम्ही|तुमची|गाडी|मशीन|यंत्र',
+    place: 'gav|patta|taluka|गाव|तालुका|जिल्हा|शहर|पत्ता|ठिकाण|लोकेशन',
+    ask: 'kontya|konta|sanga|pathva|tumcha|कोणत्या|कोणते|सांगा|पाठवा|तुमचा',
+  },
+  gujarati: {
+    direct: 'tame kya cho|kya thi cho|kyan cho|kya raho cho|kya chhe|sarnamu moklo|તમે ક્યાં છો|ક્યાંથી છો|ક્યાં રહો છો|ક્યાં છે|સરનામું મોકલો',
+    where: 'kyan|kyathi|ક્યાં|કયા|ક્યાંથી', subject: 'tame|tamari|તમે|તમારી|મશીન|ગાડી',
+    place: 'sarnamu|sarnamun|gam|gaam|ગામ|શહેર|જિલ્લો|સરનામું|લોકેશન|તાલુકો',
+    ask: 'kayu|tamaaru|tamaru|moklo|janavo|કયું|કયા|તમારું|જણાવો|મોકલો',
+  },
+  bengali: {
+    direct: 'kothay thaken|kothay acho|kothay achen|kothay ache|kothae thako|thikana din|কোথায় থাকেন|কোথায় আছেন|কোথায় আছো|কোথায় আছে|কোথা থেকে|ঠিকানা দিন',
+    where: 'kothay|kothai|kothae|kotha theke|কোথায়|কোথায়|কোথা থেকে|কই',
+    subject: 'apni|tumi|apnar|আপনি|তুমি|আপনার|মেশিন|গাড়ি|গাড়ি|জেসিবি',
+    place: 'thikana|jayga|elaka|শহর|জেলা|গ্রাম|ঠিকানা|এলাকা|লোকেশন|জায়গা',
+    ask: 'kon|kon jaygay|bolun|pathan|din|apnar|কোন|বলুন|দিন|পাঠান|আপনার',
+  },
+  assamese: {
+    direct: 'kot ase|kot thake|kot thaka|kot asa|কত থাকে|ক ত থাকে|ক ত আছে|ক ত আছা|ঠিকনা দিয়ক',
+    where: 'kot|ক ত|কত|ক ৰ পৰা', subject: 'apuni|আপুনি|মেচিন|গাড়ী',
+    place: 'ঠিকনা|জিলা|গাঁও|চহৰ|স্থান', ask: 'কোন|দিয়ক|জনাওক|পঠাওক|আপোনাৰ',
+  },
+  odia: {
+    direct: 'kouthi achha|kouthi achhi|keunthi achhanti|kouthi ruhanti|କେଉଁଠି ଅଛନ୍ତି|କେଉଁଠି ଅଛି|କେଉଁଠି ରୁହନ୍ତି|ଠିକଣା ପଠାନ୍ତୁ',
+    where: 'kouthi|keunthi|କେଉଁଠି|କୋଉଠି|କେଉଁଠୁ', subject: 'ଆପଣ|ତୁମେ|ମେସିନ|ଗାଡ଼ି',
+    place: 'ଠିକଣା|ଜିଲ୍ଲା|ଗାଁ|ସହର|ଲୋକେସନ', ask: 'କେଉଁ|କୁହନ୍ତୁ|ପଠାନ୍ତୁ|ଆପଣଙ୍କ',
+  },
+  tamil: {
+    direct: 'enga irukeenga|enga irukkinga|enga irukinga|enga irukka|enga irukku|enga varanum|entha ooru|endha ooru|எங்கே இருக்கீங்க|எங்கே இருக்கிறீர்கள்|எங்க இருக்கீங்க|எங்க இருக்கு|எந்த ஊர்|முகவரி அனுப்புங்க',
+    where: 'enga|enge|engae|yenga|engirundhu|எங்கே|எங்க|எங்கு|எங்கிருந்து',
+    subject: 'neenga|ninga|vandi|நீங்க|நீங்கள்|வண்டி|மெஷின்|இயந்திரம்|ஜேசிபி',
+    place: 'ooru|mugavari|ஊர்|ஊரு|நகரம்|மாவட்டம்|முகவரி|இடம்|லொகேஷன்',
+    ask: 'entha|endha|sollunga|anuppunga|pannunga|எந்த|என்ன|சொல்லுங்க|அனுப்புங்க|அனுப்பவும்|பண்ணுங்க|உங்க',
+  },
+  telugu: {
+    direct: 'ekkada unnaru|ekkada unnav|ekkada undi|ekkada vunnaru|ekkadiki ravali|meeru ekkada|మీరు ఎక్కడ|ఎక్కడ ఉన్నారు|ఎక్కడ ఉంది|ఎక్కడికి రావాలి|అడ్రస్ పంపండి',
+    where: 'ekkada|ekada|ekkadiki|ekkadnunchi|ఎక్కడ|ఎక్కడికి|ఎక్కడి|ఎక్కడుంది',
+    subject: 'meeru|miru|bandi|మీరు|మీ|బండి|మెషిన్|యంత్రం|జేసీబీ',
+    place: 'ooru|oori|ఊరు|గ్రామం|జిల్లా|చిరునామా|అడ్రస్|లొకేషన్|ప్రాంతం',
+    ask: 'mee|cheppandi|pampandi|pettu|ఏ|ఏది|మీ|చెప్పండి|పంపండి|పెట్టండి',
+  },
+  kannada: {
+    direct: 'elli iddira|elli idira|elli idiya|elli ide|yaava ooru|neevu elli|ಎಲ್ಲಿ ಇದ್ದೀರಾ|ಎಲ್ಲಿದ್ದೀರಾ|ಎಲ್ಲಿದೆ|ಯಾವ ಊರು|ವಿಳಾಸ ಕಳಿಸಿ',
+    where: 'elli|yelli|ellide|ಎಲ್ಲಿ|ಎಲ್ಲಿಗೆ|ಎಲ್ಲಿಂದ|ಎಲ್ಲಿದೆ',
+    subject: 'neevu|nivu|ನೀವು|ಗಾಡಿ|ಯಂತ್ರ|ಮೆಷಿನ್|ಜೆಸಿಬಿ',
+    place: 'ooru|vilasa|ಊರು|ಜಿಲ್ಲೆ|ನಗರ|ವಿಳಾಸ|ಸ್ಥಳ|ಲೊಕೇಶನ್',
+    ask: 'yaava|yava|heli|kalisi|kalsi|ಯಾವ|ನಿಮ್ಮ|ಹೇಳಿ|ಕಳಿಸಿ|ಕಳುಹಿಸಿ',
+  },
+  malayalam: {
+    direct: 'evide aanu|evideya|evideyanu|evide undu|evide und|evideya sthalam|എവിടെയാണ്|എവിടെയാ|എവിടെ ആണ്|എവിടെ ഉണ്ട്|സ്ഥലം എവിടെ',
+    where: 'evide|evda|evideya|എവിടെ|എങ്ങോട്ട്|എവിടുന്ന്',
+    subject: 'ningal|vandi|നിങ്ങൾ|വണ്ടി|മെഷീൻ|യന്ത്രം',
+    place: 'sthalam|സ്ഥലം|നാട്|ജില്ല|വിലാസം|ലൊക്കേഷൻ|അഡ്രസ്',
+    ask: 'ethu|parayu|ayakku|ayakkamo|ഏത്|പറയൂ|അയക്കൂ|അയക്കാമോ|നിങ്ങളുടെ',
+  },
+  urdu: {
+    direct: 'آپ کہاں ہیں|کہاں رہتے ہیں|کہاں سے ہو|کہاں ہو|کہاں ہے|پتہ بھیجیں|پتہ بتائیں',
+    where: 'کہاں|کدھر|کہاں سے', subject: 'آپ|تم|مشین|گاڑی|کرین|دفتر|گھر',
+    place: 'پتہ|پتا|شہر|گاؤں|ضلع|علاقہ|لوکیشن|مقام', ask: 'کون|کس|کیا|بتائیں|بھیجو|بھیجیں|آپ کا|شیئر',
+  },
+  nepali: {
+    direct: 'kata hunuhunchha|kaha chha|kata chha|कहाँ हुनुहुन्छ|कहाँ छ|कता हो|ठेगाना पठाउनुहोस्',
+    where: 'कता|कहाँबाट', subject: 'तपाईं|तपाई|गाडी|मेसिन',
+    place: 'ठेगाना|ठाउँ|गाउँ|जिल्ला', ask: 'कुन|भन्नुहोस्|पठाउनुहोस्|तपाईंको',
+  },
+};

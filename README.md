@@ -193,6 +193,21 @@ For local testing with the real API routes, run `npx vercel dev` after linking a
 
 ---
 
+## Community location dictionary
+
+The separate backend phrase list in `server/_locationRequestTerms.js` covers requests for locations even when no place is named. Add alternate spellings to the matching language using `|` between variants. The matcher combines nearby words across languages, so a Hindi question can contain an English machine name. Use `explicit` only for unambiguous requests that still apply when someone mentions a repair. Add both a blocked example and an ordinary conversation to `tests/location-requests.test.js` when extending the rules. These changes require a backend deployment only.
+
+The server checks new posts, replies, draft checks and edits using the existing location rules and the partitioned name index in `server/data/india-places.bin`. Ship this file alongside the server. No database migration or external lookup is required. The importer runs offline, independently of the Vite build.
+
+To refresh the index, use the India Area Directory ZIP (18-column CSV, one record per line), the [GeoNames India dump](https://download.geonames.org/export/dump/IN.zip) and the separate [India postal ZIP](https://download.geonames.org/export/zip/IN.zip). Keep these ZIPs outside the deployed code. The script uses Windows tar or Unix unzip.
+
+```sh
+node --max-old-space-size=4096 scripts/build-india-places.mjs /path/India-areas-CSV.zip /path/dump/IN.zip /path/postal/IN.zip
+node --test tests/india-places.test.js tests/community-send.test.js tests/moderation.test.js
+```
+
+Review the new counts in `server/data/india-places.json` and ship both generated files together. Counts include variant spellings and duplicates across source records. See [source credits](public/location-sources.html). The original directory is the 16 December 2026 export. It includes the 8 December LGD snapshot, older Census, street and postal datasets. Newer boundaries, informal names and some scripts may be missing. Avoid adding fuzzy matches across the entire index. A small curated list handles typos while new place names match whole words and phrases.
+
 ## Tests
 
 - **Unit & Function Tests:**

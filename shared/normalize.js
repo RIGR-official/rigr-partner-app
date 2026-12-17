@@ -113,7 +113,10 @@ export function hasPersonalInfo(raw) {
 
 // Block all location vocabulary in Community chat under the current policy.
 export function hasSensitiveLocation(raw) {
-  const s = String(raw || '').trim();
+  // In these expressions "pata" means knowing something, not an address.
+  const s = String(raw || '').trim()
+    .replace(/\b(?:state of mind|kya pata|pata hai kya|pata kaise chalega)\b/gi, ' ')
+    .replace(/\bpata\s+(?:nahi|nahin|nhi)\b|\b(?:mujhe|mujhko|mujko|aapko|apko|tumhe|tumko|kisi ko|nahi|nhi)\s+pata\b/gi, ' ');
   if (!s) return false;
   if (INDIAN_LOCATION_PATTERN.test(s)) return true;
   if (/\b[1-9]\d{5}\b/.test(s)) return true; // Indian PIN code

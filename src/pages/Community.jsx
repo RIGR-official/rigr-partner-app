@@ -77,7 +77,7 @@ function RoomIcon({ roomId }) {
 const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
-  location: 'Exact or personal location details cannot be shared here. Please ask RIGR to connect you.',
+  location: 'Please do not ask for or share locations in Community chat. Ask RIGR to connect you.',
   link: 'Links cannot be shared in Community chat.',
   rates: "Rates can't be discussed here. Please ask RIGR.", business: 'Please do not share business or employer names here.', spam: 'This looks like spam.',
 };
@@ -310,6 +310,9 @@ export default function Community() {
           </Link>
         ))}
       </div>
+      <a className="small muted" href="/location-sources.html" target="_blank" rel="noopener noreferrer">
+        {t('Location data sources')}
+      </a>
     </div>
   );
 }

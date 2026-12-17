@@ -2,6 +2,8 @@
 // Short English words that everyone uses (WhatsApp, OTP, PAN, GST, ऑर्डर, पार्किंग) are written in Devanagari as spoken.
 // A native speaker should still read it once before launch.
 export const HI = {
+  'Location data sources': 'जगहों के नामों के स्रोत',
+  'Please do not ask for or share locations in Community chat. Ask RIGR to connect you.': 'कम्युनिटी चैट में लोकेशन न पूछें और न ही शेयर करें। संपर्क के लिए RIGR से मदद लें।',
   // Landing
   'RIGR Is India’s Largest Marketplace For Heavy Equipment Rental': 'RIGR भारत का सबसे बड़ा भारी मशीन किराये का बाज़ार है',
   'Verified Partner Benefits:': 'वेरिफाइड पार्टनर के फ़ायदे:',

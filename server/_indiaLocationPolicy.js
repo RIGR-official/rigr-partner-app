@@ -1,4 +1,5 @@
 import { INDIAN_STATES, INDIAN_DISTRICTS, INDIAN_MAIN_CITIES } from '../shared/indiaGeography.js';
+import { hasDirectoryPlace, isCommonChatWord } from './_placeDirectory.js';
 
 const escapeTerm = (term) => String(term)
   .normalize('NFKC')
@@ -42,6 +43,7 @@ function withinEditDistance(a, b, max) {
 function hasMisspelledGeographyWord(value) {
   const words = value.toLocaleLowerCase('en-IN').match(/[\p{L}]{4,}/gu) || [];
   return words.some((word) => {
+    if (isCommonChatWord(word)) return false;
     const max = word.length >= 8 ? 2 : 1;
     return geographyWords.some((candidate) => {
       if (candidate[0] !== word[0] || Math.abs(candidate.length - word.length) > max) return false;
@@ -56,16 +58,21 @@ export const INDIA_GEOGRAPHY_COUNTS = Object.freeze({
   cities: INDIAN_MAIN_CITIES.length,
 });
 
-export function hasIndianGeography(text) {
+export function hasIndianGeography(text, original = text) {
   const value = String(text || '');
   if (geographyPattern.test(value)) return true;
+  // Use the original spelling before number-word replacement ("Ek", "Do", etc.).
+  if (hasDirectoryPlace(original)) return true;
 
   // Catch evasion such as "d\\ne\\nl\\nh\\ni" or "n a w a d a" without
   // collapsing ordinary words such as "from" or "address" together.
   const tokens = value.normalize('NFKC').split(/\s+/u).filter(Boolean);
   let run = [];
   const flush = () => {
-    if (run.length >= 4 && compactGeography.has(run.join('').toLocaleLowerCase('en-IN'))) return true;
+    if (run.length >= 4) {
+      const joined = run.join('').toLocaleLowerCase('en-IN');
+      if (compactGeography.has(joined) || hasDirectoryPlace(joined)) return true;
+    }
     run = [];
     return false;
   };

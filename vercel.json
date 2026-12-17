@@ -3,6 +3,9 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/*.js": { "includeFiles": "server/data/india-places.bin" }
+  },
   "rewrites": [
     { "source": "/((?!api/|assets/|icons/|images/|sw\\.js$|manifest\\.webmanifest$).*)", "destination": "/index.html" }
   ],
