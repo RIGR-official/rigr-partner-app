@@ -1,148 +1,58 @@
 # RIGR Owners App
 
-A mobile-first, login-only web app (PWA) for verified heavy equipment owners in India. Includes Equipment management, Community rooms, Orders, Membership Benefits (Free Parking, Operator Support, Expert Service), a logged-out teaser landing page, and a Staff/Admin panel.
+RIGR is a mobile-first web app for heavy equipment owners in India. Owners can list machines, discuss repairs, track orders and request services. Staff review applications, ownership documents and community reports in a separate console.
 
----
+[Run the demo](#run-the-demo) · [Development](#development) · [Production setup](#production-setup) · [Location dictionary](#community-location-dictionary)
 
-## Tech Stack
+## Run the demo
 
-- **Frontend:** React 19 + Vite 7 + React Router 7 (SPA / PWA)
-- **Serverless Backend:** Vercel Functions (Node.js, Web Request/Response API)
-- **Database, Auth & Storage:** Supabase (Postgres with Row-Level Security, Auth, private Storage buckets, Realtime)
-- **AI Features:** OpenAI API — chat moderation and application translation only; vendor registration and machine/KYC review are manual
-- **Notifications:** WhatsApp Business (Meta Cloud API) + Web Push (`web-push`)
+Use Node.js 22.12+ and npm. From a fresh checkout, run the following commands in the repository root.
 
----
-
-## Quick Start (Demo Mode)
-
-No Supabase or API keys are required to run locally:
-
-```bash
-npm install
+```sh
+npm ci
 npm run dev
 ```
 
-With `.env` left blank, the app runs in **Demo Mode** (data stays in browser `localStorage`):
-- **Pre-seeded Approved Owner:** Mobile `9876543210` with OTP `123456`
-- **New Owner Registration:** Open `/register` to walk through Business Details → KYC Documents → Community Name → Review
-- **Staff / Admin Panel:** Open `/admin` (any email/password, authenticator code `123456`)
+Open the local URL printed by Vite. The app uses browser storage when either `VITE_SUPABASE_URL` or `VITE_SUPABASE_ANON_KEY` is missing. Leave both unset for the demo. Use fictional details and sample documents.
 
----
+| Demo role | Page | Mobile number | Code |
+| --- | --- | --- | --- |
+| Approved owner | `/login` | `9876543210` | `123456` |
+| Admin | `/admin` | `9999900000` | `123456` |
+| Super admin | `/admin` | `9999900001` | `123456` |
 
-## Key Features
+Choose mobile sign-in for staff. To try registration, open `/register` with a different number, enter business details, upload sample KYC documents and choose a community name. Submit the application, then sign in as an admin in the same browser profile to review it.
 
-- **Landing & Teaser (`/`):** Logged-out overview with live weekly enquiry counts, blurred sample previews, and Login / Register actions.
-- **Equipment (`/app/equipment`):** Add, edit, and delete machinery with brand-specific vehicle dropdowns, calendar model year, monthly rate, fast photo uploads, ownership proof uploads (`RC`, `Insurance`, `Invoice`), owner availability controls, RIGR administrative disable controls, and a manual Go-Live checklist.
-- **Community (`/app/community`):** Topic rooms (`General`, `Delhi NCR`, `Breakdown Support`, `Excavator - Technical`), each backed by its own dedicated database tables (`community_<room>_threads` & `community_<room>_messages`), server-side sorting, inline moderated message editing, deletion, helpful marks, and solved fixes library.
-- **Fast moderated chat:** Messages are checked by server-side deterministic policy rules before being stored. Greetings, ordinary equipment conversation, obvious restricted content, and simple gibberish do not call OpenAI. Only ambiguous, multilingual, context-dependent, or policy-sensitive messages use one OpenAI moderation path, with a fail-closed fallback. Moderation history is capped to the small context needed for safety.
-- **Large-thread loading:** Threads are loaded in batches of 3 messages. The next 3 are fetched when the user reaches the bottom of the currently loaded messages, keeping 10,000-reply threads responsive instead of loading the entire thread at once.
-- **Chat notifications:** Replies and mentions create in-app and phone notifications. Selecting one opens the correct thread and message, scrolls to it, and highlights that message for exactly 3 seconds.
-- **Orders (`/app/orders`):** View confirmed orders and payment advices.
-- **Membership Benefits (`/app/parking`):** Book complimentary parking bays at RIGR yards, request vetted operators, and request complimentary technician/expert service visits.
-- **Request notifications:** New machinery, technician, operator, and free-parking requests open the correct Admin queue and exact card. The matching card is highlighted for exactly 3 seconds from both phone notifications and the Admin notification panel. Owner-side benefit status notifications open the Benefits page and highlight the matching request.
-- **Admin Panel (`/admin`):** KYC approval queue, machine review queue, held-message moderation, flagged photos, parking/operator/technician requests, and system health alerts.
-- **Authentication:** Vendors use a required mobile number and WhatsApp OTP only. Vendor email is optional contact information. Admin and Super Admin accounts retain email/password and WhatsApp OTP sign-in with staff MFA.
+## Owner and staff workflows
 
----
+Owners sign in with a WhatsApp code. Pending and suspended owners see `/app/status`. Applicants can resume a draft or correct a rejected submission. Approved owners who need a community name go to `/app/choose-username`.
 
-## Site Flow
+| Area | Route | What you can do |
+| --- | --- | --- |
+| Equipment | `/app/equipment` | Add photos, rates and ownership proof, submit a machine for review and manage availability. |
+| Community | `/app/community` | Join rooms, reply to threads, mark helpful answers and browse solved repairs in the fixes library. |
+| Orders | `/app/orders` | Review confirmed orders and payment advice. |
+| Benefits | `/app/parking` | Request parking, operator support or a technician visit. |
+| Profile | `/app/me` | Manage notifications, review terms and sign out. |
+| Staff | `/admin` | Review applications, machines, service requests and flagged messages according to role. |
 
-RIGR has three connected journeys: a public landing experience, a verified owner app, and a protected staff console.
+Staff use email and password or WhatsApp OTP, followed by authenticator verification in production. Community posts go through server-side rules and ambiguous messages can require OpenAI review. Notifications link directly to the relevant thread, message or request. See the [notification inventory](NOTIFICATION_INVENTORY.md) for details.
 
-### 1. Public visitor flow
+## Development
 
-```text
-Landing page (/)
-   ├── Login (/login)
-   ├── Register (/register)
-   ├── Usage terms (/terms)
-   └── Privacy policy (/privacy)
-```
+The React 19 and React Router 7 frontend runs on Vite 7. Vercel Functions handle API requests. Supabase provides authentication, Postgres, private file storage and Realtime.
 
-- Visitors can browse the logged-out teaser page and choose Login or Register.
-- Login sends owners through WhatsApp OTP verification. Staff can use the Staff Login link to open the admin sign-in flow.
-- Registration collects owner/business details, KYC documents, a community name, and consent before submitting the application for review.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the frontend with Vite. |
+| `npx vercel dev` | Run the frontend and API routes with the configured services. |
+| `npm test` | Run the Node.js test suite. |
+| `npm run build` | Build `dist/` and check the location data bundle. |
+| `npm run preview` | Serve the built frontend locally. |
 
-### 2. Owner registration and approval flow
+For integration work, copy [.env.example](.env.example) to `.env` and supply development credentials. Only put public values in variables prefixed with `VITE_`. Keep the Supabase service role key and messaging credentials on the server.
 
-```text
-Register
-  → Business details
-  → KYC documents
-  → Community name / username
-  → Submit for review
-  → Pending status (/app/status)
-  → Staff approval or rejection
-  → Approved owner app (/app/equipment)
-```
-
-- Draft or rejected applications return to registration so the owner can continue or correct the submission.
-- Pending or suspended owners see the status screen instead of the main app.
-- Approved owners who still need an alias are sent to `/app/choose-username` before entering the app.
-
-### 3. Verified owner app flow
-
-After approval, the bottom navigation provides the main product areas:
-
-```text
-Equipment (/app/equipment)
-  ├── Add/edit machine (/app/equipment/:id)
-  └── Submit photos, ownership proof, rate, city, and availability
-
-Community (/app/community)
-  ├── Select a room (/app/community/:roomId)
-  ├── Open a channel or thread
-  ├── Post, reply, edit, delete, mark helpful, or solve
-  └── Browse the fixes library (/app/community/fixes)
-
-Orders (/app/orders)
-  └── View confirmed orders and payment advice
-
-Benefits (/app/parking)
-  ├── Request free parking
-  ├── Request operator support
-  └── Request expert technician/service support
-
-Me (/app/me)
-  ├── View profile and notifications
-  ├── Manage notification settings
-  ├── Read terms
-  └── Sign out
-```
-
-Machine submissions and benefit requests are persisted and become visible to staff queues. Community content passes through moderation rules; held or flagged content is routed to staff review. Notification links carry the relevant machine, request, thread, and message IDs so navigation never depends on loading unrelated records first.
-
-### 4. Staff and admin flow
-
-```text
-Staff Login (/admin)
-  → Email/password or WhatsApp OTP
-  → Authenticator MFA
-  → Role-based admin console
-  → Review queues and system alerts
-```
-
-The console exposes only the queues allowed for the signed-in role:
-
-- Owner approvals and KYC review
-- Machine requests and ownership-proof review
-- Parking, operator, and technician requests
-- Flagged or held community chat
-- Staff management for Super Admins
-- Settings and system health alerts for permitted roles
-
-Staff actions update the owner or request status, trigger notifications where configured, and return the owner to the appropriate status or app screen on their next visit.
-
-### 5. Authentication and routing rules
-
-- Unauthenticated users are redirected to `/login` when opening protected owner routes.
-- Only approved owner profiles can access `/app/*`.
-- Staff accounts are authenticated separately at `/admin` and must complete MFA before queue data is shown.
-- Unknown routes redirect to `/`.
-- Demo Mode keeps data in browser `localStorage`; production mode uses Supabase Auth, Postgres, Storage, Realtime, server routes, WhatsApp, and Web Push.
-
----
+**Database tests drop and recreate the database named `rigr_test`.** Use a disposable local PostgreSQL instance with `psql` installed. Check `PGHOST` and `PGUSER` before running `bash tests/db/run.sh`.
 
 ## Project Structure
 
@@ -172,8 +82,8 @@ Staff actions update the owner or request status, trigger notifications where co
    - **Authentication > Providers:** Disable "Allow new users to sign up" (accounts are created server-side) and enable TOTP MFA for staff.
    - **First Admin:** Create a user in Authentication > Users, then promote them in SQL Editor:
      ```sql
-     insert into profiles (id, business_name, role, status)
-     values ('<user-id>', 'RIGR Admin', 'admin', 'approved');
+     insert into profiles (id, mobile, email, business_name, role, status)
+     values ('<user-id>', '<unique-mobile>', '<staff-email>', 'RIGR Admin', 'admin', 'approved');
      ```
 2. **Vercel:**
    - Import this repository with the project root as Root Directory. The Vite build publishes `dist`; `api/[...route].js` dispatches all `/api/*` URLs through one Node.js Function, which stays within Vercel Hobby's 12-function limit. `vercel.json` handles SPA deep links, security headers, and cron schedules.
@@ -207,14 +117,3 @@ node --test tests/india-places.test.js tests/community-send.test.js tests/modera
 ```
 
 Review the new counts in `server/data/india-places.json` and ship both generated files together. Counts include variant spellings and duplicates across source records. See [source credits](public/location-sources.html). The original directory is the 16 December 2026 export. It includes the 8 December LGD snapshot, older Census, street and postal datasets. Newer boundaries, informal names and some scripts may be missing. Avoid adding fuzzy matches across the entire index. A small curated list handles typos while new place names match whole words and phrases.
-
-## Tests
-
-- **Unit & Function Tests:**
-  ```bash
-  npm test
-  ```
-- **Database RLS & Isolation Tests:**
-  ```bash
-  bash tests/db/run.sh
-  ```

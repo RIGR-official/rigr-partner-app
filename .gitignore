@@ -7,3 +7,7 @@ dist
 .netlify
 *.tgz
 *.zip
+
+# Local drafts at any depth, including on case-sensitive filesystems
+[Uu][Nn][Tt][Ii][Tt][Ll][Ee][Dd]-1.[Dd]
+[Uu][Nn][Tt][Ii][Tt][Ll][Ee][Dd]-1.[Mm][Dd]
