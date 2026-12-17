@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { env, fail, safeEqual } from '../_lib.js';
+import { whatsappDiagnostic } from '../_whatsappDiagnostics.js';
 
 const text = (body) => new Response(body, {
   headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
@@ -50,6 +51,9 @@ export async function POST(req) {
   }
   if (Object.values(counts).some(Boolean)) {
     console.info('WhatsApp delivery reports', { ...counts, errorCodes: [...errorCodes] });
+    for (const code of errorCodes) {
+      console.warn('WhatsApp delivery diagnostic', { stage: 'delivery', metaCode: code, ...whatsappDiagnostic(code) });
+    }
   }
   return text('OK');
 }

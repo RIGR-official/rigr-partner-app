@@ -50,7 +50,7 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
   assert.equal(button.parameters[0].text, code);
   assert.equal(stored.code_hash, createHmac('sha256', 'test-pepper').update(outbound.to + ':' + code).digest('hex'));
 
-  rejection = { code: 21608, message: 'private provider detail' };
+  rejection = { code: 10, error_subcode: 2593181, message: 'private provider detail' };
   const denied = await requestCode();
   assert.equal(denied.status, 502);
   const { error } = await denied.json();
@@ -59,6 +59,11 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
   assert.equal(sends, 2);
   assert.equal(logs.mock.calls[0].arguments[1].metaCode, rejection.code);
   assert.doesNotMatch(JSON.stringify(logs.mock.calls[0].arguments), /private provider detail/);
+  const diagnostic = logs.mock.calls[1].arguments[1];
+  assert.equal(diagnostic.stage, 'send');
+  assert.equal(diagnostic.section, 'sending_permission');
+  assert.match(diagnostic.check, /trace ID/);
+  assert.doesNotMatch(JSON.stringify(diagnostic), /private provider detail|9876543210|example-token/);
   rejection = null;
   assert.equal((await requestCode()).status, 200);
   assert.equal(sends, 3);
@@ -67,6 +72,17 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get('retry-after'), '25');
   assert.equal(sends, 3);
+  cooldown = 0;
+  rejection = { code: 131042 };
+  const billing = await requestCode();
+  assert.equal((await billing.json()).error, error);
+  assert.equal(logs.mock.calls.at(-1).arguments[1].section, 'billing_or_eligibility');
+  delete process.env.WHATSAPP_TOKEN;
+  const misconfigured = await requestCode();
+  assert.equal(misconfigured.status, 500);
+  assert.doesNotMatch(await misconfigured.text(), /WHATSAPP_TOKEN/);
+  assert.deepEqual(logs.mock.calls.at(-1).arguments[1], { stage: 'configuration', missing: ['WHATSAPP_TOKEN'] });
+  process.env.WHATSAPP_TOKEN = 'example-token';
 });
 
 test('Meta permission diagnostics retain useful text and redact echoed request data', async (t) => {
