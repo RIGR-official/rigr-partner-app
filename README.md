@@ -2,7 +2,37 @@
 
 RIGR is a mobile-first web app for heavy equipment owners in India. Owners can list machines, discuss repairs, track orders and request services. Staff review applications, ownership documents and community reports in a separate console.
 
-[Run the demo](#run-the-demo) · [Development](#development) · [Production setup](#production-setup) · [Location dictionary](#community-location-dictionary)
+[Features](#features) · [Tech stack](#tech-stack) · [Run the demo](#run-the-demo) · [Architecture](#architecture) · [Development](#development) · [Production setup](#production-setup) · [Location dictionary](#community-location-dictionary)
+
+## Features
+
+### For equipment owners
+
+- **Registration and verification.** Sign in with a WhatsApp code, save a draft application, upload business and identity documents, and choose a community name. If staff request corrections, update the application and resubmit it.
+- **Equipment listings.** Add machines such as excavators, cranes and loaders. Record the model year, city and monthly rate, attach photos and ownership proof, then submit the listing for review. Owners can change availability once a machine goes live.
+- **Community and repairs.** Ask a question in a topic room, reply to a thread, mark helpful answers and save a resolution for others to find in the fixes library.
+- **Orders and benefits.** Check confirmed orders and payment advice, request complimentary yard parking, find an operator or arrange a technician visit. Track progress from the initial request through operator matching or technician assignment.
+- **Mobile access.** Install the web app on supported devices, switch between English and Hindi, and open replies, mentions and service updates directly from notifications.
+
+### For staff
+
+- **Application and machine review.** Check KYC documents and ownership proof before approval. Staff can disable a listing independently of the owner's availability setting.
+- **Service queues.** Open a request from a notification and update its status as the team assigns a technician, matches an operator or handles parking.
+- **Community moderation.** Review held messages and flagged photos. The server checks posts, replies and edits against community rules, including restrictions on sharing or requesting locations.
+- **Administration.** Super admins manage staff access. Authorized staff can review system health alerts and monitor notification delivery.
+
+## Tech stack
+
+| Layer | Technology | Role |
+| --- | --- | --- |
+| Interface | React 19, React Router 7, Vite 7 | Screens, client-side routing, development server and production builds |
+| Progressive web app | Web app manifest, service worker, Web Push | Installation, static asset caching and notification handling |
+| Backend | Node.js, Vercel Functions | API routes, identity checks, moderation and service integrations |
+| Data and identity | Supabase Auth, PostgreSQL, Storage, Realtime | Sessions, row-level access policies, private uploads and live updates |
+| Messaging | Meta WhatsApp Cloud API, `web-push`, VAPID | Login codes, delivery webhooks and browser push notifications |
+| Language and moderation | OpenAI API, server rules, India place index | Translation, review of ambiguous messages and local place-name matching |
+| Scheduled jobs | Vercel Cron | Health alerts, weekly digests and queued notification delivery |
+| Testing | Node.js test runner, PostgreSQL, Bash | Application tests and database access checks |
 
 ## Run the demo
 
@@ -23,24 +53,29 @@ Open the local URL printed by Vite. The app uses browser storage when either `VI
 
 Choose mobile sign-in for staff. To try registration, open `/register` with a different number, enter business details, upload sample KYC documents and choose a community name. Submit the application, then sign in as an admin in the same browser profile to review it.
 
-## Owner and staff workflows
+## Architecture
 
-Owners sign in with a WhatsApp code. Pending and suspended owners see `/app/status`. Applicants can resume a draft or correct a rejected submission. Approved owners who need a community name go to `/app/choose-username`.
+The browser selects a data layer using [the app configuration](src/lib/config.js). In demo mode, [the demo adapter](src/lib/demo.js) stores records in the browser. With Supabase configured, [the production adapter](src/lib/supa.js) connects to Supabase and calls `/api/*` for operations that need server credentials or additional checks.
 
-| Area | Route | What you can do |
-| --- | --- | --- |
-| Equipment | `/app/equipment` | Add photos, rates and ownership proof, submit a machine for review and manage availability. |
-| Community | `/app/community` | Join rooms, reply to threads, mark helpful answers and browse solved repairs in the fixes library. |
-| Orders | `/app/orders` | Review confirmed orders and payment advice. |
-| Benefits | `/app/parking` | Request parking, operator support or a technician visit. |
-| Profile | `/app/me` | Manage notifications, review terms and sign out. |
-| Staff | `/admin` | Review applications, machines, service requests and flagged messages according to role. |
+### Routes
 
-Staff use email and password or WhatsApp OTP, followed by authenticator verification in production. Community posts go through server-side rules and ambiguous messages can require OpenAI review. Notifications link directly to the relevant thread, message or request. See the [notification inventory](NOTIFICATION_INVENTORY.md) for details.
+| Audience | Entry points |
+| --- | --- |
+| Visitors | `/`, `/login`, `/register`, `/terms`, `/privacy` |
+| Pending or suspended owners | `/app/status` |
+| Approved owners who need a community name | `/app/choose-username` |
+| Approved owners | `/app/equipment`, `/app/community`, `/app/community/fixes`, `/app/orders`, `/app/parking`, `/app/me` |
+| Staff | `/admin` |
+
+### Access and notifications
+
+In production, staff sign in with email and password or WhatsApp OTP, then complete authenticator verification. The [document endpoint](server/routes/doc-url.js) checks staff permissions, issues a signed link valid for 60 seconds and records the access in the audit log.
+
+The [service worker](public/sw.js) caches the app shell and static assets. API requests and Supabase traffic bypass its cache. Notification links carry the identifiers needed to open a specific message or request. See the [notification inventory](NOTIFICATION_INVENTORY.md) for delivery channels and destinations.
 
 ## Development
 
-The React 19 and React Router 7 frontend runs on Vite 7. Vercel Functions handle API requests. Supabase provides authentication, Postgres, private file storage and Realtime.
+### Commands
 
 | Command | Purpose |
 | --- | --- |
