@@ -32,7 +32,7 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
     assert.equal(opts.headers.authorization, 'Bearer example-token');
     outbound = JSON.parse(opts.body);
     sends++;
-    if (rejection) return Response.json({ error: { code: rejection.code, message: 'private provider detail' } }, { status: 400 });
+    if (rejection) return Response.json({ error: rejection }, { status: 400 });
     return Response.json({ messages: [{ id: 'wamid.test' }] });
   });
   const requestCode = () => POST(new Request('https://rigr.invalid/api/send-otp', {
@@ -50,7 +50,7 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
   assert.equal(button.parameters[0].text, code);
   assert.equal(stored.code_hash, createHmac('sha256', 'test-pepper').update(outbound.to + ':' + code).digest('hex'));
 
-  rejection = { code: 21608 };
+  rejection = { code: 21608, message: 'private provider detail' };
   const denied = await requestCode();
   assert.equal(denied.status, 502);
   const { error } = await denied.json();
@@ -67,4 +67,24 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get('retry-after'), '25');
   assert.equal(sends, 3);
+});
+
+test('Meta permission diagnostics retain useful text and redact echoed request data', async (t) => {
+  const { whatsappTemplate } = await import('../server/_lib.js');
+  process.env.WHATSAPP_TOKEN = 'example-token';
+  process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
+  const logs = t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error: {
+    code: 10, error_subcode: 2593181, type: 'OAuthException', fbtrace_id: 'A-test_123',
+    message: '(#10) Application does not have permission for this action',
+    error_data: { details: 'Cannot send messages on behalf of this WhatsApp Business Account.\n+91 98765 43210 example-token SECRET AB12CD user@example.com' },
+  } }, { status: 400 }));
+  await assert.rejects(whatsappTemplate('919876543210', 'rigr_otp', ['SECRET', 'AB12CD']), {
+    status: 502, message: 'WhatsApp API rejected the message (400).',
+  });
+  assert.deepEqual(logs.mock.calls[0].arguments[1], {
+    status: 400, metaCode: 10, metaSubcode: 2593181, traceId: 'A-test_123',
+    metaType: 'OAuthException', metaMessage: 'Application does not have permission for this action',
+    metaDetails: 'Cannot send messages on behalf of this WhatsApp Business Account. [redacted]',
+  });
 });

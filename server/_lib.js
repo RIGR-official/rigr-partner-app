@@ -183,6 +183,32 @@ export function notificationPath(kind, refId) {
   return '/app/me';
 }
 
+// Meta can echo arbitrary template parameters. Keep only diagnostic words,
+// even when the returned text contains unfamiliar identifiers or credentials.
+const metaWords = new Set(`
+  a access account accounts action active allowed an and api app application approved are as assigned
+  authentication authorization authorized available be behalf billing blocked business by can cannot
+  cloud code connected could current denied disabled do does expired exist exists failed for from
+  granted has have in incorrect invalid is language limit linked manage management message messages
+  messaging missing name necessary no not number of on only or parameter parameters payment permission
+  permissions phone please policy provided rate reached recipient registered request requested required
+  restricted send sending sent service status supported template templates the this to token translation
+  unable unavailable use user valid verified was whatsapp whatsapp_business_messaging whatsapp_business_management
+  with you your
+`.trim().split(/\s+/));
+
+function metaDiagnostic(value, secrets) {
+  if (typeof value !== 'string') return null;
+  let text = value.slice(0, 1024).replace(/^\(#\d+\)\s*/, '');
+  for (const secret of secrets) {
+    if (secret) text = text.replaceAll(secret, ' [redacted] ');
+  }
+  return text.trim().split(/\s+/).map((word) => {
+    const key = word.replace(/[.,:]$/, '').toLowerCase();
+    return metaWords.has(key) ? word : '[redacted]';
+  }).join(' ').replace(/\[redacted\](?: \[redacted\])+/g, '[redacted]').slice(0, 400) || null;
+}
+
 export async function whatsappTemplate(to, template, params, { button = false, lang = 'en' } = {}) {
   const token = env('WHATSAPP_TOKEN').trim();
   const phoneNumberId = env('WHATSAPP_PHONE_NUMBER_ID').trim();
@@ -210,9 +236,16 @@ export async function whatsappTemplate(to, template, params, { button = false, l
     const error = body?.error;
     const metaCode = Number.isInteger(error?.code) ? error.code : null;
     const metaSubcode = Number(error?.error_subcode) || null;
-    // Meta's free-form messages can echo the recipient or template parameters.
+    const secrets = [token, String(to), ...params.map(String)];
+    const trace = error?.fbtrace_id;
     console.error('WhatsApp API rejected message', {
-      status: res.status, metaCode, metaSubcode, traceId: error?.fbtrace_id,
+      status: res.status, metaCode, metaSubcode,
+      traceId: typeof trace === 'string' && /^[\w-]{1,128}$/.test(trace)
+        && !secrets.some((s) => s && trace.includes(s)) ? trace : null,
+      metaType: ['OAuthException', 'GraphMethodException', 'FacebookApiException'].includes(error?.type)
+        ? error.type : null,
+      metaMessage: metaDiagnostic(error?.message, secrets),
+      metaDetails: metaDiagnostic(error?.error_data?.details, secrets),
     });
     throw Object.assign(new Error(`WhatsApp API rejected the message (${res.status}).`), {
       status: 502, metaCode, metaSubcode,
