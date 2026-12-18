@@ -1267,7 +1267,11 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
 }
 
 export function Users({ me }) {
-  const { rows: profiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false], limit: 100 });
+  const { rows: fetchedProfiles, reload: reloadProfiles } = useRows('profiles', { order: ['created_at', false], limit: 100 });
+  const [removedIds, setRemovedIds] = useState(() => new Set());
+  const [removingId, setRemovingId] = useState(null);
+  const removalInFlight = useRef(false);
+  const profiles = useMemo(() => fetchedProfiles?.filter((person) => !removedIds.has(person.id)), [fetchedProfiles, removedIds]);
   const { rows: docs, reload: reloadDocs } = useRows('kyc_documents', { limit: 200 });
   const profileById = useMemo(() => new Map((profiles || []).map((profile) => [profile.id, profile])), [profiles]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
@@ -1303,15 +1307,27 @@ export function Users({ me }) {
     return true;
   });
   const removeUser = async (p) => {
+    if (removalInFlight.current) return;
     const label = p.business_name || p.mobile || p.email || 'User';
     const ok = await confirm('Remove user?', `Permanently remove ${label}? They will be logged out immediately and cannot log in again.`, 'Remove');
     if (!ok) return;
+    removalInFlight.current = true;
+    setRemovingId(p.id);
     try {
       await db.callFn('remove-user', { user_id: p.id });
-      await audit(me, 'remove_user', p.id);
-      reloadProfiles();
+      // The endpoint already audits the removal. Update the confirmed local
+      // list immediately, even if a background refresh is slow or fails.
+      setRemovedIds((current) => new Set([...current, p.id]));
+      setSelected(null);
+      setRoleMenu(null);
+      setEditing((current) => current?.id === p.id ? null : current);
+      void reloadProfiles();
+      void reloadDocs();
     } catch (e) {
       alertError(e.message || 'Could not remove user.');
+    } finally {
+      removalInFlight.current = false;
+      setRemovingId(null);
     }
   };
   const activeRoleUser = roleMenu ? profiles?.find((p) => p.id === roleMenu) : null;
@@ -1406,7 +1422,7 @@ export function Users({ me }) {
             <div className="staff-access-row">
               <span>Access level</span>
               <span className="staff-access-actions">
-                {me.role === 'super_admin' && p.id !== me.id && <>{['owner', 'vendor'].includes(p.role) && <button type="button" className="staff-edit-member" onClick={() => setEditing(p)}>Edit</button>}<button type="button" className="staff-remove-member" onClick={() => removeUser(p)}>Remove</button></>}
+                {me.role === 'super_admin' && p.id !== me.id && <>{['owner', 'vendor'].includes(p.role) && <button type="button" className="staff-edit-member" onClick={() => setEditing(p)}>Edit</button>}<button type="button" className="staff-remove-member" disabled={!!removingId} onClick={() => removeUser(p)}>{removingId === p.id ? 'Removing…' : 'Remove'}</button></>}
                 <button type="button" className="staff-role-pill" aria-expanded={roleMenu === rowKey} onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}>
                   <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
                   <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>

@@ -2004,6 +2004,7 @@ details summary {
 }
 .registration-otp-row > input { flex: 1; min-width: 0; }
 .registration-otp-row > button { flex-shrink: 0; white-space: nowrap; }
+.registration-otp-row > .registration-otp-verified:disabled { background: #15803d; border-color: #15803d; color: #fff; opacity: 1; cursor: default; }
 .register-start-card .registration-consent { margin-top: .85rem; }
 
 .notification-highlight {

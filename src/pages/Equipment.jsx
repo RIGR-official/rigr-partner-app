@@ -973,18 +973,18 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     if (!file) return; setBusy(kind); setErr(''); setMsg('');
     try {
       const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
+      const targetKind = !staffApprovesProofs && m.status === 'live' ? `${kind}_pending` : kind;
+      const [savedProof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: targetKind, path, original_name: file.name });
+      if (!savedProof?.id) throw new Error('Could not confirm the document was saved. Please try again.');
+      setProofs((current) => [...current.filter((proof) => proof.kind !== targetKind), savedProof]);
+      // Keep the previous document until its replacement has been saved.
+      await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: targetKind }, neq: { id: savedProof.id } }).catch(() => {});
       if (staffApprovesProofs) {
-        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
         setMsg('Document uploaded and approved.');
       } else if (m?.status === 'live') {
-        const pendingKind = `${kind}_pending`;
-        await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
-        await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
         setMsg('New document uploaded for RIGR review. Your machine stays live with the previous document until approved.');
       } else {
-        await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
-        await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
-        setMsg('Document uploaded and sent to Admin review.');
+        setMsg('Document uploaded. Submit your machine when ready for manual Admin review.');
       }
       await reload();
     } catch (x) { setErr(x.message); }
@@ -1003,16 +1003,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     if (busy) return;
     try { machineDocumentOptions(file); }
     catch (error) { setErr(error.message); return; }
-    if (m.status === 'live' && !staffApprovesProofs) {
-      setProofFiles((current) => ({ ...current, [kind]: file }));
-      const hasCurrentProof = proofs.some((proof) => proof.kind === kind);
-      setMsg(hasCurrentProof
-        ? 'Replacement selected. Save to send it to RIGR for review. Your machine stays live with the current document.'
-        : 'Document selected. Save to send it to RIGR for review.');
-      setErr('');
-      return;
-    }
-    addProof(kind, file);
+    void addProof(kind, file);
   };
   const clearProofFile = (kind) => {
     setProofFiles((current) => { const next = { ...current }; delete next[kind]; return next; });
@@ -1406,7 +1397,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             </div>
             {OWNERSHIP_DOCUMENTS.map(([k, label]) => {
               const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-              const pending = proofs.some((x) => x.kind === `${k}_pending`);
+              const pending = proofs.filter((x) => x.kind === `${k}_pending`).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const replacement = proofFiles[k];
               const fname = p?.original_name || p?.path?.split('/').pop() || '';
 
@@ -1415,7 +1406,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                   <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)' }}>{label}</div>
                   <div className="row between" style={{ gap: '.5rem' }}>
                     <div className="small" style={{ minWidth: 0, color: p ? 'var(--ok)' : 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {replacement ? `Replacement selected: ${replacement.name}` : p ? `● ${fname || 'Uploaded'}` : 'Not added'}
+                      {replacement ? `Replacement selected: ${replacement.name}` : pending ? `Uploaded: ${pending.original_name || 'Document'} — awaiting review` : p ? `● ${fname || 'Uploaded'}` : 'Not added'}
                     </div>
                     <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
                       {p && m.status === 'live' && <span className="chip ok">Locked</span>}

@@ -22,6 +22,7 @@ const LOCAL_ALIAS_OPTIONS = [
 async function updateProfileChecked(id, patch) {
   const rows = await db.from('profiles').update(patch, { eq: { id } });
   if (!rows?.some((row) => row.id === id)) throw new Error('Your account was not updated in the database. Please try again.');
+  return rows.find((row) => row.id === id);
 }
 
 async function persistSignupProfile(id, email, registration = {}) {
@@ -44,6 +45,7 @@ export default function Register() {
   const { session, profile, alias, loading, refresh } = useAuth();
   const [registrationInProgress, setRegistrationInProgress] = useState(false);
   const [submittingApplication, setSubmittingApplication] = useState(false);
+  const [completedBusinessProfile, setCompletedBusinessProfile] = useState(null);
   const nav = useNavigate();
   useEffect(() => {
     const onBack = () => { if (profile?.status === 'draft') db.auth.signOut(); };
@@ -56,13 +58,13 @@ export default function Register() {
   if (!session || registrationInProgress) return <RegistrationStart
     refresh={refresh}
     onFinishing={(active) => { if (active) setRegistrationInProgress(true); }}
-    onComplete={() => setRegistrationInProgress(false)}
+    onComplete={(savedProfile) => { setCompletedBusinessProfile(savedProfile); setRegistrationInProgress(false); }}
   />;
   if (!submittingApplication && (profile?.status === 'pending' || profile?.status === 'suspended')) return <Navigate to="/app/status" replace />;
   if (!submittingApplication && profile?.status === 'approved') {
     return <Navigate to="/app/equipment" replace />;
   }
-  return <LocalVendorRegistration initialSession={session} initialProfile={profile} initialAlias={alias} nav={nav} onSubmitting={setSubmittingApplication} />;
+  return <LocalVendorRegistration initialSession={session} initialProfile={completedBusinessProfile || profile} initialAlias={alias} initialStep={completedBusinessProfile ? 2 : 1} nav={nav} onSubmitting={setSubmittingApplication} />;
 }
 
 function EmailVendorRegistrationStart({ refresh }) {
@@ -110,8 +112,8 @@ function EmailVendorRegistrationStart({ refresh }) {
   </div></main></div>;
 }
 
-function LocalVendorRegistration({ initialSession, initialProfile, initialAlias, nav, onSubmitting }) {
-  const [step, setStep] = useState(1);
+function LocalVendorRegistration({ initialSession, initialProfile, initialAlias, initialStep = 1, nav, onSubmitting }) {
+  const [step, setStep] = useState(initialStep);
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
@@ -303,7 +305,6 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     if (busy || verifiedId) return;
     setError('');
     if (!/^\d{6}$/.test(code)) { setError('Enter the 6-digit WhatsApp OTP.'); return; }
-    if (!consent) { setError('Please agree to the privacy policy and usage terms before verifying your mobile.'); return; }
     setBusy(true); onFinishing(true);
     try {
       const auth = await db.auth.verifyOtp(normMobile(details.mobile), code, { join: true });
@@ -323,12 +324,12 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     setBusy(true); setFinishingRegistration(true); onFinishing(true);
     try {
       const id = verifiedId;
-      await updateProfileChecked(id, {
+      const savedProfile = await updateProfileChecked(id, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
         gstin: details.gstin.trim().toUpperCase(), email: email || null, digest_opt_in: true,
         registration_consent_at: new Date().toISOString(),
       }, { eq: { id } });
-      await refresh(); onComplete();
+      await refresh(); onComplete(savedProfile);
     } catch (err) {
       setError(err.message || 'Could not finish your registration.');
       setFinishingRegistration(false);
@@ -380,14 +381,13 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
     <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
     <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
-    {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><div className="registration-otp-row"><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /><button type="button" className="btn primary" disabled={busy || code.length !== 6} onClick={verifyMobile}>{busy ? 'Verifying…' : 'Verify OTP'}</button></div></div>}
+    {sent && <div><label htmlFor="register-otp">WhatsApp OTP</label><div className="registration-otp-row"><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy || !!verifiedId} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} /><button type="button" className={`btn primary ${verifiedId ? 'registration-otp-verified' : ''}`} disabled={busy || !!verifiedId || code.length !== 6} onClick={verifyMobile}>{verifiedId ? '✓ Verified' : busy ? 'Verifying…' : 'Verify OTP'}</button></div></div>}
     {verifiedId && <div className="alert-ok small" role="status">Mobile number verified.</div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
     <div><label htmlFor="register-email">Email address <span className="muted small">(optional)</span></label><input id="register-email" type="email" autoComplete="email" value={details.email} onChange={updateDetail('email')} /></div>
-    <label className="reg-check-box registration-consent" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
+    <label className="reg-check-box registration-consent" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => { setConsent(event.target.checked); setError(''); }} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
     {error && <div className="field-error" role="alert">{error}</div>}
-    {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0 || !consent} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
-    {verifiedId && <button className="btn primary block" disabled={busy || !consent}>{busy ? 'Saving…' : 'Continue registration'}</button>}
+    <button type="submit" className="btn primary block" disabled={busy || !verifiedId || !consent}>{finishingRegistration ? 'Saving…' : 'Next'}</button>
     <BackBtn to="/login" label="Back to login" />
   </form></div></main></div>;
 }
