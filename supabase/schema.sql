@@ -65,6 +65,14 @@ create table if not exists profiles (
   created_at timestamptz not null default now()
 );
 
+-- Vendor passwords are stored by Supabase Auth in auth.users. The profile
+-- table stores only the email used to find the vendor account.
+create unique index if not exists profiles_vendor_email_lower_uidx
+  on public.profiles (lower(btrim(email)))
+  where role in ('owner', 'vendor')
+    and email is not null
+    and btrim(email) <> '';
+
 -- (the `authors` view is created further down, after the helper functions it uses)
 
 create table if not exists kyc_documents (

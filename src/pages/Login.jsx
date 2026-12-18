@@ -1,24 +1,20 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
-import { DEMO } from '../lib/config.js';
-import { normMobile } from '../lib/validate.js';
-import { t, useLang } from '../lib/i18n.js';
+import { useLang } from '../lib/i18n.js';
 import { useAuth } from '../lib/auth.jsx';
-import { useOtpCooldown } from '../lib/useOtpCooldown.js';
+import { usePasswordAttemptLimit } from '../lib/usePasswordAttemptLimit.js';
 import { Brand, DemoFlag } from '../components/ui.jsx';
 
 export default function Login() {
   useLang();
   const { session, profile, loading, sessionError, refresh } = useAuth();
-  const [sp] = useSearchParams();
-  const [mobile, setMobile] = useState('');
-  const [method] = useState('otp');
-  const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [wait, startCooldown] = useOtpCooldown();
+  const limit = usePasswordAttemptLimit(email);
   const nav = useNavigate();
   const loc = useLocation();
   const notificationReturn = loc.state?.notificationReturn;
@@ -28,31 +24,29 @@ export default function Login() {
     if (profile.role === 'admin' || profile.role === 'super_admin') {
       return <Navigate to={profile.alias_id ? afterLogin : '/app/choose-username'} replace />;
     }
-    if (profile.status === 'approved') return <Navigate to={sp.get('setup') ? '/register?setup=email' : afterLogin} replace />;
+    if (profile.status === 'approved') return <Navigate to={afterLogin} replace />;
     if (profile.status === 'pending' || profile.status === 'suspended') return <Navigate to="/app/status" replace />;
     if (profile.status === 'rejected' || profile.status === 'draft') return <Navigate to="/register" replace />;
-    if (sp.get('join') || loc.state?.verified) return <Navigate to="/register" replace />;
   }
 
-  const send = async (e) => {
-    e?.preventDefault();
-    if (busy || wait > 0) return;
-    const m = normMobile(mobile);
-    if (!m) { setErr('Enter a 10-digit Indian mobile number.'); return; }
-    setBusy(true); setErr('');
+  const signIn = async (event) => {
+    event.preventDefault();
+    if (busy || limit.seconds > 0) return;
+    setErr('');
+    if (!/^\S+@\S+\.\S+$/.test(email.trim()) || !password) {
+      setErr('Enter your email and password.');
+      return;
+    }
+    setBusy(true);
     try {
-      await db.auth.sendOtp(m); setSent(true); startCooldown();
-    } catch (x) { setErr(x.message); }
-    setBusy(false);
-  };
-  const verify = async (e, submittedCode = code) => {
-    e?.preventDefault();
-    setBusy(true); setErr('');
-    try {
-      await db.auth.verifyOtp(normMobile(mobile), submittedCode.trim(), { join: !!sp.get('join') });
-      nav(sp.get('join') ? '/register' : sp.get('setup') ? '/register?setup=email' : '/login', { replace: true, state: { verified: true, notificationReturn } });
-    } catch (x) { setErr(x.message); }
-    setBusy(false);
+      await db.auth.vendorLogin(email.trim().toLowerCase(), password);
+      await refresh();
+      nav(afterLogin, { replace: true });
+    } catch (error) {
+      setErr(limit.messageFor(error));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="auth-page">
@@ -61,8 +55,8 @@ export default function Login() {
       <main className="staff-signin vendor-signin">
         <div className="staff-signin-shell">
         <div className="staff-signin-intro">
-          <h1>{sp.get('join') ? t('Join with your mobile number') : t('Log in')}</h1>
-          <p>{method === 'email' ? 'Sign In To Manage Equipment & Bookings.' : !sent ? 'Verify your mobile number on WhatsApp.' : `WhatsApp code sent to +${normMobile(mobile)}`}</p>
+          <h1>Log In</h1>
+          <p>Sign in with your vendor email and password.</p>
         </div>
         <div className="staff-signin-card stack">
           {sessionError && <div className="field-error" role="alert">
@@ -71,34 +65,19 @@ export default function Login() {
           </div>}
           {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team. You can sign in after your account is approved.</div>}
           {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Sign in to continue.</div>}
-          {loc.state?.applicationResult === 'rejected' && <div className="alert-error" role="status">Your application needs changes. Log in with your registered mobile number to update it.</div>}
-          {!sent ? (
-            <form key="mobile" onSubmit={send} className="stack staff-signin-otp" noValidate>
-              <div>
-                <label htmlFor="mob">{t('Mobile number')}</label>
-                <div className="auth-phone-wrap">
-                  <span className="auth-cc">+91</span>
-                  <input id="mob" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={mobile} onChange={(e) => setMobile(e.target.value)} />
-                </div>
-              </div>
-              {err && <div className="field-error" role="alert">{err}</div>}
-              <button className="btn primary block" disabled={busy}>{busy ? '...' : t('Send code')}</button>
-            </form>
-          ) : (
-            <form key="code" onSubmit={verify} className="stack staff-signin-otp" noValidate>
-              {DEMO && <div className="alert-ok small">Demo code: <strong>123456</strong></div>}
-              <div>
-                <div className="otp-code-heading"><label htmlFor="otp">6-character code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div>
-                <input id="otp" className="auth-otp-input" type="text" inputMode="text" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} onChange={(e) => { const next = e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6); setCode(next); if (next.length === 6 && !busy) verify(null, next); }} autoFocus />
-              </div>
-              {err && <div className="field-error" role="alert">{err}</div>}
-              <button className="btn primary block" disabled={busy || code.length < 6}>{busy ? '...' : t('Verify')}</button>
-              <button type="button" className="btn block" disabled={wait > 0 || busy} onClick={send}>Resend code</button>
-            </form>
-          )}
+          {loc.state?.applicationResult === 'rejected' && <div className="alert-error" role="status">Your application needs changes. Sign in to update it.</div>}
+          {loc.state?.passwordResetComplete && <div className="alert-ok" role="status">Password updated. Sign in with your new password.</div>}
+          <form onSubmit={signIn} className="stack" noValidate>
+            <div><label htmlFor="vendor-email">Email address</label><input id="vendor-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+            <div><div className="staff-signin-label"><label htmlFor="vendor-password">Password</label><Link className="staff-signin-forgot" to="/forgot-password">Forgot password?</Link></div><div className="password-field"><input id="vendor-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'Hide' : 'Show'}</button></div></div>
+            {err && <div className="field-error" role="alert">{err}</div>}
+            {limit.seconds > 0 && <div className="field-error" role="status">{limit.timerText}</div>}
+            <button className="btn primary block" disabled={busy || limit.seconds > 0}>{busy ? 'Signing in…' : 'Log In'}</button>
+          </form>
+          <p className="small">New vendor? <Link to="/register">Create an account</Link></p>
         </div>
         <footer className="staff-signin-footer vendor-signin-footer">
-          <Link to="/admin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4Z" /><path d="m9 12 2 2 4-4" /></svg> Staff Login</Link>
+          <Link to="/admin">Staff Login</Link>
         </footer>
         </div>
       </main>

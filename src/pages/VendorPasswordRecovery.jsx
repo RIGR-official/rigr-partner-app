@@ -72,7 +72,7 @@ export function ForgotVendorPassword() {
   };
   const subtitle = {
     email: 'Enter Your Registered Email To Receive A One-Time Code.',
-    code: `If an account uses ${email.trim()}, a code was sent. Check your inbox and spam folder.`,
+    code: `If an account uses ${email.trim()}, password recovery instructions were sent. Enter the email code below or open the reset link. Check your spam folder too.`,
     password: 'Choose a new password for your vendor account.',
   }[step];
   const title = { email: 'Forgot password?', code: 'Verify your email', password: 'Set a new password' }[step];

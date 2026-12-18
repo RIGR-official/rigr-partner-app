@@ -197,8 +197,18 @@ export const supa = {
     },
     async vendorLogin(email, password) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
-      const tokens = await callFn('password-login', { email, password });
-      return unwrap(await sb.auth.setSession(tokens)).session;
+      const verify = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { storageKey: 'rigr-vendor-verification', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+      try {
+        const tokens = await callFn('password-login', { email, password });
+        const { session, user } = unwrap(await verify.auth.setSession(tokens));
+        const profile = unwrap(await verify.from('profiles').select('role').eq('id', user.id).maybeSingle());
+        if (!['owner', 'vendor'].includes(profile?.role)) throw new Error('Use the staff login page for this account.');
+        return unwrap(await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token })).session;
+      } finally {
+        await verify.auth.signOut({ scope: 'local' }).catch(() => {});
+      }
     },
     async vendorSignUp(email, password, registration) {
       const normalizedEmail = email.trim().toLowerCase();
@@ -233,7 +243,7 @@ export const supa = {
       let verified = false;
       return {
         async sendCode(email) {
-          unwrap(await client.auth.resetPasswordForEmail(email));
+          unwrap(await client.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` }));
         },
         async verifyCode(email, token) {
           verified = false;

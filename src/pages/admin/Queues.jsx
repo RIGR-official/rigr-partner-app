@@ -118,7 +118,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       return choices;
     });
   }, [adding, alias]);
-  const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+  const [f, setF] = useState({ business_name: '', mobile: '', email: '', password: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
@@ -134,7 +134,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     if (!f.business_name.trim()) { setAddErr('Enter business name.'); return; }
     if (!mobile) { setAddErr('Enter a valid 10-digit Indian mobile number.'); return; }
     const email = f.email.trim().toLowerCase();
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
+    if (f.password.length < 8) { setAddErr('Use at least 8 characters for the vendor password.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
     if (!availableAliases.some((entry) => entry.id === f.alias_id)) {
@@ -153,6 +154,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         business_name: f.business_name.trim(),
         mobile,
         email,
+        password: f.password,
         pan,
         gstin: gstin || null,
         city: f.city,
@@ -176,9 +178,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       }
       const failedDocs = selectedDocs.length - savedDocs;
       const message = failedDocs
-        ? `Vendor can sign in. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
-        : 'Vendor added and ready to sign in.';
-      setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+        ? `Vendor can sign in with the email and password you provided. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
+        : 'Vendor added. They can sign in with the email and password you provided.';
+      setF({ business_name: '', mobile: '', email: '', password: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
       onRegistrationClose?.(message);
@@ -198,7 +200,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }} aria-busy={!!addStage}>
         <fieldset disabled={!!addStage} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
         <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
-        <input aria-label="Email" type="email" placeholder="Email address (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+        <input aria-label="Email" type="email" placeholder="Vendor email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
+        <input aria-label="Vendor password" type="password" autoComplete="new-password" minLength={8} placeholder="Vendor password (8+ characters) *" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
         <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
@@ -1205,7 +1208,7 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
     const gstin = f.gstin.trim().toUpperCase();
     if (!f.business_name.trim()) return setErr('Enter business name.');
     if (!mobile) return setErr('Enter a valid 10-digit Indian mobile number.');
-    if (email && !/^\S+@\S+\.\S+$/.test(email)) return setErr('Enter a valid email address.');
+    if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Enter a valid email address for vendor sign-in.');
     if (!validPan(pan)) return setErr('Enter a valid PAN.');
     if (gstin && validGstin(gstin, pan)) return setErr(validGstin(gstin, pan));
     setBusy('Saving vendor details…');
@@ -1238,7 +1241,7 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
       <form onSubmit={save} className="stack" style={{ gap: '.6rem' }} aria-busy={!!busy}>
         <fieldset disabled={!!busy} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
           <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
-          <input aria-label="Email" type="email" placeholder="Email address (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <input aria-label="Email" type="email" placeholder="Vendor email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
           <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
           <div className="grid2">
             <input aria-label="PAN" placeholder="PAN *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />

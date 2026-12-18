@@ -13,7 +13,7 @@ export async function POST(req) {
     const businessName = String(registration.business_name || '').trim();
     const pan = String(registration.pan || '').trim().toUpperCase();
     const gstin = String(registration.gstin || '').trim().toUpperCase();
-    const contactMobile = normMobile(registration.contact_mobile);
+    const contactMobile = normMobile(registration.contact_mobile || registration.mobile);
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
     if (password.length < 8) return fail(400, 'Use at least 8 characters for your password.');
@@ -30,7 +30,7 @@ export async function POST(req) {
       email_confirm: true,
       user_metadata: {
         rigr_vendor_email_login: true,
-        rigr_registration: { business_name: businessName, pan, gstin, mobile: null },
+        rigr_registration: { business_name: businessName, pan, gstin, mobile: contactMobile },
       },
     });
     if (authError || !created?.user) {
@@ -60,7 +60,7 @@ export async function POST(req) {
     const userId = created.user.id;
     stage = 'insert vendor profile';
     const { error: profileError } = await sb.from('profiles').insert({
-      id: userId, mobile: null, contact_mobile: contactMobile, business_name: businessName, pan, gstin, email,
+      id: userId, mobile: contactMobile, contact_mobile: contactMobile, business_name: businessName, pan, gstin, email,
       role: 'owner', status: 'draft', digest_opt_in: registration.digest_opt_in !== false,
       registration_consent_at: new Date().toISOString(),
     });
@@ -68,6 +68,7 @@ export async function POST(req) {
       console.error('Vendor profile insert failed', { code: profileError.code, message: profileError.message });
       const { error: cleanupError } = await sb.auth.admin.deleteUser(userId);
       if (cleanupError) console.error('Vendor Auth rollback failed', { code: cleanupError.code });
+      if (profileError.code === '23505') return fail(409, 'An account already uses this mobile number. Sign in or contact RIGR support.');
       return fail(500, `The vendor profile could not be saved${profileError.code ? ` (code: ${profileError.code})` : ''}. Check the Vercel Function Logs for “Vendor profile insert failed”.`);
     }
 

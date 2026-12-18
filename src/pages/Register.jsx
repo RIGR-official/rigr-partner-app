@@ -53,7 +53,53 @@ export default function Register() {
   if (profile?.status === 'approved') {
     return <Navigate to="/app/equipment" replace />;
   }
+  if (!session) return <EmailVendorRegistrationStart refresh={refresh} />;
   return <LocalVendorRegistration initialSession={session} initialProfile={profile} initialAlias={alias} nav={nav} />;
+}
+
+function EmailVendorRegistrationStart({ refresh }) {
+  const [details, setDetails] = useState({ business_name: '', mobile: '', email: '', password: '', confirm: '' });
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const set = (key) => (event) => setDetails((current) => ({ ...current, [key]: event.target.value }));
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setError('');
+    const email = details.email.trim().toLowerCase();
+    const mobile = normMobile(details.mobile);
+    if (!details.business_name.trim()) return setError('Enter your business name.');
+    if (!mobile) return setError('Enter a valid 10-digit Indian mobile number.');
+    if (!/^\S+@\S+\.\S+$/.test(email)) return setError('Enter a valid email address.');
+    if (details.password.length < 8) return setError('Use at least 8 characters for your password.');
+    if (details.password !== details.confirm) return setError('Passwords do not match.');
+    if (!consent) return setError('Please agree to the privacy policy and usage terms.');
+    setBusy(true);
+    try {
+      await db.auth.vendorSignUp(email, details.password, {
+        business_name: details.business_name.trim(), contact_mobile: mobile, mobile, consent,
+      });
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Could not create your vendor account.');
+    } finally { setBusy(false); }
+  };
+  return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="register-start-flow">
+    <RegistrationStepper current={1} />
+    <form className="auth-card stack register-start-card" onSubmit={submit} noValidate>
+      <h1>Vendor registration</h1>
+      <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" value={details.business_name} onChange={set('business_name')} required /></div>
+      <div><label htmlFor="register-mobile">Mobile number</label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" value={details.mobile} onChange={set('mobile')} required /></div><p className="hint">Used for business contact. Sign in with your email and password.</p></div>
+      <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" value={details.email} onChange={set('email')} required /></div>
+      <div><label htmlFor="register-password">Password</label><input id="register-password" type="password" autoComplete="new-password" minLength={8} value={details.password} onChange={set('password')} required /></div>
+      <div><label htmlFor="register-confirm">Confirm password</label><input id="register-confirm" type="password" autoComplete="new-password" minLength={8} value={details.confirm} onChange={set('confirm')} required /></div>
+      <label className="reg-check-box"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
+      {error && <div className="field-error" role="alert">{error}</div>}
+      <button className="btn primary block" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
+      <BackBtn to="/login" label="Back to login" />
+    </form>
+  </div></main></div>;
 }
 
 function LocalVendorRegistration({ initialSession, initialProfile, initialAlias, nav }) {
@@ -61,7 +107,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
-    email: initialProfile?.email || '',
+    email: initialSession?.user?.email || initialProfile?.email || '',
     digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
     gst_choice: initialProfile?.gstin ? 'have' : 'none',
   }));
@@ -77,7 +123,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     event.preventDefault();
     setError('');
     if (!f.business_name.trim()) return setError('Enter your business name.');
-    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address.');
+    if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address.');
     if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
     if (!normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number.');
     setStep(2);
@@ -98,12 +144,12 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     let activeSession = createdSession;
     try {
       setProgress('Creating your account…');
-      if (!activeSession?.user?.id) throw new Error('Verify your mobile number with WhatsApp OTP before continuing.');
+      if (!activeSession?.user?.id) throw new Error('Sign in with your vendor email and password before continuing.');
       const ownerId = activeSession.user.id;
       setProgress('Saving business details…');
       await updateProfileChecked(ownerId, {
         business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '',
-        email: f.email.trim() ? f.email.trim().toLowerCase() : null, mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
+        email: activeSession.user.email?.toLowerCase() || f.email.trim().toLowerCase(), mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
       });
       setProgress('Uploading your documents…');
       const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
@@ -163,7 +209,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
           <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN</label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
           <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
-          <div><label htmlFor="local-reg-email">Email address <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Optional. Vendor sign-in uses WhatsApp OTP and the required mobile number.</p></div>
+          <div><label htmlFor="local-reg-email">Sign-in email</label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} readOnly /><p className="hint">Use this email and your password to sign in.</p></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
           {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
           <button className="btn primary block" disabled={!initialProfile && !f.consent}>Next Page</button>

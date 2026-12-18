@@ -18,7 +18,7 @@ export async function POST(req) {
     const city = String(body.city || '').trim();
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return fail(400, 'Invalid vendor account.');
     if (!business_name || business_name.length > 160) return fail(400, 'Enter a business name of up to 160 characters.');
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address for vendor sign-in.');
     if (!mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
     if (!validPan(pan)) return fail(400, 'Enter a valid PAN.');
     const gstinError = gstin && validGstin(gstin, pan);
@@ -31,7 +31,7 @@ export async function POST(req) {
     if (!existing || !['owner', 'vendor'].includes(existing.role)) return fail(404, 'Vendor account was not found.');
 
     stage = 'update Supabase Auth account';
-    const authPatch = { email: email || `${mobile}@phone.rigr.invalid`, email_confirm: true, user_metadata: { mobile, rigr_vendor_email_login: false } };
+    const authPatch = { email, email_confirm: true, user_metadata: { mobile, rigr_vendor_email_login: true } };
     const { error: authError } = await sb.auth.admin.updateUserById(id, authPatch);
     if (authError) {
       if (authError.code === 'email_exists' || /already.{0,30}(registered|exists)/i.test(authError.message || '')) return fail(409, 'Another account already uses this email.');
@@ -40,7 +40,7 @@ export async function POST(req) {
 
     stage = 'save vendor profile';
     const { error: profileError } = await sb.from('profiles').update({
-      business_name, email: email || null, mobile, contact_mobile: mobile, pan, gstin: gstin || null, city,
+      business_name, email, mobile, contact_mobile: mobile, pan, gstin: gstin || null, city,
     }).eq('id', id);
     if (profileError) throw profileError;
     await audit(ctx.user.id, 'edit_vendor', id);

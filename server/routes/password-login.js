@@ -10,10 +10,6 @@ export async function POST(req) {
         typeof password !== 'string' || !password || password.length > 1024) {
       return fail(400, 'Enter your email and password.');
     }
-    const { data: vendorProfile } = await sbAdmin().from('profiles').select('role').eq('email', email).maybeSingle();
-    if (vendorProfile?.role === 'owner' || vendorProfile?.role === 'vendor') {
-      return fail(403, 'Vendors sign in with their registered mobile number and WhatsApp OTP.');
-    }
     const ip = ipOf(req);
     if (!throttle(`password-login:${ip}`, 250, 60e3)) return fail(429, 'Too many sign-in requests. Please wait and try again.');
     const key = env('SUPABASE_AUTH_SECRET_KEY').trim() || env('VITE_SUPABASE_ANON_KEY').trim();
