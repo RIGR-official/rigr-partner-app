@@ -18,9 +18,10 @@ export function useOtpCooldown() {
     return () => clearTimeout(timer);
   }, [deadline]);
 
-  const startCooldown = () => {
-    setWait(OTP_RESEND_SECONDS);
-    setDeadline(Date.now() + OTP_RESEND_SECONDS * 1000);
+  const startCooldown = (seconds = OTP_RESEND_SECONDS) => {
+    const duration = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : OTP_RESEND_SECONDS;
+    setWait(duration);
+    setDeadline(Date.now() + duration * 1000);
   };
   return [wait, startCooldown];
 }

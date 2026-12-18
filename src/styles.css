@@ -6518,6 +6518,38 @@ label.row:has(input[type=checkbox]:not([role])) {
   flex-shrink: 0;
 }
 
+.tw-actions .helpful-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  border-radius: 999px;
+  transition: background-color .18s ease, color .18s ease, transform .18s ease;
+}
+.tw-actions .helpful-vote:active { transform: scale(.94); }
+.tw-actions .helpful-vote.on { color: #c6500b; background: #fff0e2; }
+.helpful-vote-icon { width: 16px; height: 16px; flex-shrink: 0; }
+.helpful-vote.on .helpful-vote-icon {
+  fill: var(--navy, #1b2b48);
+  fill-opacity: 1;
+  stroke: #fff;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, .65));
+}
+.helpful-vote-count { min-width: 1ch; font-variant-numeric: tabular-nums; animation: helpful-count-in .22s ease-out; }
+.helpful-vote.is-voting .helpful-vote-icon { animation: helpful-thumb-pop .38s ease-out; }
+@keyframes helpful-thumb-pop {
+  40% { transform: translateY(-2px) rotate(-16deg) scale(1.2); }
+  75% { transform: rotate(5deg); }
+  100% { transform: none; }
+}
+@keyframes helpful-count-in {
+  from { opacity: .35; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tw-actions .helpful-vote { transition: none; }
+  .helpful-vote-count, .helpful-vote.is-voting .helpful-vote-icon { animation: none; }
+}
+
 .tw-actions .tw-actions-more {
   justify-content: center;
   min-width: 24px;

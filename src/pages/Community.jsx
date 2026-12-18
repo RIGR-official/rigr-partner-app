@@ -6,7 +6,7 @@ import { EQUIPMENT_TYPES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, usePagedRows, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
-import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
+import { getCommunityTables, getHelpfulMarksTable, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
@@ -310,9 +310,6 @@ export default function Community() {
           </Link>
         ))}
       </div>
-      <a className="small muted" href="/location-sources.html" target="_blank" rel="noopener noreferrer">
-        {t('Location data sources')}
-      </a>
     </div>
   );
 }
@@ -657,7 +654,10 @@ function Thread() {
   }, [msgs, tbl.messages, threadId, mergeMessages]);
   const threadMessages = useMemo(() => msgs || [], [msgs]);
   const refreshing = useThreadPullToRefresh(reloadThread, reloadMsgs, messagesLoading);
-  const { rows: marks, reload: reloadMarks } = useRows('helpful_marks', { eq: { user_id: profile.id } });
+  const helpfulTable = getHelpfulMarksTable(tbl.messages);
+  const { rows: marks, error: helpfulError, reload: reloadMarks } = useRows(helpfulTable, { eq: { user_id: profile.id } }, [helpfulTable, profile.id]);
+  const [helpfulVotes, setHelpfulVotes] = useState({});
+  const helpfulPending = useRef(new Set());
   const { rows: blocks } = useRows('blocks', { eq: { blocker_id: profile.id } });
   const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { thread_id: threadId } }, [threadId]);
   const [replyTo, setReplyTo] = useState(null); // message
@@ -822,10 +822,28 @@ function Thread() {
   };
 
   const markHelpful = async (m) => {
-    const has = (marks || []).some((x) => x.message_id === m.id);
-    if (has) await db.from('helpful_marks').delete({ eq: { message_id: m.id, user_id: profile.id } });
-    else await db.from('helpful_marks').insert({ message_id: m.id, user_id: profile.id });
-    reloadMarks();
+    if (!marks || helpfulPending.current.has(m.id)) return;
+    const previous = helpfulVotes[m.id];
+    const has = previous?.marked ?? marks.some((x) => x.message_id === m.id);
+    const count = previous?.count ?? (m.helpful_count || 0);
+    helpfulPending.current.add(m.id);
+    setHelpfulVotes((current) => ({ ...current, [m.id]: { marked: !has, count: Math.max(0, count + (has ? -1 : 1)), busy: true } }));
+    try {
+      if (has) await db.from(helpfulTable).delete({ eq: { message_id: m.id, user_id: profile.id } });
+      else await db.from(helpfulTable).insert({ message_id: m.id, user_id: profile.id });
+      // Read the authoritative row after the database trigger has counted the
+      // vote. Do not depend on a Realtime event or a paginated reload winning a race.
+      const [saved] = await db.from(tbl.messages).select({ eq: { id: m.id, thread_id: threadId }, limit: 1 });
+      if (!saved) throw new Error('Could not confirm the saved Helpful count. Refresh and try again.');
+      mergeMessages([saved]);
+      await reloadMarks();
+      setHelpfulVotes((current) => { const next = { ...current }; delete next[m.id]; return next; });
+    } catch (error) {
+      setHelpfulVotes((current) => { const next = { ...current }; if (previous) next[m.id] = previous; else delete next[m.id]; return next; });
+      setToast(error.message || 'Could not update your helpful vote. Please try again.');
+    } finally {
+      helpfulPending.current.delete(m.id);
+    }
   };
   const solve = async (m) => { try { await db.rpc('mark_solved', { msg: m.id }); setToast('Marked as the fix.'); } catch (e) { setToast(e.message); } };
   const del = async (m) => {
@@ -901,7 +919,9 @@ function Thread() {
     const key = m.id;
     const collapsed = kids.length > 2 && !open[key];
     const shown = collapsed ? kids.slice(0, 2) : kids;
-    const marked = (marks || []).some((x) => x.message_id === m.id);
+    const vote = helpfulVotes[m.id];
+    const marked = vote?.marked ?? (marks || []).some((x) => x.message_id === m.id);
+    const helpfulCount = vote?.count ?? (m.helpful_count || 0);
     const tagNames = (m.tagged || []).map((id) => authors.byId.get(id)?.alias).filter(Boolean);
     return (
       <Fragment key={m.id}>
@@ -933,7 +953,10 @@ function Thread() {
               <p className="tw-text" data-no-translate>{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
             )}
             <div className="tw-actions">
-              <button className={`linkbtn ${marked ? 'on' : ''}`} onClick={() => markHelpful(m)} aria-pressed={marked}>This fixed it{m.helpful_count ? ` (${m.helpful_count})` : ''}</button>
+              <button type="button" className={`linkbtn helpful-vote ${marked ? 'on' : ''} ${vote?.busy && marked ? 'is-voting' : ''}`} disabled={(!marks && !helpfulError) || vote?.busy} onClick={() => helpfulError ? (setToast('Could not load Helpful votes. Please retry.'), reloadMarks()) : markHelpful(m)} aria-pressed={marked} aria-label={`Helpful, ${helpfulCount} votes`}>
+                <svg className="helpful-vote-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" /></svg>
+                <span>Helpful</span><span key={`${helpfulCount}`} className="helpful-vote-count" aria-live="polite">{helpfulCount}</span>
+              </button>
               {depth < 3 && <button className="linkbtn" onClick={() => setReplyTo({ id: m.id, author_id: m.author_id, alias: a?.alias || 'Member' })}>{t('Reply')}</button>}
               <button className={`linkbtn ${tr[m.id]?.shown ? 'on' : ''}`} disabled={tr[m.id]?.busy} onClick={() => toggleTranslate(m.id, m.body)}>
                 {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
@@ -987,7 +1010,7 @@ function Thread() {
             onChange={(e) => setSort(e.target.value)}
             style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: '.82rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
           >
-            <option value="helpful">This fixed it</option>
+            <option value="helpful">Helpful</option>
             <option value="new">Newest</option>
           </select>
         </label>

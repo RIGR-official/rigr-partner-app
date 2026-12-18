@@ -42,18 +42,25 @@ async function persistSignupProfile(id, email, registration = {}) {
 export default function Register() {
   useLang();
   const { session, profile, alias, loading, refresh } = useAuth();
+  const [registrationInProgress, setRegistrationInProgress] = useState(false);
   const nav = useNavigate();
   useEffect(() => {
     const onBack = () => { if (profile?.status === 'draft') db.auth.signOut(); };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
   }, [profile?.status]);
-  if (loading) return <div className="wrap"><Spinner /></div>;
+  if (loading && !registrationInProgress) return <div className="wrap"><Spinner /></div>;
+  // Keep the form mounted while OTP creates a session and its details are
+  // saved. Auth events must not discard the user's form during that step.
+  if (!session || registrationInProgress) return <RegistrationStart
+    refresh={refresh}
+    onFinishing={(active) => { if (active) setRegistrationInProgress(true); }}
+    onComplete={() => setRegistrationInProgress(false)}
+  />;
   if (profile?.status === 'pending' || profile?.status === 'suspended') return <Navigate to="/app/status" replace />;
   if (profile?.status === 'approved') {
     return <Navigate to="/app/equipment" replace />;
   }
-  if (!session) return <EmailVendorRegistrationStart refresh={refresh} />;
   return <LocalVendorRegistration initialSession={session} initialProfile={profile} initialAlias={alias} nav={nav} />;
 }
 
@@ -107,7 +114,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
-    email: initialSession?.user?.email || initialProfile?.email || '',
+    email: initialProfile?.email || '',
     digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
     gst_choice: initialProfile?.gstin ? 'have' : 'none',
   }));
@@ -144,12 +151,12 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     let activeSession = createdSession;
     try {
       setProgress('Creating your account…');
-      if (!activeSession?.user?.id) throw new Error('Sign in with your vendor email and password before continuing.');
+      if (!activeSession?.user?.id) throw new Error('Verify your mobile number on WhatsApp before continuing.');
       const ownerId = activeSession.user.id;
       setProgress('Saving business details…');
       await updateProfileChecked(ownerId, {
         business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '',
-        email: activeSession.user.email?.toLowerCase() || f.email.trim().toLowerCase(), mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
+        email: f.email.trim().toLowerCase(), mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
       });
       setProgress('Uploading your documents…');
       const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
@@ -209,7 +216,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
           <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN</label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
           <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
-          <div><label htmlFor="local-reg-email">Sign-in email</label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} readOnly /><p className="hint">Use this email and your password to sign in.</p></div>
+          <div><label htmlFor="local-reg-email">Contact email</label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} required /><p className="hint">Sign in using your registered mobile number and WhatsApp OTP.</p></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
           {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
           <button className="btn primary block" disabled={!initialProfile && !f.consent}>Next Page</button>

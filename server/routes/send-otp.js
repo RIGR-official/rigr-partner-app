@@ -5,8 +5,7 @@ import { OTP_RESEND_SECONDS } from '../../shared/otpPolicy.js';
 import crypto from 'node:crypto';
 import { whatsappDiagnostic } from '../_whatsappDiagnostics.js';
 
-const OTP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const generateOtp = () => Array.from({ length: 6 }, () => OTP_ALPHABET[crypto.randomInt(0, OTP_ALPHABET.length)]).join('');
+const generateOtp = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 
 function deliveryFailure(error) {
   const diagnostic = error.status === 502
@@ -38,17 +37,18 @@ export async function POST(req) {
       console.warn('WhatsApp OTP diagnostic', { stage, section: 'ip_limit' });
       return fail(429, 'Too many tries. Please wait a while.');
     }
-    const wait = await reserveAuthAttempt('sms_otp', [mobile], { limit: null, cooldown: OTP_RESEND_SECONDS });
+    const wait = await reserveAuthAttempt('whatsapp_otp', [mobile], { limit: 10, cooldown: OTP_RESEND_SECONDS });
     if (wait > 0) {
       console.warn('WhatsApp OTP diagnostic', { stage, section: 'cooldown', retryAfterSeconds: wait });
-      return authRateLimited(wait, 'Please wait 30 seconds before asking again.');
+      return authRateLimited(wait, 'Please wait before requesting another WhatsApp code.');
     }
     stage = 'otp_generation';
     const sb = sbAdmin();
     const now = Date.now();
     const code = generateOtp();
     stage = 'otp_storage';
-    const { error } = await sb.from('otp_codes').upsert({ mobile, code_hash: hmac(`${mobile}:${code}`), expires_at: new Date(now + 10 * 60e3).toISOString(), attempts: 0 });
+    const codeHash = hmac(`${mobile}:${code}`);
+    const { error } = await sb.from('otp_codes').upsert({ mobile, code_hash: codeHash, expires_at: new Date(now + 5 * 60e3).toISOString(), attempts: 0 });
     if (error) {
       console.error('WhatsApp OTP diagnostic', { stage, table: 'otp_codes' });
       return fail(503, 'Could not prepare a WhatsApp code. Please try again shortly.');
@@ -60,6 +60,9 @@ export async function POST(req) {
         button: env('WHATSAPP_OTP_HAS_URL_BUTTON', 'true').trim().toLowerCase() !== 'false',
       });
     } catch (error) {
+      // Remove only this challenge; a delayed provider failure must not remove
+      // a newer code requested concurrently.
+      await sb.from('otp_codes').delete().eq('mobile', mobile).eq('code_hash', codeHash);
       return deliveryFailure(error);
     }
     console.info('WhatsApp OTP accepted', { preparationMs: dispatchAt - requestedAt, providerMs: Date.now() - dispatchAt });

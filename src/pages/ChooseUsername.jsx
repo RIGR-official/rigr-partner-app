@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -11,10 +11,18 @@ export default function ChooseUsername() {
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const saving = useRef(false);
   const [, setToast, toastEl] = useToast();
+
+  // Refreshes can overlap with Realtime profile updates. Navigate only once
+  // the auth context has the saved alias, so Shell cannot redirect us back.
+  useEffect(() => {
+    if (profile?.alias_id) nav('/app/equipment', { replace: true });
+  }, [profile?.alias_id, nav]);
 
   useEffect(() => {
     let active = true;
+    if (!profile?.id || profile.alias_id) return undefined;
     db.rpc('offer_aliases')
       .then((rows) => {
         if (!active) return;
@@ -24,20 +32,20 @@ export default function ChooseUsername() {
       })
       .catch((e) => { if (active) setErr(e.message || 'Could not load usernames.'); });
     return () => { active = false; };
-  }, []);
+  }, [profile?.id, profile?.alias_id]);
 
   const choose = async () => {
-    if (!selected || busy) return;
+    if (!selected || saving.current || profile?.alias_id) return;
+    saving.current = true;
     setBusy(true);
     setErr('');
     try {
       await db.rpc('choose_alias', { pick: selected });
       await refresh();
       setToast('Username selected.');
-      nav('/app/equipment', { replace: true });
     } catch (e) {
       setErr(e.message || 'Could not save your username.');
-    } finally {
+      saving.current = false;
       setBusy(false);
     }
   };

@@ -23,3 +23,7 @@ export const COMMUNITY_TABLES = {
 export function getCommunityTables(roomId) {
   return COMMUNITY_TABLES[roomId] || { threads: 'threads', messages: 'messages' };
 }
+
+export function getHelpfulMarksTable(messageTable) {
+  return messageTable === 'messages' ? 'helpful_marks' : messageTable.replace(/_messages$/, '_helpful_marks');
+}

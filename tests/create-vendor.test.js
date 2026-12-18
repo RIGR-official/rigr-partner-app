@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { createClient } from '@supabase/supabase-js';
 import handler from '../api/[...route].js';
 
 const staffId = 'a0000000-0000-0000-0000-000000000001';
 const vendorId = 'a0000000-0000-0000-0000-000000000002';
 const aliasId = 'a0000000-0000-0000-0000-000000000003';
 const url = 'https://registration.invalid';
-const registration = { email: 'vendor@example.com', password: 'a-test-password', business_name: 'Example Rentals', pan: 'AAAPA1234A', city: 'Delhi', alias_id: aliasId, mobile: '9876543210' };
+const registration = { email: 'vendor@example.com', business_name: 'Example Rentals', pan: 'AAAPA1234A', city: 'Delhi', alias_id: aliasId, mobile: '9876543210' };
 const sessionId = 'a0000000-0000-0000-0000-000000000004';
 const jwt = (sub, aal) => `e30.${Buffer.from(JSON.stringify({ sub, aal, session_id: sessionId })).toString('base64url')}.signature`;
 const json = (value, status = 200) => Response.json(value, { status });
@@ -31,7 +30,7 @@ async function submit({ parsed = false, aal = 'aal2' } = {}) {
   return { status: response.statusCode, output };
 }
 
-test('Vercel Node registration saves approved vendor credentials for verified staff', async (t) => {
+test('verified Admin and Super Admin create OTP vendors with optional email and no password', async (t) => {
   process.env.SUPABASE_URL = url;
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
   let role = 'admin';
@@ -39,6 +38,8 @@ test('Vercel Node registration saves approved vendor credentials for verified st
   let aliasTaken = false;
   let profile;
   let authUser;
+  let duplicateMobile = false;
+  let profileFailure = false;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const { pathname } = new URL(input);
     const method = init.method || 'GET';
@@ -51,6 +52,9 @@ test('Vercel Node registration saves approved vendor credentials for verified st
     if (pathname === '/auth/v1/admin/users' && method === 'POST') {
       if (authUser) return json({ code: 'email_exists', message: 'Email exists' }, 422);
       assert.equal(body.email_confirm, true);
+      assert.equal(body.email, '919876543210@phone.rigr.invalid');
+      assert.equal(body.password, undefined);
+      assert.equal(body.user_metadata.rigr_vendor_email_login, false);
       authUser = { ...body, id: vendorId };
       return json({ id: vendorId, email: body.email });
     }
@@ -62,8 +66,12 @@ test('Vercel Node registration saves approved vendor credentials for verified st
       profile = undefined;
       return json({});
     }
-    if (pathname === '/rest/v1/profiles' && method === 'GET') return json([{ id: staffId, role, status: 'approved' }]);
+    if (pathname === '/rest/v1/profiles' && method === 'GET') {
+      if (new URL(input).searchParams.has('mobile')) return json(duplicateMobile ? { id: vendorId } : null);
+      return json([{ id: staffId, role, status: 'approved' }]);
+    }
     if (pathname === '/rest/v1/profiles' && method === 'POST') {
+      if (profileFailure) return json({ code: '23505' }, 409);
       assert.equal(body.status, 'draft');
       assert.equal(body.role, 'vendor');
       assert.equal(body.id, authUser.id);
@@ -81,25 +89,20 @@ test('Vercel Node registration saves approved vendor credentials for verified st
       return json([profile]);
     }
     if (pathname === '/rest/v1/audit_log') return new Response(null, { status: 201 });
-    if (pathname === '/auth/v1/token') {
-      assert.equal(body.email, authUser.email);
-      assert.equal(body.password, authUser.password);
-      return json({ access_token: jwt(vendorId, 'aal1'), refresh_token: 'test-refresh', expires_in: 3600, user: { id: vendorId, email: authUser.email } });
-    }
     throw new Error(`Unexpected mock request: ${method} ${pathname}`);
   });
 
   for (const staffRole of ['admin', 'super_admin']) {
     role = staffRole;
+    registration.email = staffRole === 'admin' ? 'vendor@example.com' : '';
     const result = await submit({ parsed: staffRole === 'super_admin' });
     assert.equal(result.status, 200);
     assert.equal(result.output.id, vendorId);
     assert.equal(profile.status, 'approved');
     assert.equal(profile.alias_id, aliasId);
-    const client = createClient(url, 'test-key', { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data, error } = await client.auth.signInWithPassword({ email: registration.email, password: registration.password });
-    assert.equal(error, null);
-    assert.equal(data.user.id, profile.id);
+    assert.equal(profile.mobile, '919876543210');
+    assert.equal(profile.email, registration.email || null);
+    assert.equal(authUser.password, undefined);
     assert.equal((await submit()).status, 409);
     authUser = undefined;
     profile = undefined;
@@ -116,4 +119,14 @@ test('Vercel Node registration saves approved vendor credentials for verified st
   assert.equal((await submit()).status, 409);
   assert.equal(authUser, undefined);
   assert.equal(profile, undefined);
+  aliasTaken = false;
+  profileFailure = true;
+  const conflict = await submit();
+  assert.equal(conflict.status, 409);
+  assert.match(conflict.output.error, /already uses/);
+  assert.equal(authUser, undefined, 'failed profile creation rolls back only the newly-created Auth user');
+  profileFailure = false;
+  duplicateMobile = true;
+  assert.equal((await submit()).status, 409);
+  assert.equal(authUser, undefined, 'duplicate mobile is rejected before creating an Auth account');
 });

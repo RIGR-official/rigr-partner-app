@@ -118,7 +118,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       return choices;
     });
   }, [adding, alias]);
-  const [f, setF] = useState({ business_name: '', mobile: '', email: '', password: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+  const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
@@ -134,8 +134,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     if (!f.business_name.trim()) { setAddErr('Enter business name.'); return; }
     if (!mobile) { setAddErr('Enter a valid 10-digit Indian mobile number.'); return; }
     const email = f.email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address.'); return; }
-    if (f.password.length < 8) { setAddErr('Use at least 8 characters for the vendor password.'); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address or leave it blank.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
     if (!availableAliases.some((entry) => entry.id === f.alias_id)) {
@@ -154,7 +153,6 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         business_name: f.business_name.trim(),
         mobile,
         email,
-        password: f.password,
         pan,
         gstin: gstin || null,
         city: f.city,
@@ -178,9 +176,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       }
       const failedDocs = selectedDocs.length - savedDocs;
       const message = failedDocs
-        ? `Vendor can sign in with the email and password you provided. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
-        : 'Vendor added. They can sign in with the email and password you provided.';
-      setF({ business_name: '', mobile: '', email: '', password: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
+        ? `Vendor can sign in with their mobile number and WhatsApp OTP. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
+        : 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
+      setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
       setAdding(false);
       onRegistrationClose?.(message);
@@ -200,8 +198,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       <form onSubmit={addVendor} className="stack" style={{ gap: '.6rem' }} aria-busy={!!addStage}>
         <fieldset disabled={!!addStage} className="stack" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, gap: '.6rem' }}>
         <input aria-label="Business name" placeholder="Business name *" value={f.business_name} onChange={(e) => setF({ ...f, business_name: e.target.value })} required />
-        <input aria-label="Email" type="email" placeholder="Vendor email address *" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
-        <input aria-label="Vendor password" type="password" autoComplete="new-password" minLength={8} placeholder="Vendor password (8+ characters) *" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
+        <input aria-label="Email (optional)" type="email" placeholder="Contact email (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
@@ -898,23 +895,6 @@ export function Chat({ me, heldQueue }) {
   if (!reviewable) return <Spinner />;
   return (
     <div className="stack">{toastEl}<h1>{t('Flagged chat')}</h1>
-      <h2>{t('Blocked messages')}</h2>
-      {eventsError ? <div className="field-error" role="alert">{t('Could not load blocked messages.')} <button type="button" className="btn small" onClick={reloadEvents}>{t('Retry')}</button></div>
-        : !events ? <Spinner /> : events.length === 0 ? <Empty>{t('No blocked messages.')}</Empty>
-        : events.map((event) => (
-          <article className="card stack" key={event.id}>
-            <div className="small muted">{who(owners, event.author_id)}</div>
-            <RequestTimestamp value={event.created_at} label={t('Blocked')} />
-            <div className="row wrap-r">
-              {event.details?.severity && <Chip kind="warn">{t(event.details.severity)}</Chip>}
-              {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{t(type.replace(/_/g, ' '))}</Chip>)}
-            </div>
-            {(event.original_text || event.masked_text) && <p style={{ overflowWrap: 'anywhere' }}>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
-          </article>
-        ))}
-      <h2>{t('Held for review')}</h2>
-      {heldFailed && <p role="alert">{t('Some Community queues couldn’t be loaded.')}</p>}
-      {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
       <h2>{t('Reported by owners')}</h2>
       {!reports || reports.length === 0 ? <Empty>{t('No reports.')}</Empty> : reports.map((r) => {
         const roomTable = r.room_id && COMMUNITY_TABLES[r.room_id]?.messages;
@@ -950,6 +930,23 @@ export function Chat({ me, heldQueue }) {
           </article>
         );
       })}
+      <h2>{t('Held for review')}</h2>
+      {heldFailed && <p role="alert">{t('Some Community queues couldn’t be loaded.')}</p>}
+      {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
+      <h2>{t('Blocked messages')}</h2>
+      {eventsError ? <div className="field-error" role="alert">{t('Could not load blocked messages.')} <button type="button" className="btn small" onClick={reloadEvents}>{t('Retry')}</button></div>
+        : !events ? <Spinner /> : events.length === 0 ? <Empty>{t('No blocked messages.')}</Empty>
+        : events.map((event) => (
+          <article className="card stack" key={event.id}>
+            <div className="small muted">{who(owners, event.author_id)}</div>
+            <RequestTimestamp value={event.created_at} label={t('Blocked')} />
+            <div className="row wrap-r">
+              {event.details?.severity && <Chip kind="warn">{t(event.details.severity)}</Chip>}
+              {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{t(type.replace(/_/g, ' '))}</Chip>)}
+            </div>
+            {(event.original_text || event.masked_text) && <p style={{ overflowWrap: 'anywhere' }}>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
+          </article>
+        ))}
     </div>
   );
 }

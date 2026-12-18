@@ -15,14 +15,12 @@ export async function POST(req) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Invalid registration details.');
     const business_name = String(body.business_name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
-    const password = String(body.password || '');
     const mobile = body.mobile ? normMobile(body.mobile) : null;
     const pan = String(body.pan || '').trim().toUpperCase();
     const gstin = String(body.gstin || '').trim().toUpperCase();
     const aliasId = String(body.alias_id || '');
     if (!business_name || business_name.length > 160) return fail(400, 'Enter a business name of up to 160 characters.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
-    if (password.length < 8) return fail(400, 'Use at least 8 characters for the vendor password.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address or leave it blank.');
     if (!mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
     if (!validPan(pan)) return fail(400, 'Enter a valid PAN.');
     const gstinError = gstin && validGstin(gstin, pan);
@@ -31,16 +29,22 @@ export async function POST(req) {
     if (!throttle(`create-vendor:${ctx.user.id}`, 10, 3600e3)) return fail(429, 'Too many registrations. Try again later.');
 
     const sb = sbAdmin();
+    stage = 'check registered mobile';
+    const { data: existingVendor, error: existingError } = await sb.from('profiles').select('id').eq('mobile', mobile).maybeSingle();
+    if (existingError) throw existingError;
+    if (existingVendor) return fail(409, 'This mobile number already has an account. Open the existing vendor instead.');
     stage = 'create Supabase Auth account';
-    const authEmail = email;
+    // Contact email is optional. OTP verification resolves the Auth user from
+    // this profile id, so no password or real email is needed for login.
+    const authEmail = `${mobile}@phone.rigr.invalid`;
     const { data: created, error: authErr } = await sb.auth.admin.createUser({
-      email: authEmail, password, email_confirm: true, user_metadata: { mobile, rigr_vendor_email_login: true },
+      email: authEmail, email_confirm: true, user_metadata: { mobile, rigr_vendor_email_login: false },
     });
     if (authErr || !created?.user) {
       console.error('Vendor Auth creation failed', { status: authErr?.status, code: authErr?.code, name: authErr?.name });
       if (['email_exists', 'user_already_exists'].includes(authErr?.code)
         || (authErr?.status === 422 && /email.{0,60}(already|exists)|already.{0,60}(registered|exists)/i.test(authErr.message))) {
-        return fail(409, 'An account already exists for this email.');
+        return fail(409, 'A login account already exists for this mobile number. Check the existing vendor registration before trying again.');
       }
       if (['invalid_email', 'email_address_invalid'].includes(authErr?.code)) return fail(400, 'Enter a valid email address.');
       return fail(503, 'Supabase could not confirm creation of the vendor login. Check the Auth user list before trying again.');
@@ -49,12 +53,16 @@ export async function POST(req) {
 
     stage = 'save vendor profile';
     const { error: profileErr } = await sb.from('profiles').insert({
-      id: userId, email, business_name, mobile,
+      id: userId, email: email || null, business_name, mobile,
       contact_mobile: mobile,
       pan, gstin: gstin || null, city: String(body.city || ''), alias_id: aliasId,
       digest_opt_in: !!body.digest_opt_in, status: 'draft', role: 'vendor', lang: 'en', created_by: ctx.user.id,
     });
     if (profileErr) {
+      if (profileErr.code === '23505') return await rollback(sb, userId, stage, profileErr, 409,
+        'A vendor already uses this mobile number or contact email. Use a different value or open the existing account.');
+      if (profileErr.code === '23514') return await rollback(sb, userId, stage, profileErr, 503,
+        'The database rejected the vendor details. Apply the current vendor profile migrations in Supabase.');
       if (profileErr.code === 'PGRST204') {
         const column = /could not find the '([a-z_][a-z0-9_]*)' column/i.exec(profileErr.message || '')?.[1];
         console.error('Vendor profile schema mismatch', { column: column || 'unknown' });
@@ -102,7 +110,7 @@ export async function POST(req) {
       return fail(503, 'The account was saved, but activation could not be confirmed. Check the vendor status before trying again.');
     }
     await audit(ctx.user.id, 'add_vendor_direct', userId, { timeoutMs: 1500 });
-    return json({ ok: true, id: userId, email, role: 'vendor' });
+    return json({ ok: true, id: userId, email: email || null, role: 'vendor' });
   } catch (e) {
     console.error('Create vendor request failed', { stage, status: e.status, code: e.code, name: e.name });
     const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';
@@ -119,5 +127,6 @@ async function rollback(sb, userId, stage, error, status = 503, message = 'The v
     console.error('Vendor Auth rollback failed', { code: cleanupError.code, userId });
     return fail(503, 'The vendor could not be activated. Check Supabase Authentication for this email before trying again.');
   }
-  return fail(status, message);
+  return fail(status, error && message === 'The vendor could not be saved. Try adding the vendor again.'
+    ? `Could not ${stage}${error.code ? ` (database code: ${error.code})` : ''}. Please contact RIGR support.` : message);
 }

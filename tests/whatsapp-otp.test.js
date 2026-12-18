@@ -25,6 +25,11 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
       return Response.json(cooldown);
     }
     if (pathname === '/rest/v1/otp_codes') {
+      if (opts.method === 'DELETE') {
+        const query = new URL(url).searchParams;
+        assert.equal(query.get('code_hash'), `eq.${stored.code_hash}`);
+        return new Response(null, { status: 204 });
+      }
       stored = JSON.parse(opts.body);
       return new Response(null, { status: 201 });
     }
@@ -45,7 +50,7 @@ test('WhatsApp login sends the stored challenge via Meta and hides provider deta
   assert.equal(outbound.template.language.code, 'en');
   const [body, button] = outbound.template.components;
   const code = body.parameters[0].text;
-  assert.match(code, /^[A-Z0-9]{6}$/);
+  assert.match(code, /^\d{6}$/);
   assert.equal(button.sub_type, 'url');
   assert.equal(button.parameters[0].text, code);
   assert.equal(stored.code_hash, createHmac('sha256', 'test-pepper').update(outbound.to + ':' + code).digest('hex'));

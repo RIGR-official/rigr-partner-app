@@ -38,8 +38,8 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
     if (pathname === '/rest/v1/rpc/rigr_reserve_auth_attempt') {
       assert.ok(body.p_keys.every((subject) => /^[0-9a-f]{64}$/.test(subject)));
       scopes.push(body.p_scope);
-      assert.ok(['email_otp', 'sms_otp'].includes(body.p_scope));
-      assert.equal(body.p_limit, null);
+      assert.ok(['email_otp', 'whatsapp_otp'].includes(body.p_scope));
+      assert.equal(body.p_limit, body.p_scope === 'whatsapp_otp' ? 10 : null);
       assert.equal(body.p_cooldown, 30);
       const last = previousSend.get(body.p_scope) ?? -30;
       const wait = Math.max(0, last + body.p_cooldown - now);
@@ -104,21 +104,22 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
   assert.equal(emailLimited.statusCode, 429);
   assert.match(emailLimited.body.error.message, /wait 30 seconds/);
   assert.equal(reviewClaims, 1);
-  assert.deepEqual(new Set(scopes), new Set(['email_otp', 'sms_otp']));
+  assert.deepEqual(new Set(scopes), new Set(['email_otp', 'whatsapp_otp']));
   assert.equal(deliveries, 3);
   assert.equal(whatsappDeliveries, 3);
 });
 
-test('SMS verification delegates validity and attempt counting to a single database operation', async (t) => {
+test('WhatsApp verification delegates validity and attempt counting to a single database operation', async (t) => {
+  Object.assign(process.env, { SUPABASE_URL: 'https://limits.invalid', SUPABASE_SERVICE_ROLE_KEY: 'test-key', OTP_PEPPER: 'test-pepper' });
   let verificationCalls = 0;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const { pathname } = new URL(input);
     const body = JSON.parse(init.body);
     if (pathname === '/rest/v1/rpc/rigr_reserve_auth_attempt') {
-      assert.equal(body.p_scope, 'sms_verify_ip');
+      assert.equal(body.p_scope, 'whatsapp_verify_ip');
       return Response.json(0);
     }
-    assert.equal(pathname, '/rest/v1/rpc/rigr_verify_sms_code');
+    assert.equal(pathname, '/rest/v1/rpc/rigr_verify_whatsapp_code');
     assert.equal(body.p_mobile, '919876543210');
     assert.match(body.p_code_hash, /^[0-9a-f]{64}$/);
     verificationCalls++;

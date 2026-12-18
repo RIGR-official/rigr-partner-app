@@ -119,7 +119,7 @@ async function callFn(name, body) {
     const message = json?.error || (res.status >= 500
       ? `The ${name} server function failed (${res.status}). Check the Vercel Function logs for this request.`
       : `Request failed (${res.status})`);
-    throw Object.assign(new Error(message), { status: res.status, attemptsLeft: json?.attempts_left, retryAfter: json?.retry_after });
+    throw Object.assign(new Error(message), { status: res.status, attemptsLeft: json?.attempts_left, retryAfter: json?.retry_after || Number(res.headers.get('retry-after')) || undefined });
   }
   return json;
 }
