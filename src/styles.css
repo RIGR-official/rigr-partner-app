@@ -1990,6 +1990,22 @@ details summary {
   cursor: pointer;
 }
 
+.registration-success-main { display: grid; place-items: center; min-height: 70vh; padding: 2rem 1rem; }
+.registration-success-card { width: 100%; max-width: 480px; text-align: center; gap: 1rem; padding: 2rem; }
+.registration-success-card h1 { margin: 0; }
+.registration-success-card p { margin: 0; line-height: 1.6; }
+.registration-success-tick { width: 84px; height: 84px; margin: 0 auto .5rem; display: grid; place-items: center; border-radius: 50%; background: #e8f8ee; color: #15803d; box-shadow: 0 0 0 8px #f1fbf5; }
+.registration-success-tick svg { width: 56px; height: 56px; }
+
+.registration-otp-row {
+  display: flex;
+  align-items: stretch;
+  gap: .65rem;
+}
+.registration-otp-row > input { flex: 1; min-width: 0; }
+.registration-otp-row > button { flex-shrink: 0; white-space: nowrap; }
+.register-start-card .registration-consent { margin-top: .85rem; }
+
 .notification-highlight {
   position: relative;
   overflow: visible !important;

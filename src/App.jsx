@@ -8,6 +8,7 @@ import PhonePushReminder from './components/PhonePushReminder.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
+import RegistrationSubmitted from './pages/RegistrationSubmitted.jsx';
 import { ForgotVendorPassword, ResetVendorPassword } from './pages/VendorPasswordRecovery.jsx';
 import Status from './pages/Status.jsx';
 import { Privacy, Terms } from './pages/Legal.jsx';
@@ -265,6 +266,7 @@ export default function App() {
       <Route path="/forgot-password" element={<ForgotVendorPassword />} />
       <Route path="/reset-password" element={<ResetVendorPassword />} />
       <Route path="/register" element={<><NoIndex /><Register /></>} />
+      <Route path="/registration-submitted" element={<><NoIndex /><RegistrationSubmitted /></>} />
       <Route path="/app/status" element={<><NoIndex /><Status /></>} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/privacy" element={<Privacy />} />
