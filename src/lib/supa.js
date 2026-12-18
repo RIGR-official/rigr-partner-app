@@ -197,18 +197,16 @@ export const supa = {
     },
     async vendorLogin(email, password) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
-      const verify = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: { storageKey: 'rigr-vendor-verification', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      const { data, error } = await sb.auth.signInWithPassword({
+        email: email.trim().toLowerCase(), password,
       });
-      try {
-        const tokens = await callFn('password-login', { email, password });
-        const { session, user } = unwrap(await verify.auth.setSession(tokens));
-        const profile = unwrap(await verify.from('profiles').select('role').eq('id', user.id).maybeSingle());
-        if (!['owner', 'vendor'].includes(profile?.role)) throw new Error('Use the staff login page for this account.');
-        return unwrap(await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token })).session;
-      } finally {
-        await verify.auth.signOut({ scope: 'local' }).catch(() => {});
+      if (error) throw new Error(error.message);
+      const profile = unwrap(await sb.from('profiles').select('role').eq('id', data.user.id).maybeSingle());
+      if (!['owner', 'vendor'].includes(profile?.role)) {
+        await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+        throw new Error('Use the staff login page for this account.');
       }
+      return data.session;
     },
     async vendorSignUp(email, password, registration) {
       const normalizedEmail = email.trim().toLowerCase();
