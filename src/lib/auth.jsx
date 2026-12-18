@@ -35,7 +35,7 @@ export function AuthProvider({ children }) {
         if (id === loadId.current) {
           const sessionError = error.code === 'PGRST202'
             ? 'Session verification is unavailable until the session deadline migration is applied in Supabase.'
-            : 'Could not verify your session. Please try again.';
+            : error.message || 'Could not verify your session. Please try again.';
           setState({ loading: false, session: null, profile: null, alias: null, mfa: null, sessionError });
         }
         return;
