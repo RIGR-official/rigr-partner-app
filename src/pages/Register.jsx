@@ -43,13 +43,14 @@ export default function Register() {
   useLang();
   const { session, profile, alias, loading, refresh } = useAuth();
   const [registrationInProgress, setRegistrationInProgress] = useState(false);
+  const [submittingApplication, setSubmittingApplication] = useState(false);
   const nav = useNavigate();
   useEffect(() => {
     const onBack = () => { if (profile?.status === 'draft') db.auth.signOut(); };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
   }, [profile?.status]);
-  if (loading && !registrationInProgress) return <div className="wrap"><Spinner /></div>;
+  if (loading && !registrationInProgress && !submittingApplication) return <div className="wrap"><Spinner /></div>;
   // Keep the form mounted while OTP creates a session and its details are
   // saved. Auth events must not discard the user's form during that step.
   if (!session || registrationInProgress) return <RegistrationStart
@@ -57,11 +58,11 @@ export default function Register() {
     onFinishing={(active) => { if (active) setRegistrationInProgress(true); }}
     onComplete={() => setRegistrationInProgress(false)}
   />;
-  if (profile?.status === 'pending' || profile?.status === 'suspended') return <Navigate to="/app/status" replace />;
-  if (profile?.status === 'approved') {
+  if (!submittingApplication && (profile?.status === 'pending' || profile?.status === 'suspended')) return <Navigate to="/app/status" replace />;
+  if (!submittingApplication && profile?.status === 'approved') {
     return <Navigate to="/app/equipment" replace />;
   }
-  return <LocalVendorRegistration initialSession={session} initialProfile={profile} initialAlias={alias} nav={nav} />;
+  return <LocalVendorRegistration initialSession={session} initialProfile={profile} initialAlias={alias} nav={nav} onSubmitting={setSubmittingApplication} />;
 }
 
 function EmailVendorRegistrationStart({ refresh }) {
@@ -109,7 +110,7 @@ function EmailVendorRegistrationStart({ refresh }) {
   </div></main></div>;
 }
 
-function LocalVendorRegistration({ initialSession, initialProfile, initialAlias, nav }) {
+function LocalVendorRegistration({ initialSession, initialProfile, initialAlias, nav, onSubmitting }) {
   const [step, setStep] = useState(1);
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
@@ -130,7 +131,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     event.preventDefault();
     setError('');
     if (!f.business_name.trim()) return setError('Enter your business name.');
-    if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address.');
+    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address or leave it blank.');
     if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
     if (!normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number.');
     setStep(2);
@@ -147,7 +148,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       setError('Please agree to the privacy policy and usage terms.');
       return;
     }
-    setBusy(true); setError('');
+    setBusy(true); setError(''); onSubmitting(true);
     let activeSession = createdSession;
     try {
       setProgress('Creating your account…');
@@ -156,7 +157,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       setProgress('Saving business details…');
       await updateProfileChecked(ownerId, {
         business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '',
-        email: f.email.trim().toLowerCase(), mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
+        email: f.email.trim().toLowerCase() || null, mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
       });
       setProgress('Uploading your documents…');
       const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
@@ -183,12 +184,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       await db.rpc('claim_alias_by_name', { p_alias: alias });
       setProgress('Sending your application for Admin review…');
       const result = await db.callFn('verify-kyc', {});
-      if (result.approved) {
-        await db.auth.signOut();
-        nav('/login', { replace: true, state: { applicationResult: 'approved' } });
-      } else if (result.pending) {
-        await db.auth.signOut();
-        nav('/login', { replace: true, state: { applicationResult: 'pending' } });
+      if (result.approved || result.pending) {
+        nav('/registration-submitted', { replace: true, state: { approved: !!result.approved } });
       } else {
         setError(result.reason || 'Your application needs changes. Update your details and submit again.');
       }
@@ -196,7 +193,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       const message = submitError.message || 'Could not submit your application. Please try again.';
       setError(message);
       if (/community name.*available|username.*available/i.test(message)) setStep(3);
-    } finally { setBusy(false); setProgress(''); }
+    } finally { setBusy(false); setProgress(''); onSubmitting(false); }
   };
   const aliasQuery = aliasSearch.trim().replace(/^@/, '').toLowerCase();
   const visibleAliases = [...new Set([initialAlias, ...LOCAL_ALIAS_OPTIONS].filter(Boolean))]
@@ -214,9 +211,9 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness}>
           <h1>Business and account details</h1>
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
-          <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN</label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
+          <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
           <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
-          <div><label htmlFor="local-reg-email">Contact email</label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} required /><p className="hint">Sign in using your registered mobile number and WhatsApp OTP.</p></div>
+          <div><label htmlFor="local-reg-email">Contact email <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Sign in using your registered mobile number and WhatsApp OTP.</p></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
           {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
           <button className="btn primary block" disabled={!initialProfile && !f.consent}>Next Page</button>
@@ -302,26 +299,33 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     catch (err) { setError(err.message || 'Could not send the verification code.'); }
     finally { setBusy(false); }
   };
-  const verify = async (event, submittedCode = code) => {
+  const verifyMobile = async () => {
+    if (busy || verifiedId) return;
+    setError('');
+    if (!/^\d{6}$/.test(code)) { setError('Enter the 6-digit WhatsApp OTP.'); return; }
+    if (!consent) { setError('Please agree to the privacy policy and usage terms before verifying your mobile.'); return; }
+    setBusy(true); onFinishing(true);
+    try {
+      const auth = await db.auth.verifyOtp(normMobile(details.mobile), code, { join: true });
+      const id = auth?.user?.id || auth?.session?.user?.id;
+      if (!id) throw new Error('Could not confirm your mobile verification. Please try again.');
+      setVerifiedId(id);
+    } catch (err) { setError(err.message || 'Could not verify the OTP.'); }
+    finally { setBusy(false); }
+  };
+  const verify = async (event) => {
     event?.preventDefault(); setError('');
     const email = details.email.trim().toLowerCase();
     if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
-    if (!/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address.'); return; }
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address or leave it blank.'); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
+    if (!verifiedId) { setError('Verify your WhatsApp OTP before continuing.'); return; }
     setBusy(true); setFinishingRegistration(true); onFinishing(true);
-    let didVerify = !!verifiedId;
     try {
-      let id = verifiedId;
-      if (!id) {
-        const auth = await db.auth.verifyOtp(normMobile(details.mobile), submittedCode.trim(), { join: true });
-        id = auth?.user?.id || auth?.session?.user?.id;
-        if (!id) throw new Error('Phone verified, but the account could not be created. Try again.');
-        didVerify = true;
-        setVerifiedId(id);
-      }
+      const id = verifiedId;
       await updateProfileChecked(id, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
-        gstin: details.gstin.trim().toUpperCase(), email, digest_opt_in: true,
+        gstin: details.gstin.trim().toUpperCase(), email: email || null, digest_opt_in: true,
         registration_consent_at: new Date().toISOString(),
       }, { eq: { id } });
       await refresh(); onComplete();
@@ -374,15 +378,15 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
-    <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN</label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
+    <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
     <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
-    {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><input id="register-otp" className="auth-otp-input" type="text" inputMode="text" autoComplete="one-time-code" maxLength={6} required value={code} onChange={(event) => { const next = event.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6); setCode(next); if (next.length === 6 && !busy && consent) verify(null, next); }} /></div>}
+    {sent && !verifiedId && <div><label htmlFor="register-otp">WhatsApp OTP</label><div className="registration-otp-row"><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /><button type="button" className="btn primary" disabled={busy || code.length !== 6} onClick={verifyMobile}>{busy ? 'Verifying…' : 'Verify OTP'}</button></div></div>}
+    {verifiedId && <div className="alert-ok small" role="status">Mobile number verified.</div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
-    <div><label htmlFor="register-email">Email address</label><input id="register-email" type="email" autoComplete="email" required value={details.email} onChange={updateDetail('email')} /></div>
-    <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
+    <div><label htmlFor="register-email">Email address <span className="muted small">(optional)</span></label><input id="register-email" type="email" autoComplete="email" value={details.email} onChange={updateDetail('email')} /></div>
+    <label className="reg-check-box registration-consent" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
     {error && <div className="field-error" role="alert">{error}</div>}
     {validPhone && !sent && !verifiedId && <button type="button" className="btn primary block" disabled={busy || wait > 0 || !consent} onClick={send}>{busy ? 'Sending OTP…' : 'Send OTP and continue'}</button>}
-    {sent && !verifiedId && <button className="btn primary block" disabled={busy || !consent || code.trim().length < 6}>{busy ? 'Verifying…' : 'Verify OTP and continue'}</button>}
     {verifiedId && <button className="btn primary block" disabled={busy || !consent}>{busy ? 'Saving…' : 'Continue registration'}</button>}
     <BackBtn to="/login" label="Back to login" />
   </form></div></main></div>;
@@ -422,7 +426,7 @@ function Wizard({ profile, emailLoginReady, step, setStep, refresh, nav, profile
             {current === 1 && <Details profile={profile} emailLoginReady={emailLoginReady} saveProfilePatch={saveProfilePatch} next={() => go(2)} />}
             {current === 2 && <Documents profile={profile} docs={docs} reload={reload} back={() => go(1)} next={() => go(3)} />}
             {current === 3 && <Alias profile={profile} refresh={refresh} saveAlias={saveAlias} updateLocalProfile={updateLocalProfile} back={() => go(2)} next={() => go(4)} />}
-            {current === 4 && <Review profile={profile} waitForProfileWrites={waitForProfileWrites} back={() => go(3)} done={(result) => nav('/login', { replace: true, state: { applicationResult: result } })} />}
+            {current === 4 && <Review profile={profile} waitForProfileWrites={waitForProfileWrites} back={() => go(3)} done={(result) => nav('/registration-submitted', { replace: true, state: { approved: result === 'approved' } })} />}
           </div>
         </div>
       </main>
@@ -467,7 +471,7 @@ function Details({ profile, emailLoginReady, saveProfilePatch, next }) {
       <div><label htmlFor="bn">{t('Business name')}</label><input id="bn" type="text" value={f.business_name} onChange={set('business_name')} />{err.business_name && <p className="field-error">{err.business_name}</p>}<p className="hint">Only RIGR sees this. Other owners see your community name.</p></div>
       <div className="grid2">
         <div><label htmlFor="pan">PAN</label><input id="pan" type="text" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={set('pan')} />{err.pan && <p className="field-error">{err.pan}</p>}</div>
-        <div><label htmlFor="gst">GSTIN</label><input id="gst" type="text" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={set('gstin')} />{err.gstin && <p className="field-error">{err.gstin}</p>}</div>
+        <div><label htmlFor="gst">GSTIN <span className="muted small">(optional)</span></label><input id="gst" type="text" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={set('gstin')} />{err.gstin && <p className="field-error">{err.gstin}</p>}</div>
       </div>
       {!profile.id && (
         <div>

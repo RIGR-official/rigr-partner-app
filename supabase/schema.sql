@@ -512,7 +512,7 @@ begin
   if p.status not in ('draft','rejected') then raise exception 'This application has already been submitted'; end if;
   required_kinds := case when coalesce(trim(p.gstin), '') <> ''
     then array['pan','gst','cheque'] else array['pan','cheque','address'] end;
-  if coalesce(trim(p.business_name),'') = '' or coalesce(trim(p.email),'') = '' or p.alias_id is null then
+  if coalesce(trim(p.business_name),'') = '' or p.alias_id is null then
     raise exception 'Complete your business details and choose a community name before submitting';
   end if;
   if exists (
@@ -1786,7 +1786,7 @@ begin
   required_kinds := case when coalesce(trim(p.gstin), '') <> ''
     then array['pan', 'gst', 'cheque'] else array['pan', 'cheque', 'address'] end;
 
-  if coalesce(trim(p.business_name), '') = '' or coalesce(trim(p.email), '') = ''
+  if coalesce(trim(p.business_name), '') = ''
       or coalesce(trim(coalesce(p.contact_mobile, p.mobile)), '') = '' or p.alias_id is null
       or exists (
         select 1 from unnest(required_kinds) as required(kind)
