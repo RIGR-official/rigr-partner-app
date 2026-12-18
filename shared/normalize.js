@@ -132,7 +132,18 @@ export function hasSensitiveLocation(raw) {
 
 // Pricing and money questions are blocked locally under the current Community
 // policy. Match complete words or phrases so unrelated words are unaffected.
-export function hasSensitivePricing(raw) {
+export function hasSensitivePricing(raw, recent = []) {
   const s = String(raw || '').trim();
-  return /(?:^|[^\p{L}\p{N}])(?:price|rate|cost|how\s+much|paise|paisa|kitne\s+ka(?:\s+hai)?|kitna\s+(?:hua|hai)|kese\s+hai|kaise\s+hai)(?=$|[^\p{L}\p{N}])/iu.test(s);
+  const explicit = /(?:^|[^\p{L}\p{N}])(?:prices?|rates?|costs?|pricing|quotation|quote|how\s+much|paise|paisa|keemat|kimat|daam|bhav|bhaav|kiraya|किराया|कीमत|दाम|भाव|kitne\s+ka(?:\s+hai)?|kitna\s+(?:hua|hai)|kese\s+hai|kaise\s+hai)(?=$|[^\p{L}\p{N}])/iu;
+  const valuation = /\b(?:equipment|machine|machinery|excavator|jcb|crane|vehicle|resale|market)\b[\s\S]{0,60}\b(?:value|worth|valuation)\b|\b(?:value|worth|valuation)\b[\s\S]{0,60}\b(?:equipment|machine|machinery|excavator|jcb|crane|vehicle)\b/iu;
+  if (explicit.test(s) || valuation.test(s)) return true;
+  const amount = s.replace(/\p{Nd}/gu, (digit) => digitView(digit)).replace(/@[\p{L}\p{N}_-]+/gu, '').trim();
+  if (/(?:₹|\b(?:rs\.?|inr|rupees?|रुपये|रुपए))\s*[\d,.]+|[\d,.]+\s*(?:₹|\b(?:rs|inr|rupees?|lakh|lac|crore|रुपये|रुपए)\b)/iu.test(amount)) return true;
+  // A bare amount replying to a price question is a quote, even without a
+  // currency symbol. Technical readings with units are not bare amounts.
+  const moneyReply = /^(?:(?:only|just|around|approx(?:imately)?|about|yes|haan)\s*[,.:=-]?\s*)?[\d][\d,]*(?:\.\d{1,2})?\s*(?:k|lakh|lac|crore)?\s*(?:only|final|negotiable|per\s+(?:day|month|hour))?[.!\s]*$/iu.test(amount);
+  return moneyReply && recent.some((entry) => {
+    const text = typeof entry === 'string' ? entry : entry?.text || '';
+    return explicit.test(text) || valuation.test(text);
+  });
 }

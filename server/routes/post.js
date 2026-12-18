@@ -54,7 +54,7 @@ export async function POST(req) {
     const [limit, target, parentResult, authors, history, recentFlags] = await Promise.all([
       sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since),
       destination,
-      b.parentId ? sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status').eq('id', b.parentId).maybeSingle() : null,
+      b.parentId ? sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status, body').eq('id', b.parentId).maybeSingle() : null,
       names.length ? sb.from('authors').select('id, alias').or(names.map((name) => `alias.ilike.${name}`).join(',')) : { data: [] },
       conversationHistory(sb, tbl.messages, b.threadId, user.id),
       recentModerationFlags(sb, user.id),
@@ -108,7 +108,7 @@ export async function POST(req) {
     const message = title ? `${title}\n${text}` : text;
     const recent = channel && thread ? await conversationHistory(sb, tbl.messages, thread.id, user.id) : history;
     const [verdict, blocks] = await Promise.all([
-      moderate(message, recent, communityLabel, recentFlags),
+      moderate(message, parent?.body ? [...recent, { sender: parent.author_id === user.id ? 'current_sender' : 'other', text: parent.body }] : recent, communityLabel, recentFlags),
       mentions.length ? sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', mentions) : { data: [] },
     ]);
     if (verdict.failed) return fail(503, 'Message checking is temporarily unavailable. Please try again.');

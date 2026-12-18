@@ -23,16 +23,19 @@ export async function POST(req) {
 
     const tbl = getCommunityTables(String(b.roomId || ''));
     const { data: existing, error: readError } = await sb.from(tbl.messages)
-      .select('id,author_id,thread_id,status,edited_at').eq('id', messageId).maybeSingle();
+      .select('id,author_id,thread_id,parent_id,status,edited_at').eq('id', messageId).maybeSingle();
     if (readError) return fail(503, 'Could not load the message. Please try again.');
     if (!existing) return fail(404, 'Message not found.');
     if (existing.author_id !== user.id) return fail(403, 'You can only edit your own messages.');
 
-    const [recent, recentFlags] = await Promise.all([
+    const [recent, recentFlags, parentResult] = await Promise.all([
       conversationHistory(sb, tbl.messages, existing.thread_id, user.id, messageId),
       recentModerationFlags(sb, user.id),
+      existing.parent_id ? sb.from(tbl.messages).select('body,author_id').eq('id', existing.parent_id).eq('thread_id', existing.thread_id).maybeSingle() : null,
     ]);
-    const verdict = await moderate(text, recent, String(b.roomId || 'Community'), recentFlags);
+    if (parentResult?.error) return fail(503, 'Could not check the original reply. Please try again.');
+    const parent = parentResult?.data;
+    const verdict = await moderate(text, parent?.body ? [...recent, { sender: parent.author_id === user.id ? 'current_sender' : 'other', text: parent.body }] : recent, String(b.roomId || 'Community'), recentFlags);
     if (verdict.failed || !['allow', 'block'].includes(verdict.v)) {
       return fail(503, 'Message checking is temporarily unavailable. Please try again.');
     }

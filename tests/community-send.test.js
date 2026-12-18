@@ -97,6 +97,17 @@ function services(t, options = {}) {
   return { user, send, events, writes, audit, notifications };
 }
 
+test('a price answer to an older parent is blocked even when recent messages are harmless', async (t) => {
+  const { send, writes, notifications, audit, events } = services(t, { parent: { body: 'I want to know your equipment value' } });
+  const response = await send({ text: '@Mechanic 30000', parentId });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).verdict.v, 'block');
+  assert.equal(writes.length, 0);
+  assert.equal(notifications.length, 0);
+  assert.equal(audit[0].category, 'rates');
+  assert.ok(!events.includes('model'));
+});
+
 test('reply starts independent reads together, then waits for all checks before saving and notifying', async (t) => {
   const thread = Promise.withResolvers();
   const model = Promise.withResolvers();
