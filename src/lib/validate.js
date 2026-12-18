@@ -13,9 +13,9 @@ export function gstChecksum(g15) {
   return CS[(36 - (sum % 36)) % 36];
 }
 export function validGstin(v, pan) {
-  const g = String(v || '').toUpperCase();
+  const g = String(v || '').replace(/\s/g, '').toUpperCase();
   if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)) return 'GSTIN should be 15 characters, like 07ABCDE1234F1Z5.';
   if (gstChecksum(g) !== g[14]) return 'This GSTIN does not pass the check digit. Please re-check it.';
-  if (pan && g.slice(2, 12) !== String(pan).toUpperCase()) return 'The PAN inside the GSTIN does not match the PAN you entered.';
+  if (pan && g.slice(2, 12) !== String(pan).replace(/\s/g, '').toUpperCase()) return 'The PAN inside the GSTIN does not match the PAN you entered.';
   return '';
 }

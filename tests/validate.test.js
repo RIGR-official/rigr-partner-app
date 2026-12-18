@@ -19,6 +19,7 @@ test('gstin checksum and pan match', () => {
   const body = '07AAACR5055K1Z';
   const g = body + gstChecksum(body + '0');
   assert.equal(validGstin(g, 'AAACR5055K'), '');
+  assert.equal(validGstin(` ${g.slice(0, 7)} ${g.slice(7)} `, ' AAACR5055K '), '');
   assert.match(validGstin(g, 'AAACR5055L'), /does not match/);
   assert.match(validGstin(body + (g[14] === '1' ? '2' : '1'), 'AAACR5055K'), /check digit/);
   assert.match(validGstin('123', ''), /15 characters/);

@@ -241,14 +241,16 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       {registrationSheet}
       {ownersError && <div className="field-error" role="alert">Could not load pending registrations. <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
       {rows?.length === 0 && !ownersError ? <Empty /> : rows?.map((p) => {
-        const pan = validPan(p.pan); const g = validGstin(p.gstin || '', p.pan || '');
+        const pan = validPan(p.pan);
+        const hasGstin = Boolean(String(p.gstin || '').trim());
+        const g = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
         return (
           <article data-notification-ref={p.id} key={p.id} className="card stack">
             <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
-            <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin}</span><Chip kind={g ? 'bad' : 'ok'}>{g ? 'check failed' : 'check ok'}</Chip>{p.email && <span>{p.email}</span>}</div>
+            <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < 4} onClick={() => approve(p)}>Approve</button>
+            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < (hasGstin ? 4 : 3)} onClick={() => approve(p)}>Approve</button>
               <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
               <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>
           </article>

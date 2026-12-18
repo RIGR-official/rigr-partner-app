@@ -14,7 +14,7 @@ export async function POST(req) {
     const email = String(body.email || '').trim().toLowerCase();
     const mobile = body.mobile ? normMobile(body.mobile) : null;
     const pan = String(body.pan || '').trim().toUpperCase();
-    const gstin = String(body.gstin || '').trim().toUpperCase();
+    const gstin = String(body.gstin || '').replace(/\s/g, '').toUpperCase();
     const city = String(body.city || '').trim();
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return fail(400, 'Invalid vendor account.');
     if (!business_name || business_name.length > 160) return fail(400, 'Enter a business name of up to 160 characters.');

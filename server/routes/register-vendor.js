@@ -12,7 +12,7 @@ export async function POST(req) {
     const registration = body.registration || {};
     const businessName = String(registration.business_name || '').trim();
     const pan = String(registration.pan || '').trim().toUpperCase();
-    const gstin = String(registration.gstin || '').trim().toUpperCase();
+    const gstin = String(registration.gstin || '').replace(/\s/g, '').toUpperCase();
     const contactMobile = normMobile(registration.contact_mobile || registration.mobile);
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address.');
