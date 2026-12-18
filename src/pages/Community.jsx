@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { EQUIPMENT_TYPES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, usePagedRows, useRows } from '../lib/auth.jsx';
 import { startVoice, voiceSupported } from '../lib/voice.js';
 import { getLang, t, useLang } from '../lib/i18n.js';
-import { getCommunityTables, getHelpfulMarksTable, MACHINE_CHANNELS } from '../../shared/communityTables.js';
+import { COMMUNITY_TABLES, getCommunityTables, getHelpfulMarksTable, MACHINE_CHANNELS } from '../../shared/communityTables.js';
+import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 
@@ -615,6 +616,25 @@ function useThreadPullToRefresh(reloadThread, reloadMessages, messagesLoading) {
 export function ThreadView() {
   const { roomId, threadId } = useParams();
   const { profile } = useAuth();
+  const location = useLocation();
+  const [resolved, setResolved] = useState(null);
+  useEffect(() => {
+    if (roomId) return undefined;
+    let active = true;
+    const candidates = [[null, { threads: 'threads' }], ...Object.entries(COMMUNITY_TABLES)];
+    Promise.allSettled(candidates.map(async ([room, tables]) => {
+      const rows = await db.from(tables.threads).select({ eq: { id: threadId }, columns: 'id', limit: 1 });
+      return rows.length ? { room } : null;
+    })).then((results) => {
+      if (!active) return;
+      const found = results.find((result) => result.status === 'fulfilled' && result.value);
+      setResolved({ threadId, room: found?.value?.room || null, failed: !found && results.some((r) => r.status === 'rejected') });
+    });
+    return () => { active = false; };
+  }, [roomId, threadId]);
+  if (!roomId && resolved?.threadId !== threadId) return <Spinner />;
+  if (!roomId && resolved?.failed) return <p role="alert">Could not open this notification. Please try again.</p>;
+  if (!roomId && resolved?.room) return <Navigate to={{ pathname: `/app/community/${resolved.room}/t/${threadId}`, search: location.search, hash: location.hash }} replace />;
   return <Thread key={`${profile.id}:${roomId}:${threadId}`} />;
 }
 
@@ -662,9 +682,8 @@ function Thread() {
   const { rows: mutes, reload: reloadMutes } = useRows('thread_mutes', { eq: { thread_id: threadId } }, [threadId]);
   const [replyTo, setReplyTo] = useState(null); // message
   const [sentId, setSentId] = useState(null);
-  const [highlightedMessage, setHighlightedMessage] = useState(null);
+  const highlightedMessage = useNotificationHighlight(notificationMessageId || threadId);
   const notificationTargetFetchRef = useRef(null);
-  const highlightedNotificationRef = useRef(null);
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [editErr, setEditErr] = useState('');
@@ -720,20 +739,17 @@ function Thread() {
   }, [notificationMessageId, msgs, notificationTargetLoaded, tbl.messages, threadId, mergeMessages]);
 
   useEffect(() => {
-    if (!notificationMessageId || !notificationTargetLoaded || highlightedNotificationRef.current === notificationMessageId) return undefined;
-    highlightedNotificationRef.current = notificationMessageId;
-    setHighlightedMessage(notificationMessageId);
-    window.requestAnimationFrame(() => {
-      document.getElementById(`community-message-${notificationMessageId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-    const timer = window.setTimeout(() => {
-      setHighlightedMessage(null);
-      const params = new URLSearchParams(window.location.search);
-      ['notification', 'notification_ref', 'notification_message', 'notification_kind'].forEach((key) => params.delete(key));
-      nav({ pathname: window.location.pathname, search: params.toString(), hash: window.location.hash }, { replace: true });
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, [notificationMessageId, notificationTargetLoaded, nav]);
+    if (!notificationMessageId) return;
+    setQ('');
+    const ancestors = [];
+    let message = threadMessages.find((row) => row.id === notificationMessageId);
+    const visited = new Set();
+    while (message?.parent_id && !visited.has(message.parent_id)) {
+      visited.add(message.parent_id); ancestors.push(message.parent_id);
+      message = threadMessages.find((row) => row.id === message.parent_id);
+    }
+    setOpen((current) => ancestors.some((id) => !current[id]) ? { ...current, ...Object.fromEntries(ancestors.map((id) => [id, true])) } : current);
+  }, [notificationMessageId, threadMessages]);
 
   useEffect(() => {
     if (!hasMore || loadingMore || !loadMoreRef.current) return undefined;
@@ -925,9 +941,9 @@ function Thread() {
     const tagNames = (m.tagged || []).map((id) => authors.byId.get(id)?.alias).filter(Boolean);
     return (
       <Fragment key={m.id}>
-      <div id={`community-message-${m.id}`} className={`tw-node ${depth > 0 ? 'tw-flat-reply' : ''} ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''} ${highlightedMessage === m.id ? 'notification-highlight' : ''}`}>
-        {highlightedMessage === m.id && <span className="notification-highlight-label">Someone replied</span>}
-        <div className="tw-row">
+      <div id={`community-message-${m.id}`} className={`tw-node ${depth > 0 ? 'tw-flat-reply' : ''} ${m.solved ? 'solved' : ''} ${deletingIds.has(m.id) ? 'tw-deleting' : ''}`}>
+        <div data-notification-ref={m.id} className={`tw-row ${highlightedMessage === m.id ? 'notification-highlight' : ''}`}>
+          {highlightedMessage === m.id && <span className="notification-highlight-label">New chat update</span>}
           <div className="tw-gutter">
             <div className={`tw-avatar ${a?.is_expert && !maskedSelf ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
           </div>
@@ -983,7 +999,7 @@ function Thread() {
   const showThreadCard = ['delhi-ncr', 'breakdown-support'].includes(activeRoomId);
 
   return (
-    <div className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
+    <div data-notification-ref={!notificationMessageId || notificationMessageId === threadId ? threadId : undefined} className="stack" style={{ gap: '14px', paddingBottom: '5.5rem' }}>
       {toastEl}
       {confirmEl}
       <div className="row between thread-toolbar">

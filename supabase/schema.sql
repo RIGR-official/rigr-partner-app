@@ -697,6 +697,7 @@ create policy eqp_all on equipment_photos for all
   using (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))))
   with check (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))));
 drop policy if exists eqpr_all on equipment_proofs;
+grant select, insert, update, delete on public.equipment_proofs to authenticated;
 create policy eqpr_all on equipment_proofs for all
   using (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))))
   with check (exists (select 1 from equipment e where e.id = equipment_id and (e.owner_id = auth.uid() or is_staff(array['admin']))));
@@ -898,6 +899,15 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
   ('owner-docs','owner-docs', false, 5242880, array['image/jpeg','image/png','image/webp','application/pdf']),
   ('machine-photos','machine-photos', false, 5242880, array['image/jpeg','image/png','image/webp','application/pdf'])
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists machine_upload_insert on storage.objects;
+create policy machine_upload_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'machine-photos' and exists (
+    select 1 from public.equipment e
+    where e.id::text = (storage.foldername(name))[2]
+      and e.owner_id::text = (storage.foldername(name))[1]
+      and (e.owner_id = auth.uid() or public.is_staff(array['admin']))
+  ));
 
 drop policy if exists "owner files read" on storage.objects;
 create policy "owner files read" on storage.objects for select

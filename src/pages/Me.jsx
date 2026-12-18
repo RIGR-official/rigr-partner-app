@@ -33,7 +33,7 @@ function groupChatNotifications(rows) {
     const bucket = Number.isFinite(time) ? Math.floor(time / (6 * 60 * 60 * 1000)) : `unknown:${row.id}`;
     let group = groups.get(bucket);
     if (!group) {
-      group = { ...row, id: `chat-digest-${bucket}`, digest: true, items: [], kind: 'chat', read: true };
+      group = { ...row, id: `chat-digest-${bucket}`, digest: true, items: [], kind: 'chat', latest_kind: row.kind, read: true };
       groups.set(bucket, group);
       result.push(group);
     }
@@ -207,7 +207,7 @@ export default function Me() {
                 const params = new URLSearchParams({ notification: n.digest ? (n.items[0]?.id || n.id) : n.id });
                 if (n.ref_id) params.set('notification_ref', n.ref_id);
                 if (n.message_id) params.set('notification_message', n.message_id);
-                if (n.kind) params.set('notification_kind', n.kind);
+                if (latestKind) params.set('notification_kind', latestKind);
                 return (
                 <div className="me-note-row" key={n.id}>
                 <Link

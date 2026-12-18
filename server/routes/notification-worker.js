@@ -16,6 +16,7 @@ export async function GET(req) {
     const params = new URLSearchParams({ notification: job.notification_id });
     if (job.ref_id) params.set('notification_ref', job.ref_id);
     if (job.message_id) params.set('notification_message', job.message_id);
+    if (job.kind) params.set('notification_kind', job.kind);
     const ok = await pushTo(job.user_id, 'RIGR', job.text, `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${params.toString()}`);
     const terminal = !ok && job.attempts >= 3;
     const next = ok || terminal ? new Date().toISOString() : new Date(Date.now() + Math.min(15, 2 ** job.attempts) * 60e3).toISOString();

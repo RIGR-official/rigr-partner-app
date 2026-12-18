@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { machineDocumentOptions } from '../../shared/machineDocuments.js';
+import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
 import { sortEquipment } from '../../shared/equipmentSort.js';
 import { EQUIPMENT_TYPES, CITIES, INDIAN_CITIES, RIGR_WHATSAPP } from '../lib/config.js';
@@ -138,6 +140,9 @@ export default function EquipmentList() {
   const [sort, setSort] = useState('latest');
   const [cityFilter, setCityFilter] = useState('');
   const [machineFilter, setMachineFilter] = useState('');
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('notification_ref')) { setCityFilter(''); setMachineFilter(''); }
+  }, [location.search]);
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
     columns: 'id,owner_id,make_model,type,year,city,state,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
     // Staff need to see every machine, including draft/pending/rejected items;
@@ -163,7 +168,7 @@ export default function EquipmentList() {
   const [dateSheet, setDateSheet] = useState(null);
   const [savingDate, setSavingDate] = useState(false);
   const [dateError, setDateError] = useState('');
-  const [highlightedMachine, setHighlightedMachine] = useState(null);
+  const highlightedMachine = useNotificationHighlight();
   const now = new Date();
   const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const saveNextDate = async (date) => {
@@ -185,24 +190,6 @@ export default function EquipmentList() {
     }
   };
   useEffect(() => { if (preview) window.scrollTo(0, 0); }, [preview]);
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const notificationId = params.get('notification') || params.get('notification_ref');
-    const refId = params.get('notification_ref');
-    if (!notificationId) return undefined;
-    // Wait for the equipment query to finish before starting the 3-second
-    // highlight timer; otherwise the target can be missed on first render.
-    if (machines === null) return undefined;
-    // Only highlight the machine referenced by the notification. A missing or
-    // stale reference must not make every card look like it has a new update.
-    const target = refId && machines?.some((machine) => machine.id === refId) ? refId : null;
-    setHighlightedMachine(target);
-    const timer = window.setTimeout(() => {
-      setHighlightedMachine(null);
-      nav(location.pathname, { replace: true });
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, [location.search, location.pathname, machines, nav]);
 
   const [opt, setOpt] = useState({});
   const [changingDisabled, setChangingDisabled] = useState(null);
@@ -523,6 +510,7 @@ export default function EquipmentList() {
   return (
           <article
             key={m.id}
+            data-notification-ref={m.id}
             className={`eq-card ${isAdmin ? 'is-admin-card' : ''} ${highlightedMachine === m.id ? 'notification-highlight' : ''}`}
             role="link"
             tabIndex={0}
@@ -911,7 +899,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         setM(row || m);
         const replacements = Object.entries(proofFiles);
         for (const [kind, file] of replacements) {
-          const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
+          const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
           const pendingKind = `${kind}_pending`;
           await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
           const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
@@ -933,7 +921,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
 
   const uploadMachinePhoto = async (machine, file) => {
-    const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
+    const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, { upsert: false, minimumBytes: 1 });
     const [row] = await db.from('equipment_photos').insert({ equipment_id: machine.id, path, original_name: file.name });
     return row;
   };
@@ -984,7 +972,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const addProof = async (kind, file) => {
     if (!file) return; setBusy(kind); setErr(''); setMsg('');
     try {
-      const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
+      const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
       if (staffApprovesProofs) {
         await db.from('equipment_proofs').insert({ equipment_id: id, kind, path, original_name: file.name });
         setMsg('Document uploaded and approved.');
@@ -1012,6 +1000,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
   const chooseProof = (kind, file) => {
     if (!file) return;
+    if (busy) return;
+    try { machineDocumentOptions(file); }
+    catch (error) { setErr(error.message); return; }
     if (m.status === 'live' && !staffApprovesProofs) {
       setProofFiles((current) => ({ ...current, [kind]: file }));
       const hasCurrentProof = proofs.some((proof) => proof.kind === kind);
@@ -1121,7 +1112,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         setPhotos((current) => [...current, file]);
       }
       for (const [kind, file] of Object.entries(proofFiles)) {
-        const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
+        const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
         const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name });
         setProofs((current) => [...current, proof]);
         clearProofFile(kind);
@@ -1329,6 +1320,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
 
             <section className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
               <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#2563eb' }}>Proof of Ownership</h2>
+              <p className="hint">PDF, JPG, PNG, or WebP. Maximum 5 MB per document.</p>
               <p className="small muted" style={{ margin: 0 }}>Upload either one RC, or both the insurance copy and purchase invoice.</p>
               {OWNERSHIP_DOCUMENTS.map(([kind, label]) => {
                 const file = proofFiles[kind];
@@ -1344,12 +1336,15 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                         <input
                           className="sr"
                           type="file"
-                          accept="image/*,application/pdf"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
                           disabled={!!busy}
                           onChange={(event) => {
                             const next = event.currentTarget.files[0];
                             event.currentTarget.value = '';
-                            if (next) setProofFiles((current) => ({ ...current, [kind]: next }));
+                            if (next) {
+                              try { machineDocumentOptions(next); setProofFiles((current) => ({ ...current, [kind]: next })); setErr(''); }
+                              catch (error) { setErr(error.message); }
+                            }
                           }}
                         />
                       </label>
@@ -1403,6 +1398,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
 
           <section className="card stack">
             <h2>Proof of ownership</h2>
+            <p className="hint">PDF, JPG, PNG, or WebP. Maximum 5 MB per document.</p>
+            {err && <div className="field-error" role="alert">{err}</div>}
             <p className="small muted" style={{ marginBottom: 0 }}>Upload either one RC, or both the insurance copy and purchase invoice. All three documents are not required.</p>
             <div className="small" style={{ color: 'var(--navy)', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '.55rem .7rem' }}>
               <strong>Accepted combinations:</strong> RC alone <span className="muted">or</span> Insurance + Invoice
@@ -1440,7 +1437,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                         <input
                           className="sr"
                           type="file"
-                          accept="image/*,application/pdf"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                          disabled={!!busy}
                           onChange={(e) => { chooseProof(k, e.target.files[0]); e.target.value = ''; }}
                         />
                       </label>

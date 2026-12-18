@@ -16,6 +16,36 @@ const usesServerKey = (subscription, key) => {
   return bytes.length === key.length && bytes.every((byte, i) => byte === key[i]);
 };
 
+async function bindPushAccount(registration, userId) {
+  const worker = registration.active;
+  if (!worker) throw new Error('Notifications are still preparing. Please try again.');
+  await new Promise((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => { channel.port1.close(); reject(new Error('Could not secure notification delivery for this account.')); }, 5000);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer); channel.port1.close();
+      if (event.data?.ok) resolve(); else reject(new Error('Could not secure notification delivery for this account.'));
+    };
+    worker.postMessage({ type: 'RIGR_PUSH_ACCOUNT', userId }, [channel.port2]);
+  });
+}
+
+export async function disablePhonePush() {
+  if (!pushSupported()) return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration) return;
+  // Clear the display binding first so queued messages from this account are
+  // suppressed even if unsubscribing or database cleanup fails offline.
+  await bindPushAccount(registration, null);
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    await subscription.unsubscribe();
+    await db.from('push_subscriptions').delete({ eq: { endpoint: subscription.endpoint } });
+  }
+  const notifications = await registration.getNotifications();
+  notifications.forEach((notification) => notification.close());
+}
+
 export async function hasPhonePush(userId) {
   if (DEMO || !VAPID_PUBLIC_KEY || pushPermission() !== 'granted') return false;
   const registration = await navigator.serviceWorker.getRegistration();
@@ -48,18 +78,33 @@ export async function enablePush(userId) {
     await sub.unsubscribe();
     sub = null;
   }
+  if (sub) {
+    const owned = await db.from('push_subscriptions').select({ eq: { user_id: userId, endpoint: sub.endpoint }, limit: 1 });
+    if (!owned.length) {
+      await bindPushAccount(reg, null);
+      await sub.unsubscribe();
+      sub = null;
+    }
+  }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
   const { endpoint, keys } = sub.toJSON();
   const eq = { user_id: userId, endpoint };
   const registrations = db.from('push_subscriptions');
   const rows = await registrations.select({ eq, limit: 1 });
-  if (rows.length) return { ok: true, endpoint };
+  if (rows.length) { await bindPushAccount(reg, userId); return { ok: true, endpoint }; }
   try {
     const [saved] = await registrations.insert({ ...eq, keys });
     if (!saved?.id) throw new Error('Device subscription could not be confirmed.');
   } catch (error) {
     // Another window may have completed the same device registration first.
-    if (!(await registrations.select({ eq, limit: 1 })).length) throw error;
+    if (!(await registrations.select({ eq, limit: 1 })).length) {
+      // A shared phone may still have a subscription owned by another login.
+      // Revoke that endpoint rather than moving someone else's database row.
+      await bindPushAccount(reg, null);
+      await sub.unsubscribe();
+      throw error;
+    }
   }
+  await bindPushAccount(reg, userId);
   return { ok: true, endpoint };
 }

@@ -136,7 +136,7 @@ function Shell() {
         </div>
       </header>
       <main className={`wrap ${hideTabBar ? 'nobar' : ''} ${loc.pathname === '/app/community' ? 'with-community-notice' : ''}`}>
-        {loc.pathname === '/app/equipment' && <PhonePushReminder key={profile.id} userId={profile.id} />}
+        <PhonePushReminder key={profile.id} userId={profile.id} />
         <div key={loc.pathname} className="page-flow">
           <PageBoundary resetKey={loc.pathname}>
             <Suspense fallback={<Spinner />}><Outlet /></Suspense>

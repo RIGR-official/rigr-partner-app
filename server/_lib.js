@@ -131,7 +131,7 @@ export async function pushTo(userId, title, body, url = '/app/me', { endpoint } 
       console.error('Web push subscription lookup failed', { code: error.code });
       return false;
     }
-    const deliveries = await Promise.all((subs || []).filter((s) => trustedPushEndpoint(s.endpoint)).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url }), { timeout: 5000, TTL: 86400, urgency: 'high', vapidDetails }).then(() => true).catch(async (e) => {
+    const deliveries = await Promise.all((subs || []).filter((s) => trustedPushEndpoint(s.endpoint)).map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify({ title, body, url, userId }), { timeout: 5000, TTL: 86400, urgency: 'high', vapidDetails }).then(() => true).catch(async (e) => {
       if (e.statusCode === 404 || e.statusCode === 410) await sbAdmin().from('push_subscriptions').delete().eq('id', s.id);
       else console.error('Web push delivery failed', { status: e.statusCode, code: e.code });
       return false;
@@ -168,6 +168,7 @@ export async function notifyUser(userId, text, kind = 'status', refId = null, ev
     const params = new URLSearchParams({ notification: notificationId });
     if (refId) params.set('notification_ref', refId);
     if (messageId) params.set('notification_message', messageId);
+    if (kind) params.set('notification_kind', kind);
     await pushTo(userId, 'RIGR', text, url + (url.includes('?') ? '&' : '?') + params.toString());
   }
   return true;
@@ -180,6 +181,7 @@ export function notificationPath(kind, refId) {
     return `/admin?tab=${tab}`;
   }
   if (kind?.startsWith('request_')) return '/app/parking';
+  if (kind === 'status' && refId) return '/app/equipment';
   return '/app/me';
 }
 

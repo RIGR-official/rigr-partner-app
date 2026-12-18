@@ -244,7 +244,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         const pan = validPan(p.pan); const g = validGstin(p.gstin || '', p.pan || '');
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
         return (
-          <article key={p.id} className="card stack">
+          <article data-notification-ref={p.id} key={p.id} className="card stack">
             <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin}</span><Chip kind={g ? 'bad' : 'ok'}>{g ? 'check failed' : 'check ok'}</Chip>{p.email && <span>{p.email}</span>}</div>
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
@@ -264,7 +264,7 @@ function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, op
   const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
   const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
   return (
-    <article className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
+    <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
       <div className="adm-mc-head">
         <div className="adm-mc-title">
           {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
@@ -352,7 +352,7 @@ export function Machines({ me, highlightedRequest }) {
     const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
     const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
     return (
-      <article className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
+      <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
         <div className="adm-mc-head">
           <div className="adm-mc-title">
             {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
@@ -606,7 +606,7 @@ export function Technician({ me, highlightedRequest }) {
         const ack = addBusinessHours(r.created_at, 2); const visit = new Date(new Date(r.created_at).getTime() + 48 * 3600e3);
         const late = r.status === 'requested' ? ack < new Date() : visit < new Date() && r.status !== 'visited';
         return (
-          <article key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
+          <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
             {highlightedRequest === r.id && <span className="notification-highlight-label">New technician request</span>}
             <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip kind={r.status === 'visited' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div></div>
             <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
@@ -659,7 +659,7 @@ export function Operator({ me, highlightedRequest }) {
   return (
     <RequestQueue title="Operator requests" rows={rows} activeStatuses={ACTIVE_OPERATOR_STATUSES} error={error}
       renderRequest={(r, readOnly) => (
-        <article key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
+        <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
           {highlightedRequest === r.id && <span className="notification-highlight-label">New operator request</span>}
           <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><Chip kind={r.status === 'provided' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div>
           <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · Operators: {r.operator_count ?? 1} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
@@ -698,7 +698,7 @@ export function Parking({ me, highlightedRequest }) {
         }} />
       </Sheet>}
       {rows.length === 0 ? <Empty /> : rows.map((r) => (
-        <article key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
+        <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
           {highlightedRequest === r.id && <span className="notification-highlight-label">New parking request</span>}
           <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
           <RequestTimestamp value={r.created_at} />

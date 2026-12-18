@@ -1995,7 +1995,8 @@ details summary {
   overflow: visible !important;
   border: 2px solid #ea580c !important;
   box-shadow: 0 0 0 2px rgba(249, 115, 22, .2), 0 8px 20px rgba(234, 88, 12, .2) !important;
-  transition: border-color .25s ease, box-shadow .25s ease;
+  background-color: #fff3e6 !important;
+  scroll-margin-block: 100px;
 }
 
 .notification-highlight-label {

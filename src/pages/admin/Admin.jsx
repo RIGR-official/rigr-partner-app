@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNotificationHighlight } from '../../lib/useNotificationHighlight.js';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth, useRows } from '../../lib/auth.jsx';
@@ -30,18 +31,8 @@ export default function Admin() {
   const { session, profile, loading, mfa, isStaff, isSuperAdmin, refresh, sessionError } = useAuth();
   const [sp] = useSearchParams();
   const [tab, setTab] = useState(() => sp.get('tab'));
-  const [highlightedRequest, setHighlightedRequest] = useState(null);
+  const highlightedRequest = useNotificationHighlight();
   useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
-  useEffect(() => {
-    const notificationId = sp.get('notification');
-    if (!notificationId) return undefined;
-    setHighlightedRequest(sp.get('notification_ref') || null);
-    const timer = window.setTimeout(() => {
-      setHighlightedRequest(null);
-      window.history.replaceState({}, '', `${window.location.pathname}?tab=${encodeURIComponent(sp.get('tab') || '')}`.replace(/\\?tab=$/, ''));
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, [sp]);
   const [confirm, confirmEl] = useConfirm();
   const handleOut = async () => {
     const ok = await confirm('Log out?', 'Are you sure you want to log out of Admin?', 'Log out');
@@ -94,7 +85,7 @@ export default function Admin() {
         </div>}
       </header>
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
-        <StaffRequestNotifications rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} setHighlightedRequest={setHighlightedRequest} />
+        <StaffRequestNotifications rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} />
         {current[0] === 'users' ? (
           <div key="users" className="admin-panel"><View me={profile} /></div>
         ) : (
@@ -106,7 +97,8 @@ export default function Admin() {
   );
 }
 
-function StaffRequestNotifications({ rows, reload, setTab, setHighlightedRequest }) {
+function StaffRequestNotifications({ rows, reload, setTab }) {
+  const navigate = useNavigate();
   if (!rows.length) return null;
   const tabFor = {
     admin_registration: 'owners',
@@ -120,12 +112,7 @@ function StaffRequestNotifications({ rows, reload, setTab, setHighlightedRequest
     await reload();
     if (openTab) {
       setTab(openTab);
-      setHighlightedRequest(notification.ref_id || null);
-      window.history.replaceState({}, '', `/admin?tab=${openTab}&notification=${encodeURIComponent(notification.id)}${notification.ref_id ? `&notification_ref=${encodeURIComponent(notification.ref_id)}` : ''}`);
-      window.setTimeout(() => {
-        setHighlightedRequest(null);
-        window.history.replaceState({}, '', `/admin?tab=${openTab}`);
-      }, 3000);
+      navigate(`/admin?tab=${openTab}&notification=${encodeURIComponent(notification.id)}${notification.ref_id ? `&notification_ref=${encodeURIComponent(notification.ref_id)}` : ''}`);
     }
   };
   const markAllRead = async () => {

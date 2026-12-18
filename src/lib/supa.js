@@ -166,6 +166,7 @@ export const supa = {
       return data;
     },
     async expireSession() {
+      await (await import('./push.js')).disablePhonePush().catch(() => {});
       unwrap(await sb.auth.signOut({ scope: 'local' }));
     },
     onChange(cb) { const { data } = sb.auth.onAuthStateChange((event, s) => cb(s, event)); return () => data.subscription.unsubscribe(); },
@@ -295,8 +296,8 @@ export const supa = {
       unwrap(await sb.auth.mfa.verify({ factorId: id, challengeId: ch.id, code }));
       return true;
     },
-    async signOut() { try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut(); },
-    async signOutEverywhere() { try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut({ scope: 'global' }); },
+    async signOut() { await (await import('./push.js')).disablePhonePush().catch(() => {}); try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut(); },
+    async signOutEverywhere() { await (await import('./push.js')).disablePhonePush().catch(() => {}); try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut({ scope: 'global' }); },
   },
   from: table,
   async rpc(name, args) {
@@ -304,10 +305,10 @@ export const supa = {
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
     return data;
   },
-  async upload(bucket, path, blob, { upsert = true } = {}) {
-    if (!blob || blob.size < 10240) throw new Error('File must be at least 10 KB.');
+  async upload(bucket, path, blob, { upsert = true, minimumBytes = 10240, contentType } = {}) {
+    if (!blob || blob.size < minimumBytes) throw new Error(minimumBytes === 1 ? 'Choose a non-empty file.' : 'File must be at least 10 KB.');
     if (blob.size > 5 * 1048576) throw new Error('File must be under 5 MB.');
-    unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert, contentType: blob.type }));
+    unwrap(await sb.storage.from(bucket).upload(path, blob, { upsert, contentType: contentType || blob.type }));
     return path;
   },
   async removeFiles(bucket, paths) {
