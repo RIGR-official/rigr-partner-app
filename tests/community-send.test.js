@@ -165,14 +165,54 @@ test('blocked message is audited and never saved or notified', async (t) => {
 
 test('ordinary equipment messages use the local path and never call OpenAI', async (t) => {
   const { send, events, writes } = services(t);
-  assert.equal((await send({ text: 'Check the hydraulic filter' })).status, 200);
+  const response = await send({ text: 'Check the hydraulic filter' });
+  assert.equal(response.status, 200);
+  const timing = response.headers.get('server-timing');
+  for (const stage of ['auth', 'checks', 'moderation', 'audit', 'save', 'rate_log', 'total']) {
+    assert.match(timing, new RegExp(`(?:^|, )${stage};dur=\\d+\\.\\d+`));
+  }
   assert.equal(events.filter((event) => event === 'model' || event === 'fallback').length, 0);
   assert.equal(writes.length, 1);
 });
 
+test('a spelled-out amount is audited and never saved or notified', async t => {
+  const { send, writes, notifications, audit, events } = services(t);
+  const response = await (await send({ text: 'fourty thousand' })).json();
+  assert.equal(response.ok, false);
+  assert.equal(response.verdict.c, 'rates');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
+test('a phonetic price reply to an older generic value question is never saved', async t => {
+  const { send, writes, notifications, audit, events } = services(t, { parent: { body: 'I WAnt to know the value' } });
+  const response = await (await send({ text: '@Mechanic thrty k', parentId })).json();
+  assert.equal(response.ok, false);
+  assert.equal(response.verdict.c, 'rates');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
+test('a disguised company reference is audited before any message or notification is saved', async t => {
+  const { send, audit, writes, notifications, events } = services(t);
+  const result = await (await send({ text: 'Taata pvt. ltd.' })).json();
+  assert.equal(result.ok, false);
+  assert.equal(result.verdict.c, 'business');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
 test('locality in a reply is blocked before message storage, push or AI calls', async t => {
   const { send, events, writes, notifications, audit } = services(t);
-  const result = await (await send({ text: 'Excavator available Adho Majra', parentId })).json();
+  const response = await send({ text: 'Excavator available Adho Majra', parentId });
+  const timing = response.headers.get('server-timing');
+  assert.match(timing, /audit;dur=/);
+  assert.match(timing, /total;dur=/);
+  assert.doesNotMatch(timing, /(?:save|rate_log);dur=/);
+  const result = await response.json();
   assert.equal(result.ok, false);
   assert.equal(result.verdict.c, 'location');
   assert.equal(audit[0].verdict, 'block');
