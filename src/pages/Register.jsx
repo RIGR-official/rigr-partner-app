@@ -285,7 +285,6 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
             <label htmlFor="local-alias-search">Search offered usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} />
             {aliasLoading ? <Spinner /> : <div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" disabled={busy} role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => { setAlias(item); setError(''); }}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div>}
             {!aliasLoading && !visibleAliases.length && <p role="status">{aliasOffers.length ? 'No offered usernames match your search.' : 'No usernames are available right now. Please retry shortly.'}</p>}
-            <button type="button" className="btn" disabled={busy || aliasLoading} onClick={loadAliases}>Reload available names</button>
           </>}
           <div className="row"><BackBtn disabled={busy} onClick={() => setStep(2)} /><button type="button" className="btn primary grow" disabled={busy || aliasLoading || (!confirmedAlias && !alias)} onClick={confirmAlias}>{busy ? 'Confirming…' : confirmedAlias ? 'Continue' : 'Confirm Username'}</button></div>
         </section>}
