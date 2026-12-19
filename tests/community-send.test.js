@@ -165,14 +165,24 @@ test('blocked message is audited and never saved or notified', async (t) => {
 
 test('ordinary equipment messages use the local path and never call OpenAI', async (t) => {
   const { send, events, writes } = services(t);
-  assert.equal((await send({ text: 'Check the hydraulic filter' })).status, 200);
+  const response = await send({ text: 'Check the hydraulic filter' });
+  assert.equal(response.status, 200);
+  const timing = response.headers.get('server-timing');
+  for (const stage of ['auth', 'checks', 'moderation', 'audit', 'save', 'rate_log', 'total']) {
+    assert.match(timing, new RegExp(`(?:^|, )${stage};dur=\\d+\\.\\d+`));
+  }
   assert.equal(events.filter((event) => event === 'model' || event === 'fallback').length, 0);
   assert.equal(writes.length, 1);
 });
 
 test('locality in a reply is blocked before message storage, push or AI calls', async t => {
   const { send, events, writes, notifications, audit } = services(t);
-  const result = await (await send({ text: 'Excavator available Adho Majra', parentId })).json();
+  const response = await send({ text: 'Excavator available Adho Majra', parentId });
+  const timing = response.headers.get('server-timing');
+  assert.match(timing, /audit;dur=/);
+  assert.match(timing, /total;dur=/);
+  assert.doesNotMatch(timing, /(?:save|rate_log);dur=/);
+  const result = await response.json();
   assert.equal(result.ok, false);
   assert.equal(result.verdict.c, 'location');
   assert.equal(audit[0].verdict, 'block');

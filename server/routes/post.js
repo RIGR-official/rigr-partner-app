@@ -15,9 +15,26 @@ const COMMUNITY_LABELS = {
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
+  const started = performance.now();
+  let stageStarted = started;
+  const timings = [];
+  const mark = (name) => {
+    const now = performance.now();
+    timings.push(`${name};dur=${(now - stageStarted).toFixed(2)}`);
+    stageStarted = now;
+  };
+  // Durations only: never expose message text, user IDs, tokens or DB details.
+  const measuredJson = (body) => {
+    const timing = [...timings, `total;dur=${(performance.now() - started).toFixed(2)}`].join(', ');
+    if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+      console.info('Chat request timing', { verdict: body.verdict?.v, timing });
+    }
+    return json(body, 200, { 'server-timing': timing });
+  };
   try {
     const ctx = await authed(req);
     if (!ctx) return fail(401, 'Please log in.');
+    mark('auth');
     const { profile, user } = ctx;
     if (profile.status !== 'approved' || !profile.alias_id) return fail(403, 'Your account is not active yet.');
     const sb = sbAdmin();
@@ -107,18 +124,21 @@ export async function POST(req) {
     const communityLabel = COMMUNITY_LABELS[communityId] || 'Community';
     const message = title ? `${title}\n${text}` : text;
     const recent = channel && thread ? await conversationHistory(sb, tbl.messages, thread.id, user.id) : history;
+    mark('checks');
     const [verdict, blocks] = await Promise.all([
       moderate(message, parent?.body ? [...recent, { sender: parent.author_id === user.id ? 'current_sender' : 'other', text: parent.body }] : recent, communityLabel, recentFlags),
       mentions.length ? sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', mentions) : { data: [] },
     ]);
+    mark('moderation');
     if (verdict.failed) return fail(503, 'Message checking is temporarily unavailable. Please try again.');
     const { error: moderationLogError } = await sb.from('moderation_events').insert(moderationEvent(user.id, message, verdict));
+    mark('audit');
     if (moderationLogError) {
       console.error('Community moderation event write failed', { code: moderationLogError.code, message: moderationLogError.message });
       return fail(503, 'Chat moderation storage is not ready. Check the moderation_events table in Supabase.');
     }
     if (verdict.v === 'block') {
-      return json({ ok: false, verdict: { v: 'block', c: verdict.c } });
+      return measuredJson({ ok: false, verdict: { v: 'block', c: verdict.c } });
     }
     if (blocks.error) return fail(503, 'Could not check mentions. Please try again.');
     const blockedMe = new Set(blocks.data.map((x) => x.blocker_id));
@@ -142,18 +162,32 @@ export async function POST(req) {
 
     let id;
     let savedMessage = null;
+    let messageWrite;
     if (title) {
-      const { data, error } = await sb.from(tbl.threads).insert({ room_id: room, author_id: user.id, title, body: text, kind: 'post', status }).select('id').single();
+      messageWrite = sb.from(tbl.threads).insert({ room_id: room, author_id: user.id, title, body: text, kind: 'post', status }).select('id').single();
+    } else {
+      messageWrite = sb.from(tbl.messages)
+        .insert({ thread_id: thread.id, parent_id: parent?.id || null, author_id: user.id, body: text, status, tagged })
+        .select('id,thread_id,parent_id,author_id,body,status,tagged,edited_at,created_at,helpful_count,solved')
+        .single();
+    }
+    // All authorization, moderation and its audit have succeeded. These two
+    // durable writes are independent: overlap their network waits and await
+    // both before returning. A failed message write may conservatively consume
+    // one quota slot; never omit a quota write to make sending faster.
+    const [saved, limitWrite] = await Promise.all([
+      messageWrite,
+      sb.from('post_log').insert({ user_id: user.id }),
+    ]);
+    if (title) {
+      const { data, error } = saved;
       if (error) {
         console.error('Community thread insert failed', { table: tbl.threads, code: error.code, message: error.message });
         return fail(503, 'Could not save the post. Check the community database tables in Supabase.');
       }
       id = data.id;
     } else {
-      const { data, error } = await sb.from(tbl.messages)
-        .insert({ thread_id: thread.id, parent_id: parent?.id || null, author_id: user.id, body: text, status, tagged })
-        .select('id,thread_id,parent_id,author_id,body,status,tagged,edited_at,created_at,helpful_count,solved')
-        .single();
+      const { data, error } = saved;
       if (error) {
         console.error('Community message insert failed', { table: tbl.messages, code: error.code, message: error.message });
         return fail(503, 'Could not save the message. Check the community database tables in Supabase.');
@@ -162,9 +196,9 @@ export async function POST(req) {
       savedMessage = data;
     }
     // The rate-limit write and notification work do not depend on each other.
+    mark('save');
     // Start both after the message is durable instead of making them another
     // serial pair of network round trips on the send critical path.
-    const logWritePromise = sb.from('post_log').insert({ user_id: user.id });
 
     const ids = [...new Set([...tagged, !title && thread?.author_id, parent?.author_id].filter((x) => x && x !== user.id))];
     let notificationPromise = Promise.resolve();
@@ -192,12 +226,13 @@ export async function POST(req) {
     void notificationPromise.catch((error) => {
       console.error('Community notification fan-out failed', { name: error?.name, message: error?.message });
     });
-    const { error: logWriteError } = await logWritePromise;
+    const { error: logWriteError } = limitWrite;
+    mark('rate_log');
     if (logWriteError) {
       console.error('Community post limit write failed', { code: logWriteError.code, message: logWriteError.message });
       return fail(503, 'Chat message saved, but the message limit could not be recorded. Check the post_log table in Supabase.');
     }
-    return json({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), ...(savedMessage ? { message: savedMessage } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
+    return measuredJson({ ok: true, id, ...(channel ? { threadId: thread.id } : {}), ...(savedMessage ? { message: savedMessage } : {}), verdict: { v: status === 'held' ? 'hold' : verdict.v, c: verdict.c } });
   } catch (e) {
     console.error('Community post handler failed', {
       name: e?.name,
