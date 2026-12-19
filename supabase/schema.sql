@@ -439,17 +439,27 @@ create index if not exists post_log_user_at on post_log(user_id, at desc);
 alter table post_log enable row level security;
 
 -- ============================================================ community name offers
--- First call gives 3 names; more_aliases() gives 3 more, at most twice (9 names in all).
+-- First call reserves five available names; confirmation finalizes one atomically.
 -- Offers are held for 24 hours so two owners never get the same name.
-create or replace function offer_aliases() returns setof alias_pool language plpgsql security definer set search_path = public as $$
-declare me uuid := auth.uid();
+create or replace function public.offer_aliases() returns setof public.alias_pool
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); current_alias uuid; current_status text;
 begin
-  update alias_pool set status='free', held_by=null, held_until=null where status='held' and held_until < now();
-  if not exists (select 1 from alias_pool where held_by = me and status = 'held') then
-    update alias_pool set status='held', held_by=me, held_until=now()+interval '24 hours', offered_at=now()
-    where id in (select id from alias_pool where status='free' order by random() limit 5 for update skip locked);
+  if me is null then raise exception 'Sign in before choosing a community name'; end if;
+  select alias_id, status into current_alias, current_status from public.profiles where id = me for update;
+  if not found then raise exception 'Your profile is not ready'; end if;
+  if current_alias is not null then
+    return query select * from public.alias_pool where id = current_alias and taken_by = me;
+    return;
   end if;
-  return query select * from alias_pool where held_by = me and status = 'held' order by offered_at desc, alias;
+  if current_status not in ('draft','rejected') then raise exception 'Your community name can no longer be changed'; end if;
+  update public.alias_pool set status='free', held_by=null, held_until=null, offered_at=null
+    where status='held' and held_until <= now();
+  if not exists (select 1 from public.alias_pool where held_by=me and status='held' and held_until > now()) then
+    update public.alias_pool set status='held', held_by=me, held_until=now()+interval '24 hours', offered_at=now()
+      where id in (select id from public.alias_pool where status='free' order by random() limit 5 for update skip locked);
+  end if;
+  return query select * from public.alias_pool where held_by=me and status='held' and held_until > now() order by alias;
 end $$;
 
 create or replace function more_aliases() returns setof alias_pool language plpgsql security definer set search_path = public as $$
@@ -473,29 +483,30 @@ begin
   update alias_pool set status='free', held_by=null, held_until=null, offered_at=null where held_by = auth.uid() and status='held';
 end $$;
 
-create or replace function claim_alias_by_name(p_alias text) returns void
+create or replace function public.claim_alias_by_name(p_alias text) returns void
 language plpgsql security definer set search_path = public as $$
-declare
-  me uuid := auth.uid();
-  selected_id uuid;
-  selected_status text;
-  current_status text;
+declare me uuid := auth.uid(); selected_id uuid; current_alias uuid; current_status text;
 begin
   if me is null then raise exception 'Sign in before choosing a community name'; end if;
-  select status into current_status from profiles where id = me for update;
-  if current_status not in ('draft','rejected') then raise exception 'Your community name can no longer be changed'; end if;
-  select id, status into selected_id, selected_status from alias_pool
-    where lower(alias) = lower(trim(p_alias))
-      and (status = 'free' or (status = 'taken' and taken_by = me))
-    for update skip locked;
-  if selected_id is null then raise exception 'That community name is no longer available. Choose another.'; end if;
-  if selected_status = 'free' then
-    update alias_pool set status = 'taken', taken_by = me, held_by = null, held_until = null where id = selected_id;
+  select alias_id, status into current_alias, current_status from public.profiles where id=me for update;
+  if not found then raise exception 'Your profile is not ready'; end if;
+  if current_alias is not null then
+    if exists (select 1 from public.alias_pool where id=current_alias and taken_by=me and lower(alias)=lower(trim(p_alias))) then return; end if;
+    raise exception 'Your confirmed community name cannot be changed';
   end if;
-  update profiles set alias_id = selected_id where id = me;
+  if current_status not in ('draft','rejected') then raise exception 'Your community name can no longer be changed'; end if;
+  select id into selected_id from public.alias_pool
+    where lower(alias)=lower(trim(p_alias)) and status='held' and held_by=me and held_until > now()
+    for update;
+  if selected_id is null then raise exception 'That community name is no longer available. Choose another.'; end if;
+  update public.alias_pool set status='taken', taken_by=me, held_by=null, held_until=null where id=selected_id;
+  update public.profiles set alias_id=selected_id where id=me;
+  update public.alias_pool set status='free', held_by=null, held_until=null, offered_at=null where held_by=me and status='held';
 end $$;
 revoke all on function claim_alias_by_name(text) from public, anon;
 grant execute on function claim_alias_by_name(text) to authenticated;
+revoke all on function public.offer_aliases() from public, anon;
+grant execute on function public.offer_aliases() to authenticated;
 
 -- A vendor application is only added to the admin approval queue after all
 -- required profile details, a community name, and the applicable KYC documents exist.

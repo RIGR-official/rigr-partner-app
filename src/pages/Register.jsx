@@ -12,12 +12,6 @@ const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
 ];
 const ALIAS_DISPLAY_LIMIT = 5;
-const LOCAL_ALIAS_OPTIONS = [
-  'BaahubaliBatman', 'BaahubaliHercules', 'BajrangiLeonardo', 'BajrangiHiccup', 'SultanBlackPanther',
-  'SultanStoick', 'SinghamBaymax', 'SinghamSplinter', 'KrrishWoody', 'KrrishGibbs', 'MuraliGobber',
-  'MuraliOogway', 'MahendraIronMan', 'MahendraSnowy', 'ShivaMichelangelo', 'ShivaWallE', 'TigerGru',
-  'TigerEmmet', 'KhalidCassian', 'KhalidMcClane', 'SimmbaLuther', 'SimmbaRango', 'VikramRalph', 'VikramKubo',
-];
 
 async function updateProfileChecked(id, patch) {
   const rows = await db.from('profiles').update(patch, { eq: { id } });
@@ -124,6 +118,37 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [files, setFiles] = useState({});
   const [alias, setAlias] = useState(initialAlias || '');
   const [aliasSearch, setAliasSearch] = useState('');
+  const [aliasOffers, setAliasOffers] = useState([]);
+  const [aliasLoading, setAliasLoading] = useState(false);
+  const [confirmedAlias, setConfirmedAlias] = useState(initialProfile?.alias_id ? initialAlias || '' : '');
+  const loadAliases = async () => {
+    setAliasLoading(true);
+    setAliasOffers([]);
+    try {
+      const offers = await db.rpc('offer_aliases');
+      setAliasOffers(offers || []);
+      setAlias((current) => offers?.some((item) => item.alias === current) ? current : '');
+      const confirmed = offers?.find((item) => item.status === 'taken');
+      if (confirmed) { setConfirmedAlias(confirmed.alias); setAlias(confirmed.alias); }
+    } catch (err) { setError(err.message || 'Could not load available usernames. Please retry.'); }
+    finally { setAliasLoading(false); }
+  };
+  useEffect(() => {
+    if (step === 3 && !confirmedAlias) void loadAliases();
+  }, [step, confirmedAlias]); // eslint-disable-line react-hooks/exhaustive-deps
+  const confirmAlias = async () => {
+    if (confirmedAlias) { setStep(4); return; }
+    if (!alias || busy || aliasLoading) return;
+    setBusy(true); setError('');
+    try {
+      await db.rpc('claim_alias_by_name', { p_alias: alias });
+      setConfirmedAlias(alias);
+      setStep(4);
+    } catch (err) {
+      setError(err.message || 'Could not reserve your username. Please retry.');
+      await loadAliases();
+    } finally { setBusy(false); }
+  };
   const [createdSession, setCreatedSession] = useState(initialSession || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -139,6 +164,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     setStep(2);
   };
   const submitApplication = async () => {
+    if (!confirmedAlias) { setError('Confirm your community username before submitting.'); setStep(3); return; }
     const contactMobile = normMobile(f.mobile);
     if (!contactMobile) {
       setStep(1);
@@ -182,8 +208,6 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       }));
       const failedUpload = uploads.find((upload) => upload.status === 'rejected');
       if (failedUpload) throw failedUpload.reason;
-      setProgress('Assigning your community name…');
-      await db.rpc('claim_alias_by_name', { p_alias: alias });
       setProgress('Sending your application for Admin review…');
       const result = await db.callFn('verify-kyc', {});
       if (result.approved || result.pending) {
@@ -198,7 +222,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     } finally { setBusy(false); setProgress(''); onSubmitting(false); }
   };
   const aliasQuery = aliasSearch.trim().replace(/^@/, '').toLowerCase();
-  const visibleAliases = [...new Set([initialAlias, ...LOCAL_ALIAS_OPTIONS].filter(Boolean))]
+  const visibleAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
     .filter((item) => item.toLowerCase().includes(aliasQuery))
     .slice(0, ALIAS_DISPLAY_LIMIT);
   const requiredDocKinds = f.gst_choice === 'have' ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
@@ -254,7 +278,16 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
             <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!requiredDocsReady} onClick={() => setStep(3)}>Next Page</button></div>
           </section>
         )}
-        {step === 3 && <section className="reg-card stack page-slide"><h1>Choose your community username</h1><label htmlFor="local-alias-search">Search usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} /><div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => setAlias(item)}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div><div className="row"><BackBtn onClick={() => setStep(2)} /><button className="btn primary grow" disabled={!alias} onClick={() => setStep(4)}>Next Page</button></div></section>}
+        {step === 3 && <section className="reg-card stack page-slide">
+          <h1>Choose your community username</h1>
+          {confirmedAlias ? <div className="alert-ok" role="status">@{confirmedAlias} is confirmed for your account.</div> : <>
+            <p className="muted">These available names are reserved for you for 24 hours. Your confirmed name cannot be changed.</p>
+            <label htmlFor="local-alias-search">Search offered usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} />
+            {aliasLoading ? <Spinner /> : <div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" disabled={busy} role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => { setAlias(item); setError(''); }}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div>}
+            {!aliasLoading && !visibleAliases.length && <p role="status">{aliasOffers.length ? 'No offered usernames match your search.' : 'No usernames are available right now. Please retry shortly.'}</p>}
+          </>}
+          <div className="row"><BackBtn disabled={busy} onClick={() => setStep(2)} /><button type="button" className="btn primary grow" disabled={busy || aliasLoading || (!confirmedAlias && !alias)} onClick={confirmAlias}>{busy ? 'Confirming…' : confirmedAlias ? 'Continue' : 'Confirm Username'}</button></div>
+        </section>}
         {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>Your application and documents will be reviewed manually by the Admin or Super Admin team. You can use the app after approval.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy} onClick={submitApplication}><span>{busy ? 'Sending for review…' : 'Submit'}</span></button></div></section>}
       </main>
     </div>
