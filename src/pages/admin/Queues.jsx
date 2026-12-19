@@ -13,6 +13,40 @@ import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, sta
 import { t, useLang } from '../../lib/i18n.js';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
+
+function DocumentExtractionChecks({ ownerId, documents }) {
+  const [results, setResults] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = async () => {
+    setBusy(true); setError('');
+    try { setResults(await db.from('kyc_document_extractions').select({ eq: { owner_id: ownerId } })); }
+    catch { setError('Extraction results are unavailable. Review the original documents manually.'); }
+    finally { setBusy(false); }
+  };
+  return <div className="stack small">
+    <button type="button" className="btn small" disabled={busy} onClick={load}>{busy ? 'Loading checks…' : 'Document extraction checks'}</button>
+    {error && <p role="status">{error}</p>}
+    {results && <>
+      <p className="muted">Extracted text is advisory. It does not verify identity or document authenticity. PAN-holder and trade names may differ.</p>
+      {documents.map(doc => {
+        const result = results.find(row => row.document_id === doc.id && row.source_path === doc.path);
+        return <div key={doc.id} className="card">
+          <strong>{KYC_LABEL[doc.kind] || doc.kind}</strong>
+          {!result ? <p>Not extracted or document replaced — manual review required.</p> : <>
+            <p>{result.extracted.readable ? 'Text extracted' : 'Unreadable'} · Manual review required</p>
+            {result.extracted.holder_name && <p>Document holder: {result.extracted.holder_name}</p>}
+            {result.extracted.business_name && <p>Business/trade name: {result.extracted.business_name}</p>}
+            {result.extracted.pan && <p>PAN: {result.extracted.pan}</p>}
+            {result.extracted.gstin && <p>GSTIN: {result.extracted.gstin}</p>}
+            {result.extracted.account_number && <p>Bank account ending: {result.extracted.account_number.slice(-4)}</p>}
+            <p>At extraction: {result.checks.issues.length ? result.checks.issues.map(issue => issue.replaceAll('_', ' ')).join('; ') : 'No field differences found'}. Recheck if registration details changed.</p>
+          </>}
+        </div>;
+      })}
+    </>}
+  </div>;
+}
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
 const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
 const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
@@ -250,6 +284,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
             <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
+            <DocumentExtractionChecks ownerId={p.id} documents={mine} />
             <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < (hasGstin ? 4 : 3)} onClick={() => approve(p)}>Approve</button>
               <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
               <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>

@@ -4,6 +4,7 @@ import * as createVendor from './create-vendor.js';
 import * as digest from './digest.js';
 import * as docUrl from './doc-url.js';
 import * as editMessage from './edit-message.js';
+import * as extractKyc from './extract-kyc.js';
 import * as healthAlert from './health-alert.js';
 import * as moderate from './moderate.js';
 import * as notify from './notify.js';
@@ -26,6 +27,7 @@ export default {
   'auth-email': authEmail,
   'create-admin': createAdmin, 'create-vendor': createVendor, digest, 'doc-url': docUrl, 'edit-message': editMessage,
   'health-alert': healthAlert, moderate, notify, 'notification-worker': notificationWorker,
+  'extract-kyc': extractKyc,
   'password-login': passwordLogin, 'session-policy': sessionPolicy,
   'push-confirmation': pushConfirmation, 'remove-user': removeUser,
   post, 'send-otp': sendOtp, teaser, translate,

@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
-import { normMobile } from '../lib/validate.js';
+import { normMobile, validGstin } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
@@ -153,7 +153,9 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
-  const setField = (key) => (event) => setF((current) => ({ ...current, [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value }));
+  const setField = (key) => (event) => setF((current) => ({ ...current, [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value,
+    ...(key === 'gstin' ? { gst_choice: event.target.value.trim() ? 'have' : 'none' } : {}),
+  }));
   const nextFromBusiness = (event) => {
     event.preventDefault();
     setError('');
@@ -161,9 +163,15 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address or leave it blank.');
     if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
     if (!normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number.');
+    const gstError = f.gstin.trim() && validGstin(f.gstin, f.pan);
+    if (gstError) return setError(gstError);
     setStep(2);
   };
   const submitApplication = async () => {
+    if (f.gst_choice === 'have') {
+      const gstError = validGstin(f.gstin, f.pan);
+      if (gstError) { setError(gstError); setStep(1); return; }
+    }
     if (!confirmedAlias) { setError('Confirm your community username before submitting.'); setStep(3); return; }
     const contactMobile = normMobile(f.mobile);
     if (!contactMobile) {
@@ -208,6 +216,13 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       }));
       const failedUpload = uploads.find((upload) => upload.status === 'rejected');
       if (failedUpload) throw failedUpload.reason;
+      setProgress('Reading documents and checking your details…');
+      const uploadedDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId } });
+      // Each document has its own bounded API request. Never send files or keys
+      // from the browser to OpenAI, and avoid an unbounded parallel fan-out.
+      for (let i = 0; i < uploadedDocs.length; i += 2) {
+        await Promise.allSettled(uploadedDocs.slice(i, i + 2).map((doc) => db.callFn('extract-kyc', { documentId: doc.id })));
+      }
       setProgress('Sending your application for Admin review…');
       const result = await db.callFn('verify-kyc', {});
       if (result.approved || result.pending) {
@@ -248,6 +263,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           <section className="reg-card stack page-slide">
             <h1>Business documents</h1>
             <p className="muted">Add one file for each item. Files stay on this page until you submit the final application.</p>
+            <p className="small muted">Uploaded documents may be processed by automated extraction services to read and cross-check their fields, as described in the <Link to="/privacy" target="_blank">Privacy policy</Link>. Final approval remains with RIGR.</p>
             {DOCS.map(([kind, label]) => {
               const file = files[kind];
               const action = file ? 'Replace' : 'Upload';
@@ -258,7 +274,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
                     <strong>{label} {required ? <span className="required-mark">*</span> : <span className="optional-mark">(Optional)</span>}</strong>
                     {kind === 'gst' && <div className="gst-inline-choice">
                       <span>{f.gst_choice === 'have' ? 'I Have GST' : 'I Don’t Have GST'}</span>
-                      <button type="button" className={`gst-switch ${f.gst_choice === 'have' ? 'is-on' : ''}`} role="switch" aria-checked={f.gst_choice === 'have'} aria-label="Toggle GST registration" onClick={() => setF((current) => ({ ...current, gst_choice: current.gst_choice === 'have' ? 'none' : 'have' }))}><span aria-hidden="true" /></button>
+                      <button type="button" className={`gst-switch ${f.gst_choice === 'have' ? 'is-on' : ''}`} role="switch" aria-checked={f.gst_choice === 'have'} aria-label="Toggle GST registration" onClick={() => setF((current) => ({ ...current, gst_choice: current.gst_choice === 'have' ? 'none' : 'have', ...(current.gst_choice === 'have' ? { gstin: '' } : {}) }))}><span aria-hidden="true" /></button>
                     </div>}
                     {kind === 'address' && <small className="reg-doc-help">Upload any one: Electricity Bill, Rent Agreement, or MSME Certificate.</small>}
                     <div className="small muted">{kind === 'address' && Array.isArray(files[kind]) ? (files[kind].map((item) => item.name).join(', ') || 'Not selected') : file?.name || 'Not selected'}</div>
@@ -352,6 +368,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     const email = details.email.trim().toLowerCase();
     if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
     if (email && !/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address or leave it blank.'); return; }
+    const gstError = details.gstin.trim() && validGstin(details.gstin, details.pan);
+    if (gstError) { setError(gstError); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
     if (!verifiedId) { setError('Verify your WhatsApp OTP before continuing.'); return; }
     setBusy(true); setFinishingRegistration(true); onFinishing(true);
