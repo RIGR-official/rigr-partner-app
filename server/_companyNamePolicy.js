@@ -9,7 +9,7 @@ const aliases = [
   'rigr', 'rigar', 'riger', 'riggr', 'reegar', 'reegur',
   'google', 'googal', 'googul', 'gugal', 'googel', 'tcs', 'infosys', 'infy',
   'amazon', 'amzn', 'microsoft', 'wipro', 'reliance', 'mahindra',
-  'hitachi', 'jcb', 'sany', 'komatsu', 'volvo', 'hyundai', 'kobelco',
+  'hitachi', 'sany', 'komatsu', 'volvo', 'hyundai', 'kobelco',
   'caterpillar', 'liebherr', 'doosan', 'bobcat', 'xcmg', 'schwing', 'stetter',
   'larsen', 'toubro', 'lnt', 'aisensy', 'cashfree', 'facebook', 'instagram',
 ];
@@ -17,6 +17,7 @@ const legalForm = /(?:^|\s)(?:pvt|ltd|llp|llc|plc|inc|incorporated|corporation|c
 const companyContext = /\b(?:(?:my|our|your|which|mera|meri|aapki|apni)\s+(?:company|business|firm|agency|shop|employer)|(?:company|business|employer)\s+(?:name|is)|i\s+work\s+(?:at|for)|where\s+do\s+you\s+work)\b/iu;
 const ambiguous = new Set(['rigger', 'cat', 'case', 'shell', 'apple']);
 const ordinary = new Set('engine pump filter hydraulic oil air seal gear box brake clutch battery injector alternator pressure sensor speed rpm hp kw ecu ecm pdf rc gps ac dc pto led abs excavator escalator escalators crane tipper operator technician repair service problem issue help support question data metadata hello thanks okay yes no'.split(' '));
+ordinary.add('jcb');
 const key = value => value.replace(/[^\p{L}\p{N}]/gu, '');
 function companyView(raw) {
   return String(raw || '').normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase()
@@ -116,7 +117,7 @@ function businessNamePattern(raw) {
 }
 const names = new Set(aliases);
 const longNames = aliases.filter(name => name.length >= 6);
-const brandModel = new RegExp(`^(?:${[...aliases, 'cat', 'case'].join('|')})[0-9]`, 'i');
+const brandModel = new RegExp(`^(?:${[...aliases, 'jcb', 'cat', 'case'].join('|')})[0-9]`, 'i');
 const nativeNames = /(?:टाटा|टाटामोटर्स|टाटा\s+मोटर्स|रिगर|रीगर|টাটা|রিগর|ટાટા|ટાટા\s+મોટર્સ|ਟਾਟਾ|ଟାଟା|டாடா|టాటా|ಟಾಟಾ|ടാറ്റ|ٹاٹا)/u;
 
 function closeName(word, name) {
