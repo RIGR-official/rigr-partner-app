@@ -6534,6 +6534,20 @@ label.row:has(input[type=checkbox]:not([role])) {
   transition: background-color .18s ease, color .18s ease, transform .18s ease;
 }
 .tw-actions .helpful-vote:active { transform: scale(.94); }
+.tw-actions .translate-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  transition: background-color .18s ease, color .18s ease, transform .18s ease;
+}
+.tw-actions .translate-action:active { transform: scale(.94); }
+.tw-actions .translate-action:is(.on, [aria-busy="true"]) {
+  color: var(--navy, #1b2b48);
+  background: #e4ebf5;
+}
+.tw-actions .translate-spinner { width: .68rem; height: .68rem; border-width: 1.5px; }
+.tw-translated-text { animation: helpful-count-in .22s ease-out; }
 .tw-actions .helpful-vote.on { color: #c6500b; background: #fff0e2; }
 .helpful-vote-icon { width: 16px; height: 16px; flex-shrink: 0; }
 .helpful-vote.on .helpful-vote-icon {
@@ -6555,6 +6569,9 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 @media (prefers-reduced-motion: reduce) {
   .tw-actions .helpful-vote { transition: none; }
+  .tw-actions .translate-action { transition: none; }
+  .tw-actions .translate-action:active { transform: none; }
+  .tw-translated-text { animation: none; }
   .helpful-vote-count, .helpful-vote.is-voting .helpful-vote-icon { animation: none; }
 }
 
