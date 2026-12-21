@@ -78,10 +78,11 @@ function services(t, options = {}) {
       case '/rest/v1/rpc/increment_usage_counter': return Response.json(true);
       case '/v1/moderations':
         events.push('model');
-        await options.modelGate;
-        return options.offline ? unavailable() : Response.json({ results: [{ flagged: false }] });
+        await (options.dedicatedGate ?? options.modelGate);
+        return options.offline ? unavailable() : Response.json({ results: [{ flagged: !!options.flagged, categories: { harassment: !!options.flagged } }] });
       case '/v1/chat/completions':
         events.push('fallback');
+        if (options.customResponse) return options.customResponse(init.signal);
         await options.modelGate;
         if (options.offline) return unavailable();
         return modelResult({ status: 'SAFE', violation_type: [], severity: 'none', show_warning_button: false, reason: '', warning_message: '', suggestion: '' });
@@ -243,6 +244,47 @@ test('a greeting with additional policy-sensitive content is reviewed', async (t
   assert.ok(events.includes('model') || events.includes('fallback'));
 });
 
+const paragraph = 'Check the hydraulic filter and inspect the return line for trapped air. While the machine is parked, clean the oil cooler fins and see whether the operating temperature stays steady after the engine warms up.';
+
+test('a paragraph waits for the custom verdict and reports both model and database timings', async (t) => {
+  const gate = Promise.withResolvers();
+  const { send, events, writes } = services(t, { customResponse: () => gate.promise });
+  const result = send({ text: paragraph });
+  await nextTurn();
+  assert.ok(events.includes('model') && events.includes('fallback'));
+  assert.equal(writes.length, 0);
+  gate.resolve(modelResult({ status: 'SAFE', violation_type: [], severity: 'none', show_warning_button: false, reason: '', warning_message: '', suggestion: '' }));
+  const response = await result;
+  assert.equal((await response.json()).ok, true);
+  const timing = response.headers.get('server-timing');
+  for (const stage of ['auth_user', 'check_target', 'safety_model', 'custom_model', 'safety_quota', 'custom_quota', 'save_message']) {
+    assert.match(timing, new RegExp(`(?:^|, )${stage};dur=\\d+\\.\\d+`));
+  }
+});
+
+test('a definitive safety block cancels the custom request and never saves the paragraph', { timeout: 1000 }, async (t) => {
+  const dedicatedGate = Promise.withResolvers();
+  const customStarted = Promise.withResolvers();
+  const { send, writes, audit } = services(t, {
+    dedicatedGate: dedicatedGate.promise,
+    flagged: true,
+    customResponse: (signal) => new Promise((_, reject) => {
+      customStarted.resolve(signal);
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  const result = send({ text: `${paragraph.slice(0, -1)}!` });
+  const customSignal = await Promise.race([customStarted.promise, result.then(() => null)]);
+  assert.ok(customSignal && !customSignal.aborted);
+  dedicatedGate.resolve();
+  const response = await (await result).json();
+  assert.equal(response.verdict.v, 'block');
+  assert.equal(response.verdict.c, 'abuse');
+  assert.equal(customSignal.aborted, true);
+  assert.equal(audit.length, 1);
+  assert.equal(writes.length, 0);
+});
+
 test('keyboard gibberish is blocked locally without OpenAI', async (t) => {
   const { send, events, writes } = services(t);
   const response = await (await send({ text: 'asdfgh' })).json();
@@ -297,7 +339,10 @@ test('provider outage fails closed and does not cache the failure', async (t) =>
   const options = { offline: true };
   const { send, events, writes } = services(t, options);
   const text = 'Check for hydraulic leaks after a threat report';
-  assert.equal((await send({ text })).status, 503);
+  const response = await send({ text });
+  assert.equal(response.status, 503);
+  assert.match(response.headers.get('server-timing'), /moderation_policy;dur=/);
+  assert.match(response.headers.get('server-timing'), /custom_model;dur=/);
   assert.ok(events.includes('fallback'));
   assert.equal(writes.length, 0);
   options.offline = false;

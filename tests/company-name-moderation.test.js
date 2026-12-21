@@ -31,11 +31,75 @@ test('ordinary technical words and genuine in-app aliases are not treated as com
   }
 });
 
+test('businesses with sector descriptors, prefixes, legal variants and regional spellings block locally', async t => {
+  const network = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No AI expected'); });
+  for (const text of [
+    'sharma solutions', 'Sharma Tech', 'sharmatech', 'Sharma-Solutions', 'Sharma Techn0l0gies', 'Sharma Tek',
+    'M/s Sharma', 'I spoke to Sharma Tech and they confirmed the repair.',
+    'Sharma Hydraulic Equipment Services', 'Sharma Escalator Services', 'Shree Sai Engineering Works', 'Sharma & Sons',
+    'Kyra InfoSystems', 'Acme Limited', 'Sharma Producer Company Limited', 'Sharma Nidhi Limited',
+    'Kavach Limited Liability Partnership', 'Kavach Corporation', 'Kavach GMBH',
+    'Bhargava Earthmovers', 'Somani Crane Rentals', 'Delphora EPC', 'Nexara Infrastructure',
+    'Zenova Traders', 'Nexara Impex', 'Zenova Logistics', 'Nexara Digital Solutions', 'Zenova Advisory',
+    'Zenova Agro Industries', 'Nexara Pharmaceuticals', 'Nexara Foundation',
+    'शर्मा सॉल्यूशंस', 'शर्मा प्राइवेट लिमिटेड', 'শর্মা টেক', 'શર્મા ટ્રેડર્સ', 'శర్మ ఇంజినీరింగ్',
+    'ಶರ್ಮಾ ಸೊಲ್ಯೂಷನ್ಸ್', 'شرما ٹریڈرز',
+  ]) {
+    assert.equal(hasCompanyName(text), true, text);
+    const verdict = await moderate(text);
+    assert.equal(verdict.v, 'block', text);
+    assert.ok(verdict.types.includes('company_name'), `${text}: ${verdict.types}`);
+  }
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test('ambiguous business descriptors and names in ordinary sentences are preserved', async t => {
+  const network = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No AI expected'); });
+  for (const text of [
+    'Any solutions for this leak?', 'looking for solutions', 'Need better solutions for the leak',
+    'Check the hydraulic systems', 'Can you help with tech support?', 'ordinary tech support',
+    'escalator', 'escalators', 'check the escalator',
+    'Sharma works on the pump', 'Sharma supplies parts', 'Sharma designs a pump',
+    'I have limited time', 'Check the crane equipment', 'Using CNC automation for machining',
+    'I need hydraulic repair services', 'Mild pressure on the pump',
+    'The speed in m/s should be checked', '@SharmaTech check the filter',
+  ]) {
+    assert.equal(hasCompanyName(text), false, text);
+    assert.equal(needsCompanyNameReview(text), false, text);
+    assert.equal((await moderate(text)).v, 'allow', text);
+  }
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test('short business endings block when attached to names, including dotted spellings', async t => {
+  const network = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No AI expected'); });
+  for (const text of [
+    'Sharma Inst.', 'Sharma I.N.S.T.', 'sharma instt', 'Sharma Instn.', 'Sharma इंजी',
+    'sharma i n s t', 'sharma in st', 'sharma insti tute', 'sharma instute',
+    'sharma solushns', 'sharma s o l u s h n s', 'sharma solu shns', 'sharmasolushns',
+    'Sharma Assn.', 'Sharma Fdn.', 'Sharma Mfg.', 'Sharma Engg. Wks.',
+    'Sharma asso c', 'Sharma m f g', 'Sharma eng g',
+    'Sharma Solns.', 'Sharma Trdg.', 'Sharma Constr.', 'Sharma Intl.', 'Sharma Hldgs.',
+  ]) {
+    assert.equal(hasCompanyName(text), true, text);
+    assert.ok((await moderate(text)).types.includes('company_name'), text);
+  }
+  for (const text of [
+    'Inst.', 'Check the inst manual', 'Check the mfg label on the part',
+    'Check the i n s t manual', 'Need solushns for the leak', 'Looking for solushns',
+    'Need help with engg work', 'The sys alarm is on', '@SharmaInst check the filter',
+  ]) {
+    assert.equal(hasCompanyName(text), false, text);
+    assert.equal(needsCompanyNameReview(text), false, text);
+  }
+  assert.equal(network.mock.callCount(), 0);
+});
+
 test('unfamiliar company-looking text reaches the custom classifier even if generic safety says SAFE', async t => {
   process.env.OPENAI_API_KEY = 'test-key';
   process.env.SUPABASE_URL = 'https://verification.invalid';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
-  for (const text of ['Aurora Fabrication', 'Acmeworks', 'acmeworks', 'XYZ']) assert.equal(needsCompanyNameReview(text), true, text);
+  for (const text of ['Aurora Tandem', 'Acmeworks', 'acmeworks', 'XYZ']) assert.equal(needsCompanyNameReview(text), true, text);
   let customCalls = 0;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const { pathname } = new URL(url);
@@ -51,6 +115,6 @@ test('unfamiliar company-looking text reaches the custom classifier even if gene
     }
     throw new Error('Unexpected request');
   });
-  assert.equal((await moderate('Aurora Fabrication')).v, 'block');
+  assert.equal((await moderate('Aurora Tandem')).v, 'block');
   assert.equal(customCalls, 1);
 });

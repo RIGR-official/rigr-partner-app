@@ -32,7 +32,7 @@ Apply the rules across languages, scripts, transliteration and mixed-language te
 
 For BLOCKED, show the warning button and provide a short reason, warning message, and a 1–2 sentence suggestion in the user's language when possible. For SAFE, use empty violation_type and empty text fields.` + '\nAdditional strict restrictions for messages reviewed by this classifier:\n' + STRICT_CHAT_POLICY + `
 Use the existing RIGR JSON schema supplied by the API: include suggestion (empty for SAFE), set severity to none for SAFE, and map nudity to sexual_content. Keep the original location and pricing restrictions, technical-part location exceptions and in-app alias handling.
-Company-name restriction overrides the earlier ordinary-business and equipment-brand SAFE wording. Block identifiable company, employer and manufacturer names, including RIGR and Tata, also when abbreviated, misspelled or written phonetically. Use the technical subject and sentence context to distinguish common words from a company reference.`;
+Company-name restriction overrides the earlier ordinary-business and equipment-brand SAFE wording. Block identifiable company, employer and manufacturer names, including RIGR and Tata, also when abbreviated, misspelled or written phonetically. A trade name can be a distinctive name or initials combined with a descriptor such as Solutions, Tech, Industries, Engineering Works, Enterprises, Traders, Infra, or and Sons, with or without a legal ending. Look for prefixes such as M/s and Shri when used as part of a business identity. Apply this in lowercase, mixed scripts, transliteration, and joined forms. Block both a bare business name and one embedded in a sentence. Allow ordinary descriptions such as looking for solutions, hydraulic systems, repair services, or Sharma works on the pump. An honorific, surname, business descriptor, or technical phrase on its own is insufficient without a company or shop reference.`;
 
 const LEVELS = ['none', 'low', 'medium', 'high', 'critical'];
 const HIGH = new Set(['abuse', 'harassment', 'threat', 'hate_speech', 'sexual_content', 'minor_safety', 'scam', 'illegal', 'drugs_weapons', 'self_harm']);
@@ -159,22 +159,21 @@ function moderationTypes(result) {
   return [...new Set(types)];
 }
 
-async function moderateWithDedicatedModel(text, recentFlags) {
-  if (!(await underCap())) return unavailable;
+async function moderateWithDedicatedModel(text, recentFlags, measure) {
+  if (!(await measure('safety_quota', underCap))) return unavailable;
   try {
-    const response = await fetch('https://api.openai.com/v1/moderations', {
-      method: 'POST', signal: AbortSignal.timeout(2500),
-      headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: env('OPENAI_MODERATION_MODEL', 'omni-moderation-latest'),
-        input: text,
-      }),
+    const { response, result } = await measure('safety_model', async () => {
+      const response = await fetch('https://api.openai.com/v1/moderations', {
+        method: 'POST', signal: AbortSignal.timeout(2500),
+        headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
+        body: JSON.stringify({ model: env('OPENAI_MODERATION_MODEL', 'omni-moderation-latest'), input: text }),
+      });
+      return { response, result: response.ok ? (await response.json()).results?.[0] : null };
     });
     if (!response.ok) {
       if (response.status === 401) console.error('OpenAI API key rejected. Update OPENAI_API_KEY and restart the local server.');
       return null;
     }
-    const result = (await response.json()).results?.[0];
     if (!result || typeof result.flagged !== 'boolean') return null;
     if (!result.flagged) return allow;
     const types = moderationTypes(result);
@@ -191,27 +190,31 @@ async function moderateWithDedicatedModel(text, recentFlags) {
   }
 }
 
-async function moderateWithChatModel(input, recentFlags) {
-  if (!(await underCap())) {
+async function moderateWithChatModel(input, recentFlags, measure, signal) {
+  if (!(await measure('custom_quota', underCap))) {
     console.error('Community moderation unavailable: monthly usage cap reached.');
     return unavailable;
   }
+  if (signal?.aborted) return unavailable;
   try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST', signal: AbortSignal.timeout(6000),
-      headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: env('OPENAI_MODEL', 'gpt-4o-mini'), max_tokens: 120, temperature: 0,
-        response_format: { type: 'json_schema', json_schema: { name: 'chat_moderation', strict: true, schema: SCHEMA } },
-        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: input }],
-      }),
+    const timeout = AbortSignal.timeout(6000);
+    const { response, out } = await measure('custom_model', async () => {
+      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: { Authorization: 'Bearer ' + env('OPENAI_API_KEY'), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: env('OPENAI_MODEL', 'gpt-4o-mini'), max_tokens: 120, temperature: 0,
+          response_format: { type: 'json_schema', json_schema: { name: 'chat_moderation', strict: true, schema: SCHEMA } },
+          messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: input }],
+        }),
+      });
+      return { response, out: response.ok ? await response.json() : null };
     });
     if (!response.ok) {
       if (response.status === 401) console.error('OpenAI API key rejected. Update OPENAI_API_KEY and restart the local server.');
       console.error('Community moderation provider rejected the request', { status: response.status });
       return unavailable;
     }
-    const out = await response.json();
     const choice = out.choices?.[0];
     if (choice?.finish_reason !== 'stop') {
       console.error('Community moderation returned an incomplete response', { finishReason: choice?.finish_reason || 'missing' });
@@ -229,29 +232,37 @@ async function moderateWithChatModel(input, recentFlags) {
       ? allow
       : block(types, severity, recentFlags, { reason, warning_message, suggestion });
   } catch (error) {
+    if (signal?.aborted) return unavailable;
     console.error('Community moderation request failed', { name: error?.name, message: error?.message });
     return unavailable;
   }
 }
 
-async function reviewWithProvider(text, recent, recentFlags, input, forceCompanyReview = false) {
+async function reviewWithProvider(text, recent, recentFlags, input, forceCompanyReview, measure) {
   try {
     const needsCustom = forceCompanyReview || needsCustomPolicyReview(text, recent);
     // Run the dedicated safety check for every provider-reviewed message. For
     // policy-sensitive text, overlap it with the RIGR-specific classifier so
     // the broader safety check does not add another sequential network wait.
-    const dedicatedPromise = moderateWithDedicatedModel(text, recentFlags);
+    const dedicatedPromise = moderateWithDedicatedModel(text, recentFlags, measure);
     if (!needsCustom) {
       const dedicated = await dedicatedPromise;
       if (dedicated?.failed) return dedicated;
-      return dedicated || await moderateWithChatModel(input, recentFlags);
+      return dedicated || await moderateWithChatModel(input, recentFlags, measure);
     }
 
-    const [dedicated, custom] = await Promise.all([
-      dedicatedPromise,
-      moderateWithChatModel(input, recentFlags),
-    ]);
-    if (dedicated?.v === 'block') return dedicated;
+    const customRequest = new AbortController();
+    const customPromise = moderateWithChatModel(input, recentFlags, measure, customRequest.signal).catch((error) => {
+      console.error('Community moderation quota lookup failed', { name: error?.name });
+      return unavailable;
+    });
+    const dedicated = await dedicatedPromise;
+    if (dedicated?.v === 'block') {
+      // The dedicated block takes precedence regardless of the custom verdict.
+      customRequest.abort();
+      return dedicated;
+    }
+    const custom = await customPromise;
     if (custom?.v === 'block') return custom;
     if (dedicated?.failed || custom?.failed) return unavailable;
     return custom;
@@ -261,7 +272,7 @@ async function reviewWithProvider(text, recent, recentFlags, input, forceCompany
   }
 }
 
-export async function moderate(raw, recent = [], context = '', recentFlags = 0) {
+export async function moderate(raw, recent = [], context = '', recentFlags = 0, measure = (_name, run) => run()) {
   const text = String(raw || '').slice(0, 700);
   const cleaned = normalize(text);
   // Greetings and basic acknowledgements are explicitly safe. Keeping these out of
@@ -318,8 +329,8 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   }
   // Share only identical requests, including conversation, sender risk and
   // room context. Each caller still has its own authorization and audit write.
-  if (inFlight.has(key)) return inFlight.get(key);
-  const check = reviewWithProvider(text, recent, recentFlags, input, companyReview);
+  if (inFlight.has(key)) return measure('shared_review', () => inFlight.get(key));
+  const check = reviewWithProvider(text, recent, recentFlags, input, companyReview, measure);
   inFlight.set(key, check);
   try {
     const result = await check;
