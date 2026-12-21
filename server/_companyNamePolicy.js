@@ -1,4 +1,5 @@
 import { isCommonChatWord } from './_placeDirectory.js';
+import { isEquipmentWord, isOrdinaryChatVocabulary } from './_chatVocabulary.js';
 import { companyNameEndings, companyNamePrefixes } from './data/company-name-patterns.js';
 
 // Additive company-name policy. Existing keyword/location dictionaries are not
@@ -41,6 +42,7 @@ for (const options of endings.values()) options.sort((a, b) => b.length - a.leng
 
 const firmPrefixes = new Set(readPatterns(companyNamePrefixes.firm));
 const supportingPrefixes = new Set(readPatterns(companyNamePrefixes.supporting));
+const legalEndings = new Set(readPatterns(companyNameEndings.legal));
 // A few common names also appear in the ordinary-chat place exceptions. They
 // are name signals here only when attached to a business descriptor.
 const commonNameParts = new Set('sharma sharmma sharam gupta verma patel mehta agarwal agrawal singh kumar khan reddy nair shah das roy joshi yadav pandey mishra raj ravi ganesh sai राम राज शर्मा वर्मा गुप्ता पटेल सिंह कुमार खान শর্মা શર્મા ਸ਼ਰਮਾ சர்மா శర్మ ಶರ್ಮಾ ശർമ شرما'.split(' '));
@@ -68,7 +70,7 @@ const businessIntro = /\b(?:supplier|vendor|employer|dealer|contractor|firm|comp
 function isNamePart(word) {
   return commonNameParts.has(word) || (
     /^[\p{L}\p{M}\p{N}]{2,45}$/u.test(word) && /\p{L}/u.test(word) &&
-    !grammarWords.has(word) && !ordinary.has(word) && !isCommonChatWord(word) &&
+    !grammarWords.has(word) && !ordinary.has(word) && !isCommonChatWord(word) && !isOrdinaryChatVocabulary(word) &&
     !qualifiers.has(word) && !endingWords.has(word) && !supportingPrefixes.has(word)
   );
 }
@@ -88,7 +90,9 @@ function businessNamePattern(raw) {
 
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
-    if (firmPrefixes.has(word) && (isNamePart(words[i + 1] || '') || supportingPrefixes.has(words[i + 1]))) return 'block';
+    const following = words[i + 1] || '';
+    if (firmPrefixes.has(word) &&
+      (isNamePart(following) || supportingPrefixes.has(following) || isEquipmentWord(following))) return 'block';
 
     const compound = attachedEndings.exec(word);
     if (compound && commonNameParts.has(compound[1])) return 'block';
@@ -96,12 +100,13 @@ function businessNamePattern(raw) {
     for (const suffix of endings.get(word) || []) {
       if (!suffix.every((token, offset) => words[i + offset] === token)) continue;
       const next = words[i + suffix.length];
+      if (!next && labelOnly && i > 0 && isEquipmentWord(words[i - 1]) && legalEndings.has(suffix.join(' '))) return 'block';
       const sentenceVerb = suffix.length === 1 && verbEndings.has(word) && next && !nounAfterName.has(next);
       if (sentenceVerb && !endings.has(next)) continue;
       let nameIndex = i - 1;
       // Allow industry words inside an otherwise identifiable name, such as
       // Sharma Hydraulic Equipment Services.
-      while (nameIndex > Math.max(0, i - 3) && qualifiers.has(words[nameIndex])) nameIndex--;
+      while (nameIndex > Math.max(0, i - 3) && (qualifiers.has(words[nameIndex]) || isEquipmentWord(words[nameIndex]))) nameIndex--;
       const name = words[nameIndex];
       const distinctive = name && isNamePart(name);
       const introduced = nameIndex > 0 && businessIntro.test(words.slice(Math.max(0, nameIndex - 5), nameIndex).join(' '));
@@ -151,7 +156,8 @@ export function hasCompanyName(raw) {
       if (names.has(joined)) return true;
     }
   }
-  return words.some(word => /^[a-z]{5,20}$/.test(word) && !ordinary.has(word) && longNames.some(name => closeName(word, name)));
+  return words.some(word => /^[a-z]{5,20}$/.test(word) && !ordinary.has(word) &&
+    !isOrdinaryChatVocabulary(word) && longNames.some(name => closeName(word, name)));
 }
 
 export function needsCompanyNameReview(raw) {

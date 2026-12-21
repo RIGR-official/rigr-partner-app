@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { BUCKETS, MAGIC, MAX_WORDS, placeBucket, placeKey } from './_placeKeys.js';
+import { hasPlaceContext, isOrdinaryChatVocabulary } from './_chatVocabulary.js';
 
 // Do not pay the directory's memory/startup cost on non-chat API calls.
 let directory;
@@ -57,8 +58,11 @@ export function hasDirectoryPlace(text) {
     if (!word) continue;
     const names = namesFor(word);
     const contextual = beforePlace.has(words[i - 1]) || afterPlace.has(words[i + 1]);
-    if (names.has(word) && !isCommonChatWord(word) &&
-        (word.length >= 4 || contextual || (word.length >= 3 && words.length === 1))) return true;
+    if (names.has(word) && !isCommonChatWord(word)) {
+      if (isOrdinaryChatVocabulary(word)) {
+        if (hasPlaceContext(words.slice(Math.max(0, i - 4), i).join(' '), words.slice(i + 1, i + 4).join(' '))) return true;
+      } else if (word.length >= 4 || contextual || (word.length >= 3 && words.length === 1)) return true;
+    }
     let phrase = word;
     for (let j = i + 1; j < words.length && j < i + MAX_WORDS; j++) {
       phrase += ' ' + words[j];
