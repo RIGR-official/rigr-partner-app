@@ -8,7 +8,7 @@ import { POST } from '../server/routes/verify-kyc.js';
 const pan = 'AAACR5055K';
 const base = `07${pan}1Z`;
 const gstin = base + gstChecksum(base + '0');
-const good = { success: true, data: { gstin, status: 'Active', legal_name: 'Registered Business' } };
+const good = { success: true, data: { gstin, status: 'Active', legal_name: 'Registered Business', address: '12 Test Road' } };
 
 test('GST verification validates local input before spending a provider credit', async t => {
   let calls = 0;
@@ -60,19 +60,25 @@ test('missing API key fails closed for GST registrations', async () => {
   finally { if (old) process.env.GST_API_KEY = old; }
 });
 
-test('registration checks saved GST details and cannot submit after provider rejection', async t => {
+test('GST registration saves a correction based on the verified account profile', async t => {
   process.env.SUPABASE_URL = 'https://verification.invalid';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
   process.env.GSTINAPI_KEY = 'private-test-key';
   const uid = randomUUID();
   const claims = Buffer.from(JSON.stringify({ sub: uid, session_id: randomUUID() })).toString('base64url');
-  let submitted = false;
-  t.mock.method(globalThis, 'fetch', async (url) => {
+  let submitted;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { pathname, hostname } = new URL(url);
     if (pathname === '/auth/v1/user') return Response.json({ id: uid });
-    if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, role: 'owner', status: 'draft', pan, gstin }]);
+    if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, role: 'owner', status: 'draft', pan, gstin, business_name: 'Registered Business' }]);
     if (pathname === '/rest/v1/rpc/rigr_session_deadline') return Response.json('2099-01-01T00:00:00Z');
-    if (pathname === '/rest/v1/rpc/begin_vendor_review') { submitted = true; return Response.json({ mode: 'pending' }); }
+    if (pathname === '/rest/v1/kyc_documents') return Response.json(documentFixtures);
+    if (pathname === '/rest/v1/kyc_document_extractions') return Response.json(validExtractions);
+    if (pathname === '/rest/v1/vendor_gst_prechecks') return Response.json([]);
+    if (pathname === '/rest/v1/rpc/decide_vendor_registration') {
+      submitted = JSON.parse(options.body);
+      return Response.json({ mode: 'rejected', reason: submitted.p_reasons.join(' '), reasons: submitted.p_reasons });
+    }
     if (hostname === 'www.gstinapi.in') return Response.json({ ...good, data: { ...good.data, status: 'Cancelled' } });
     throw new Error('Unexpected request');
   });
@@ -80,14 +86,27 @@ test('registration checks saved GST details and cannot submit after provider rej
     method: 'POST', headers: { authorization: `Bearer e30.${claims}.signature` },
     body: JSON.stringify({ gstin: '', pan: '' }),
   }));
-  assert.equal(response.status, 400);
-  assert.equal(submitted, false);
+  assert.equal(response.status, 200);
+  assert.equal(submitted.p_decision, 'reject');
+  assert.equal(submitted.p_snapshot.gstin, gstin);
+  assert.match((await response.json()).reason, /registration is not active/);
 });
 
+const documentFixtures = ['pan', 'gst', 'cheque', 'address'].map(kind => ({ id: randomUUID(), kind, path: `fixture/${kind}` }));
+const fields = {
+  pan: { document_type: 'pan', pan, holder_name: 'Registered Business' },
+  gst: { document_type: 'gst', gstin, address: '12 Test Road' },
+  cheque: { document_type: 'bank', account_number: '123456789012', ifsc: 'TEST0001234', holder_name: 'Registered Business' },
+  address: { document_type: 'electricity_bill', address: '12 Test Road', holder_name: 'Registered Business' },
+};
+const validExtractions = documentFixtures.map(doc => ({ document_id: doc.id, source_path: doc.path,
+  extracted: { readable: true, uncertain_fields: [], visual_issues: [], ...fields[doc.kind] },
+}));
+
 for (const [name, savedGstin, mode, expectedStatus] of [
-  ['active GST is checked before submission', gstin, 'manual', 200],
-  ['no GST keeps the existing submission flow', '', 'manual', 200],
-  ['concurrent GST changes require revalidation', gstin, 'gst_changed', 409],
+  ['active GST is checked before immediate approval', gstin, 'approved', 200],
+  ['consistent non-GST documents can approve without a GST call', '', 'approved', 200],
+  ['concurrent application changes require revalidation', gstin, 'changed', 409],
 ]) {
   test(name, async t => {
     process.env.SUPABASE_URL = 'https://verification.invalid';
@@ -99,14 +118,19 @@ for (const [name, savedGstin, mode, expectedStatus] of [
     t.mock.method(globalThis, 'fetch', async (url, options) => {
       const { pathname, hostname } = new URL(url);
       if (pathname === '/auth/v1/user') return Response.json({ id: uid });
-      if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, role: 'owner', status: 'draft', pan, gstin: savedGstin }]);
+      if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, role: 'owner', status: 'draft', pan, gstin: savedGstin, business_name: 'Registered Business' }]);
       if (pathname === '/rest/v1/rpc/rigr_session_deadline') return Response.json('2099-01-01T00:00:00Z');
+      if (pathname === '/rest/v1/kyc_documents') return Response.json(documentFixtures.filter(doc => savedGstin || doc.kind !== 'gst'));
+      if (pathname === '/rest/v1/kyc_document_extractions') return Response.json(validExtractions);
       if (hostname === 'www.gstinapi.in') { calls.push('gst'); return Response.json(good); }
-      if (pathname === '/rest/v1/rpc/begin_vendor_review') {
+      if (pathname === '/rest/v1/vendor_gst_prechecks') return Response.json([]);
+      if (pathname === '/rest/v1/rpc/decide_vendor_registration') {
         calls.push('submit');
-        assert.deepEqual(JSON.parse(options.body), {
-          p_owner: uid, ...(savedGstin ? { p_verified_gstin: gstin, p_verified_pan: pan } : {}),
-        });
+        const body = JSON.parse(options.body);
+        assert.equal(body.p_owner, uid);
+        assert.equal(body.p_snapshot.gstin, savedGstin);
+        assert.equal(body.p_decision, 'approve');
+        assert.equal(body.p_report.flow, savedGstin ? 'gst' : 'non_gst');
         return Response.json({ mode });
       }
       throw new Error('Unexpected request');
@@ -118,8 +142,8 @@ for (const [name, savedGstin, mode, expectedStatus] of [
     assert.deepEqual(calls, savedGstin ? ['gst', 'submit'] : ['submit']);
     const result = await response.json();
     if (expectedStatus === 200) {
-      assert.equal(result.pending, true);
-      assert.equal(result.gstVerification.status, savedGstin ? 'active' : 'not_provided');
-    } else assert.match(result.error, /GST details changed/);
+      assert.equal(result.pending, false);
+      assert.equal(result.approved, true);
+    } else assert.match(result.error, /saved application changed/);
   });
 }

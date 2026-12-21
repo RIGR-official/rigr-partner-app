@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { checkVendorRegistration } from '../server/_vendorVerification.js';
+import { gstChecksum } from '../src/lib/validate.js';
+
+const pan = 'AAAPR5055K';
+const gstBase = `07${pan}1Z`;
+const gstin = gstBase + gstChecksum(gstBase);
+const gstProfile = { status: 'draft', pan, gstin, business_name: 'Example Services' };
+const nonGstProfile = { ...gstProfile, gstin: '' };
+const docs = ['pan', 'gst', 'cheque', 'address'].map(kind => ({ id: kind, path: `fixture/${kind}`, kind }));
+const nonGstDocs = docs.filter(doc => doc.kind !== 'gst');
+const fields = {
+  pan: { document_type: 'pan', pan, holder_name: 'Test Owner' },
+  gst: { document_type: 'gst', gstin, address: '12 Test Road' },
+  cheque: { document_type: 'bank', holder_name: 'Test Owner', account_number: '000012345678', ifsc: 'TEST0001234' },
+  address: { document_type: 'electricity_bill', holder_name: 'Test Owner', address: '12 Test Road' },
+};
+const rows = docs.map(doc => ({ document_id: doc.id, source_path: doc.path,
+  extracted: { readable: true, uncertain_fields: [], visual_issues: [], ...fields[doc.kind] } }));
+const gstLookup = async profile => {
+  assert.equal(profile.gstin, gstin);
+  return { status: 'active', legalName: 'Test Owner', tradeName: 'Example Services', address: '12 Test Road' };
+};
+
+test('first GST submission approves with a typed or certificate-derived GSTIN', async () => {
+  for (const profile of [gstProfile, nonGstProfile]) {
+    const result = await checkVendorRegistration(profile, docs, rows, { gstLookup });
+    assert.equal(result.decision, 'approve');
+    assert.equal(result.gstin, gstin);
+    assert.equal(result.report.flow, 'gst');
+  }
+});
+
+test('first non-GST submission approves if PAN, bank and address agree, without any registry lookup', async () => {
+  const result = await checkVendorRegistration(nonGstProfile, nonGstDocs, rows, { gstLookup: () => assert.fail('GST lookup not expected') });
+  assert.equal(result.decision, 'approve');
+  assert.equal(result.gstin, null);
+  assert.equal(result.report.flow, 'non_gst');
+});
+
+test('first submission consolidates wrong document, unreadable fields and a PAN mismatch without reupload instructions', async () => {
+  const invalid = rows.map(row => {
+    if (row.document_id === 'address') return { ...row, extracted: { ...row.extracted, document_type: 'gst' } };
+    if (row.document_id === 'cheque') return { ...row, extracted: { ...row.extracted, visual_issues: ['unreadable'] } };
+    if (row.document_id === 'pan') return { ...row, extracted: { ...row.extracted, pan: 'AAAPR5055L' } };
+    return row;
+  });
+  const result = await checkVendorRegistration(nonGstProfile, nonGstDocs, invalid);
+  assert.equal(result.decision, 'reject');
+  assert.match(result.reasons.join(' '), /address proof upload looks like a GST registration certificate/);
+  assert.match(result.reasons.join(' '), /bank proof is unreadable/);
+  assert.match(result.reasons.join(' '), /differs from the PAN entered/);
+  assert.doesNotMatch(result.reasons.join(' '), /upload again|please upload|replace it/i);
+});
+
+test('a rejected profile goes directly to staff even when replacement extraction is unavailable', async () => {
+  for (const profile of [gstProfile, nonGstProfile]) {
+    const result = await checkVendorRegistration({ ...profile, status: 'rejected' }, docs, [], {
+      gstLookup: () => assert.fail('staff resubmissions do not call GSTINAPI'),
+    });
+    assert.equal(result.decision, 'manual');
+  }
+});
+
+test('a certificate with unreadable GSTIN cannot fall into the non-GST approval path', async () => {
+  const missingGst = rows.map(row => row.document_id === 'gst' ? { ...row, extracted: { ...row.extracted, gstin: null } } : row);
+  const result = await checkVendorRegistration(nonGstProfile, docs, missingGst);
+  assert.equal(result.decision, 'reject');
+  assert.equal(result.report.flow, 'gst');
+  assert.match(result.reasons.join(' '), /GST certificate are unreadable or missing/);
+});
+
+test('provider outages and stale document results neither approve nor permanently reject', async () => {
+  const gstUnavailable = async () => { throw Object.assign(new Error('temporary'), { status: 503 }); };
+  assert.equal((await checkVendorRegistration(gstProfile, docs, rows, { gstLookup: gstUnavailable })).decision, 'retry');
+  const replacement = docs.map(doc => doc.kind === 'cheque' ? { ...doc, path: 'fixture/new-cheque' } : doc);
+  assert.equal((await checkVendorRegistration(gstProfile, replacement, rows, { gstLookup })).decision, 'document_checks_unavailable');
+});

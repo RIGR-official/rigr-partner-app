@@ -18,17 +18,32 @@ const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled chequ
 
 function DocumentExtractionChecks({ ownerId, documents }) {
   const [results, setResults] = useState(null);
+  const [verification, setVerification] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const load = async () => {
     setBusy(true); setError('');
-    try { setResults(await db.from('kyc_document_extractions').select({ eq: { owner_id: ownerId } })); }
-    catch { setError('Extraction results are unavailable. Review the original documents manually.'); }
+    try {
+      const [extraction, attempts] = await Promise.allSettled([
+        db.from('kyc_document_extractions').select({ eq: { owner_id: ownerId } }),
+        db.from('vendor_review_attempts').select({ columns: 'id,owner_id,submitted_at,verification_report', eq: { owner_id: ownerId }, order: ['submitted_at', false], limit: 1 }),
+      ]);
+      setResults(extraction.status === 'fulfilled' ? extraction.value : null);
+      setVerification(attempts.status === 'fulfilled' ? attempts.value[0]?.verification_report : null);
+      if (extraction.status === 'rejected' || attempts.status === 'rejected') setError('Some checks are unavailable. Review the original documents manually.');
+    }
     finally { setBusy(false); }
   };
   return <div className="stack small">
-    <button type="button" className="btn small" disabled={busy} onClick={load}>{busy ? 'Loading checks…' : 'Document extraction checks'}</button>
+    <button type="button" className="btn small" disabled={busy} onClick={load}>{busy ? 'Loading checks…' : 'Verification checks'}</button>
     {error && <p role="status">{error}</p>}
+    {verification && <div className="card">
+      <strong>{verification.flow === 'gst' ? 'GST application' : 'Non-GST application'}</strong>
+      {verification.previous_issue && <p>Previous correction requested. {verification.previous_issue}</p>}
+      {verification.current_issue && <p>Current review issue. {verification.current_issue}</p>}
+      {Object.entries(verification.checks || {}).map(([key, status]) =>
+        <p key={key}>{key.replaceAll('_', ' ')} · {status.replaceAll('_', ' ')}</p>)}
+    </div>}
     {results && <>
       <p className="muted">Extracted text is advisory. It does not verify identity or document authenticity. PAN-holder and trade names may differ.</p>
       {documents.map(doc => {

@@ -3,7 +3,7 @@ import { validGstin, validPan } from '../src/lib/validate.js';
 
 const reject = (status, message) => Object.assign(new Error(message), { status });
 
-export async function verifyRegistrationGst(profile) {
+export async function verifyRegistrationGst(profile, { includeBusiness = false } = {}) {
   const gstin = String(profile.gstin || '').replace(/\s/g, '').toUpperCase();
   if (!gstin) return { status: 'not_provided', panMatched: false };
   const pan = String(profile.pan || '').replace(/\s/g, '').toUpperCase();
@@ -39,5 +39,11 @@ export async function verifyRegistrationGst(profile) {
     throw reject(400, 'This GST registration is not active. Please check your GST details before submitting.');
   }
   // A PAN relationship check is not standalone PAN or identity verification.
-  return { status: 'active', panMatched: !!pan && gstin.slice(2, 12) === pan, checkedAt: new Date().toISOString() };
+  return {
+    status: 'active', panMatched: !!pan && gstin.slice(2, 12) === pan, checkedAt: new Date().toISOString(),
+    ...(includeBusiness ? {
+      legalName: data.legal_name, tradeName: data.trade_name, address: data.address,
+      registrationDate: /^\d{4}-\d{2}-\d{2}$/.test(data.registration_date) ? data.registration_date : null,
+    } : {}),
+  };
 }

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { documentMime, crossCheckDocument, extractKycDocument, validateExtraction } from '../server/_kycExtraction.js';
 import { POST } from '../server/routes/extract-kyc.js';
+import { POST as submit } from '../server/routes/verify-kyc.js';
 
 const pan = 'ABCPE1234F';
 const extracted = {
   document_type: 'pan', readable: true, pan, gstin: null, holder_name: 'Individual Holder',
   business_name: null, account_number: null, ifsc: null, address: null, pincode: null,
-  date_of_birth: null, uncertain_fields: [],
+  date_of_birth: null, uncertain_fields: [], visual_issues: [],
 };
 const pdf = Buffer.from('%PDF-1.7\nfixture');
 const output = value => Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(value) }] }] });
@@ -17,14 +18,14 @@ test('PAN holder and trade name are separate; matching numbers never imply verif
   const result = crossCheckDocument(extracted, 'pan', { pan, business_name: 'Different Trade Name' });
   assert.equal(result.fieldsConsistent, true);
   assert.equal(result.identityVerified, false);
-  assert.deepEqual(result.issues, ['independent_pan_verification_required']);
+  assert.deepEqual(result.issues, []);
   assert.ok(crossCheckDocument(extracted, 'pan', { pan: 'ABCPE1234G' }).issues.includes('pan_mismatch'));
   assert.ok(crossCheckDocument({ ...extracted, pan: null }, 'pan', { pan }).issues.includes('pan_missing'));
 });
 
 test('wrong document types, uncertainty and incomplete bank documents require review', () => {
   const result = crossCheckDocument({ ...extracted, readable: false, uncertain_fields: ['pan'] }, 'cheque', { pan });
-  for (const issue of ['unreadable_document', 'document_type_mismatch', 'uncertain_extraction', 'bank_account_missing', 'ifsc_missing_or_invalid', 'bank_verification_required']) assert.ok(result.issues.includes(issue));
+  for (const issue of ['unreadable_document', 'document_type_mismatch', 'uncertain_extraction', 'bank_account_missing', 'ifsc_missing_or_invalid']) assert.ok(result.issues.includes(issue));
   assert.equal(result.status, 'needs_review');
   assert.throws(() => validateExtraction({ ...extracted, pan: 1234 }));
 });
@@ -118,11 +119,67 @@ test('extraction saves private fields server-side and returns only advisory chec
   const response = await send();
   assert.equal(response.status, 200);
   const result = await response.json();
-  assert.equal(result.checks.identityVerified, false);
-  assert.equal(result.checks.fieldsConsistent, true);
+  assert.deepEqual(result, { enabled: true, status: 'processed' });
   assert.equal(JSON.stringify(result).includes('Individual Holder'), false);
   assert.equal(stored.owner_id, uid);
   assert.equal(stored.extracted.holder_name, 'Individual Holder');
   assert.equal((await send()).status, 200);
   assert.equal(providerCalls, 1, 'unchanged document reuses the saved extraction');
+});
+
+test('upload hides the decision and the final submission rejects an electricity bill in the PAN slot', async t => {
+  process.env.KYC_EXTRACTION_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'private-test-key';
+  const uid = randomUUID();
+  const docs = ['pan', 'cheque', 'address'].map(kind => ({ id: randomUUID(), owner_id: uid, kind, path: `${uid}/${kind}.pdf` }));
+  const profile = { id: uid, role: 'owner', status: 'draft', pan, gstin: '', business_name: 'Test Business' };
+  const claims = Buffer.from(JSON.stringify({ sub: uid, session_id: randomUUID() })).toString('base64url');
+  const request = (route, body = {}) => new Request(`http://localhost/api/${route}`, {
+    method: 'POST', headers: { authorization: `Bearer e30.${claims}.signature` }, body: JSON.stringify(body),
+  });
+  let stored;
+  let corrections = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const { pathname, hostname, searchParams } = new URL(url);
+    if (hostname === 'api.openai.com') return output({ ...extracted, document_type: 'electricity_bill', pan: null, address: 'Test Address' });
+    if (pathname === '/auth/v1/user') return Response.json({ id: uid });
+    if (pathname === '/rest/v1/profiles') return Response.json([profile]);
+    if (pathname === '/rest/v1/rpc/rigr_session_deadline') return Response.json('2099-01-01T00:00:00Z');
+    if (pathname === '/rest/v1/kyc_documents') {
+      const id = searchParams.get('id');
+      return Response.json(id ? docs.filter(doc => id === `eq.${doc.id}`) : docs);
+    }
+    if (pathname.startsWith('/storage/v1/object/')) return new Response(pdf);
+    if (pathname === '/rest/v1/rpc/reserve_kyc_extraction') return Response.json(true);
+    if (pathname === '/rest/v1/kyc_document_extractions') {
+      if (options.method === 'POST') { stored = JSON.parse(options.body); return new Response(null, { status: 201 }); }
+      if (searchParams.has('document_id')) return Response.json(stored ? [stored] : []);
+      return Response.json(stored ? [stored, ...docs.slice(1).map(doc => ({
+        document_id: doc.id, source_path: doc.path, extracted: { ...extracted,
+          ...(doc.kind === 'address' ? { document_type: 'electricity_bill', address: 'Test Address' }
+            : { document_type: 'bank', account_number: '1234567890', ifsc: 'TEST0001234' }) },
+      }))] : []);
+    }
+    if (pathname === '/rest/v1/rpc/decide_vendor_registration') {
+      corrections++;
+      const body = JSON.parse(options.body);
+      assert.equal(body.p_owner, uid);
+      assert.match(body.p_reasons.join(' '), /PAN card upload looks like an electricity bill/);
+      return Response.json({ mode: 'rejected', reason: body.p_reasons.join(' '), reasons: body.p_reasons });
+    }
+    throw new Error(`Unexpected request to ${pathname}`);
+  });
+
+  const unchecked = await submit(request('verify-kyc'));
+  assert.equal(unchecked.status, 503);
+  assert.match((await unchecked.json()).error, /Document checks are temporarily unavailable/);
+  const upload = await POST(request('extract-kyc', { documentId: docs[0].id }));
+  assert.equal(upload.status, 200);
+  assert.deepEqual(await upload.json(), { enabled: true, status: 'processed' });
+  const response = await submit(request('verify-kyc'));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.rejected, true);
+  assert.equal(result.pending, false);
+  assert.equal(corrections, 1);
 });

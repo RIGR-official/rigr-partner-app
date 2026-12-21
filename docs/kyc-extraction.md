@@ -1,6 +1,8 @@
-# Vendor document extraction
+# Vendor document verification
 
-Apply `supabase/migrations/20261219140000_kyc_document_extraction.sql` before enabling extraction. Configure these server environment variables locally and in Vercel:
+Apply `20261219140000_kyc_document_extraction.sql`, `20261222130000_vendor_verification_workflow.sql`, and `20261222132000_vendor_registration_final_decision.sql` in migration order, after their existing schema prerequisites. The latest submission route uses `decide_vendor_registration`.
+
+Configure the server in Vercel and on the local test server.
 
 ```dotenv
 KYC_EXTRACTION_ENABLED=true
@@ -9,14 +11,10 @@ OPENAI_API_KEY=<server-only key>
 GSTINAPI_KEY=<server-only GST verification key>
 ```
 
-Restart the local server or redeploy after configuration changes. Extraction is disabled by default so installations without the migration keep manual registration working.
+Each registration PDF, JPG, PNG or WebP file is limited to 1 MB. Selecting a file saves it in private Supabase Storage and starts authenticated OpenAI extraction. Extraction reads document type, visible fields and visible issues such as covered information, missing pages and explicit specimen markings. The prompt applies checks appropriate to the document type. Missing fields remain null. The response to the browser has processing status only. Private extraction results are bound to the file path and extraction version, so a replacement requires fresh results.
 
-On final submission, uploaded PAN, GST, bank and address documents are processed through authenticated `/api/extract-kyc` requests, two at a time. Files must belong to the current registering vendor, match an allowed file signature, and be at most 5 MB. The backend downloads private files and sends them directly to OpenAI with `store: false`. Missing fields remain null. Unchanged bytes and model reuse the stored result. A PostgreSQL limiter permits at most 12 new extraction attempts per vendor per hour.
+GST prechecks can run alongside extraction when the vendor enters a GSTIN. If the vendor uploads a GST certificate with its input blank, the app gets the GSTIN from that certificate after extraction and checks it using GSTINAPI. Results are cached privately for ten minutes. For non-GST registration the app compares PAN, bank proof and address proof. PAN and bank details are compared across documents, without a PAN or bank API. This workflow checks consistency and visible document quality. Issuer authenticity and bank account control require independent evidence.
 
-Extracted fields and advisory checks are stored in `kyc_document_extractions`; only the server can write them, and only MFA-authenticated review staff can read them. Staff can open **Document extraction checks** in Owner approvals. Replacement documents without matching results require manual review.
+The first completed submission returns one acceptance or rejection. Acceptance gives the vendor access immediately. Rejection records the reasons and creates one in-app notification. An approved Meta utility template with one body variable can also send that reason using `WHATSAPP_REGISTRATION_CORRECTION_TEMPLATE`. Phone push uses the vendor’s existing subscription. When the vendor changes the same rejected application and resubmits, it enters the staff review queue. Background extraction on replacement files is advisory for staff. A provider outage keeps the application saved for retry.
 
-PAN numbers are compared to the registration PAN. PAN-holder names are deliberately not compared to business trade names. GST documents are compared to the entered GSTIN and its embedded PAN. Live GST checks remain in `/api/verify-kyc` and reject inactive registrations. Extraction failures and all uncertain, bank, address and identity checks remain manual; no extraction result automatically approves an account.
-
-Standalone PAN verification is **not connected yet**. A PAN verification provider, documented response contract and server key are required. A matching PAN inside a GSTIN is not independent identity verification. Bank verification is also pending a provider. Do not label these checks as verified.
-
-No real vendor documents are uploaded by the tests. Run the KYC tests with `node --test tests/kyc-extraction.test.js`; set `RIGR_PGLITE_MODULE` to an installed PGlite module to run the isolated database policy and rate-limit test.
+The backend applies these rules to self-service registration. Staff-created registrations retain their existing controls. Run the verification suites with `node --test tests/vendor-verification.test.js tests/gst-verification.test.js tests/kyc-extraction.test.js`. Set `RIGR_PGLITE_MODULE` to a local PGlite installation to run the isolated migration tests in `tests/vendor-verification-db.test.js`.

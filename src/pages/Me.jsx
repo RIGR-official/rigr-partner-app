@@ -203,7 +203,10 @@ export default function Me() {
             <div className="me-note-list">
               {displayNotes.map((n) => {
                 const latestKind = n.digest ? n.latest_kind : n.kind;
-                const target = n.ref_id && (latestKind === 'reply' || latestKind === 'mention') ? `/app/community/t/${n.ref_id}` : latestKind?.startsWith('request_') ? '/app/parking' : '/app/equipment';
+                let target = '/app/equipment';
+                if (n.ref_id && ['reply', 'mention'].includes(latestKind)) target = `/app/community/t/${n.ref_id}`;
+                if (latestKind?.startsWith('request_')) target = '/app/parking';
+                if (latestKind === 'registration_correction') target = '/register';
                 const params = new URLSearchParams({ notification: n.digest ? (n.items[0]?.id || n.id) : n.id });
                 if (n.ref_id) params.set('notification_ref', n.ref_id);
                 if (n.message_id) params.set('notification_message', n.message_id);
@@ -219,7 +222,7 @@ export default function Me() {
                   }}
                 >
                   <span className="me-note-dot">●</span>
-                  <span className="me-note-body"><strong>{n.digest ? `${n.items.length} new chat notification${n.items.length === 1 ? '' : 's'}` : n.text}</strong><small>{n.digest ? 'Chat updates' : n.kind || 'RIGR update'}</small></span>
+                  <span className="me-note-body"><strong>{n.digest ? `${n.items.length} new chat notification${n.items.length === 1 ? '' : 's'}` : n.text}</strong><small>{n.digest ? 'Chat updates' : n.kind === 'registration_correction' ? 'Registration update' : n.kind || 'RIGR update'}</small></span>
                   <span className="me-note-time"><time dateTime={n.created_at}>{notificationTime(n.created_at)}</time></span>
                 </Link>
                 <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.digest ? 'chat updates' : n.text}`} disabled={clearing} onClick={() => clearNotifications(n.digest ? n.items.map((item) => item.id) : n.id)}>Clear</button>
