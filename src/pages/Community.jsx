@@ -95,6 +95,41 @@ function useAuthors() {
 }
 
 // ------------------------------------------------------------------ composer
+function ComposerDock({ children }) {
+  const dockRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    const viewport = window.visualViewport;
+    if (!viewport) return undefined;
+
+    let frame = null;
+    const update = () => {
+      frame = null;
+      // The mobile keyboard can resize and pan the visual viewport without resizing the page.
+      const hiddenBottom = document.documentElement.clientHeight - viewport.height - viewport.offsetTop;
+      dock.style.setProperty('--composer-viewport-bottom', `${Math.max(0, hiddenBottom)}px`);
+    };
+    const scheduleUpdate = () => {
+      if (frame === null) frame = window.requestAnimationFrame(update);
+    };
+
+    update();
+    viewport.addEventListener('resize', scheduleUpdate);
+    viewport.addEventListener('scroll', scheduleUpdate);
+    window.addEventListener('resize', scheduleUpdate);
+    return () => {
+      viewport.removeEventListener('resize', scheduleUpdate);
+      viewport.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  // The page's entrance animation transforms its contents, including fixed descendants.
+  return createPortal(<div ref={dockRef} className="tw-composer-dock">{children}</div>, document.body);
+}
+
 // The server moderates the message before saving or delivering it.
 function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors, selfId, participantIds = null }) {
   useLang();
@@ -579,9 +614,9 @@ export function ChannelEntry() {
         {error ? <><span role="alert">{error}</span><button type="button" className="btn small" onClick={() => setAttempt((n) => n + 1)}>Try again</button></> : <><Spinner /><span>Opening chat…</span></>}
       </div>}
       {empty && roomId === 'general' && MACHINE_CHANNELS.includes(title) && (
-        <div className="tw-composer-dock">
+        <ComposerDock>
           <Composer authors={authors} selfId={profile.id} onSend={send} />
-        </div>
+        </ComposerDock>
       )}
     </div>
   );
@@ -1065,7 +1100,7 @@ function Thread() {
           )}
         </div>
       )}
-      <div className="tw-composer-dock">
+      <ComposerDock>
         {muted ? (
           <div className="card small muted center" style={{ margin: 0, padding: '.75rem' }}>
             Replies are muted for this post.
@@ -1073,7 +1108,7 @@ function Thread() {
         ) : (
           <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo} onCancel={() => setReplyTo(null)} />
         )}
-      </div>
+      </ComposerDock>
     </div>
   );
 }
