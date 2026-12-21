@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { STRICT_CHAT_POLICY } from './_chatModerationPrompt.js';
 import { hasWrittenNumber, hasNumberSounds, hasImplicitValueRequest } from './_numberWordPolicy.js';
 import { hasCompanyName, needsCompanyNameReview } from './_companyNamePolicy.js';
+import { casualChatMentions } from './_casualChat.js';
 import { normalize, digitView, findLinks, hasPersonalInfo, hasSensitiveLocation, hasSensitivePricing } from '../shared/normalize.js';
 import { env, sbAdmin } from './_lib.js';
 import { hasIndianGeography } from './_indiaLocationPolicy.js';
@@ -277,7 +278,12 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   });
   if (/\S+@\S+\.\S+|\b(?:gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\.|dot|\s)\s*com\b/i.test(cleaned)) local.push('email');
   if (hasPersonalInfo(digits) && !local.includes('email')) local.push('phone_number');
-  if (asksForLocation(text) || hasSensitiveLocation(cleaned) || hasIndianGeography(cleaned, text) || ADDRESS_NUMBER.test(cleaned) || SECTOR_LOCATION.test(cleaned) || DISGUISED_POLICY_WORD.test(text) || PROXIMITY_LANDMARK.test(cleaned)) local.push('location_address');
+  // A recognized conversational clause gives words such as "gaya" their
+  // grammatical meaning. Keep explicit location checks on the original text.
+  const casualMentions = casualChatMentions(text);
+  const placeText = casualMentions ?? text;
+  const placeCleaned = casualMentions == null ? cleaned : normalize(placeText);
+  if (asksForLocation(text) || hasSensitiveLocation(placeCleaned) || hasIndianGeography(placeCleaned, placeText) || ADDRESS_NUMBER.test(cleaned) || SECTOR_LOCATION.test(cleaned) || DISGUISED_POLICY_WORD.test(text) || PROXIMITY_LANDMARK.test(cleaned)) local.push('location_address');
   if (hasSensitivePricing(cleaned, recent)) local.push('rates');
   if (hasWrittenNumber(text) || hasNumberSounds(text, recent) || hasImplicitValueRequest(text)) local.push('rates');
   if (hasCompanyName(text)) local.push('company_name');
@@ -291,6 +297,7 @@ export async function moderate(raw, recent = [], context = '', recentFlags = 0) 
   });
   // The normal path should be completely local. Do not spend an OpenAI call
   // on a short, plain-text message with no policy or harmful-content signal.
+  if (casualMentions != null) return allow;
   const companyReview = needsCompanyNameReview(text);
   if (!companyReview && isClearlyLowRisk(text, recent)) return allow;
   const payload = {

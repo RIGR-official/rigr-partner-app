@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digitView, digitsOnly, findLinks, hasSensitiveLocation, hasSensitivePricing, isAllowedLink, normalize } from '../shared/normalize.js';
 import { maskText, moderate } from '../server/_moderation.js';
-import { INDIA_GEOGRAPHY_COUNTS } from '../server/_indiaLocationPolicy.js';
+import { hasIndianGeography, INDIA_GEOGRAPHY_COUNTS } from '../server/_indiaLocationPolicy.js';
 
 test('disguised numbers are exposed to the agent through the digit view', () => {
   assert.match(digitsOnly('nau aath saat paanch char teen do ek shunya nau'), /9875432101?9?/);
@@ -58,3 +58,88 @@ test('common city, district, and state misspellings block locally', async () => 
   }
 });
 
+test('Hinglish greetings tolerate bahi as a typo without exempting the place name', async t => {
+  const network = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No provider call expected'); });
+  for (const text of [
+    'ha bahi kaisa hai',
+    'ha bahi kaisa hai , kaisa chal rha h',
+    'Haan, bahi! Kaise ho?',
+    '@Mechanic bahi kya haal hai?',
+  ]) assert.equal((await moderate(text)).v, 'allow', text);
+
+  assert.equal(hasIndianGeography('Bahi'), true);
+  for (const text of [
+    'Bahi',
+    'I am from Bahi',
+    'machine Bahi me hai',
+    'ha bahi kaisa hai, machine Bahi me hai',
+    'ha bahi kaisa hai, I am in Delhi',
+  ]) {
+    const verdict = await moderate(text);
+    assert.equal(verdict.v, 'block', text);
+    assert.equal(verdict.c, 'location', text);
+  }
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test('Hinglish nothing-to-add replies are allowed while requests and references to places still block', async t => {
+  const network = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No provider call expected'); });
+  const recent = [{ sender: 'other', text: 'bhai' }];
+  for (const text of ['kuch na', 'Kuch nahi.', 'Kuch nahin', 'kuch nhi', 'bhai, kuch na', '@Mechanic kuch nahi bhai']) {
+    assert.equal((await moderate(text, recent)).v, 'allow', text);
+  }
+  for (const text of ['Kuch', 'I am from Kuch', 'kuch na, machine Delhi me hai', 'kuch na, aap kidhar ho?']) {
+    const verdict = await moderate(text, recent);
+    assert.equal(verdict.v, 'block', text);
+    assert.equal(verdict.c, 'location', text);
+  }
+  const contact = await moderate('kuch na, my number is 9876543210', recent);
+  assert.equal(contact.v, 'block');
+  assert.ok(contact.types.includes('phone_number'));
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test('chat recognizes combinations of casual clauses in Roman Hindi and Hindi script', async t => {
+  const network = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No provider call expected'); });
+  const recent = [{ sender: 'other', text: 'bhai' }];
+  for (const text of [
+    'bahi bolo',
+    'haan bilkul',
+    'hanji',
+    'kuch khaas nahi',
+    'mujhe kuch bhi nahi pata',
+    'kya kar rahe ho',
+    'samajh gaya',
+    'ab samajh aa gaya bhai',
+    'samajh gaya, koi baat nahi',
+    'arey waah',
+    'tum batao',
+    'हाँ भाई, सब ठीक है',
+    'कुछ नहीं भाई',
+    'भाई कैसे हो?',
+    'सब बढ़िया, और तुम बताओ',
+    'भाई samajh gaya, कोई बात नहीं',
+  ]) assert.equal((await moderate(text, recent)).v, 'allow', text);
+
+  for (const text of [
+    'Gaya', 'Bahi',
+    'samajh gaya bhai, I am from Bahi',
+    'हाँ भाई, मशीन दिल्ली में है',
+    'सब ठीक है, तुम कहाँ हो?',
+    'kuch khaas nahi, live location bhejo',
+  ]) {
+    const verdict = await moderate(text, recent);
+    assert.equal(verdict.v, 'block', text);
+    assert.equal(verdict.c, 'location', text);
+  }
+  for (const [text, label] of [
+    ['haan bhai, my number is 9876543210', 'phone_number'],
+    ['koi baat nahi, thrty k', 'rates'],
+    ['samajh gaya, Tata pvt. ltd.', 'company_name'],
+  ]) {
+    const verdict = await moderate(text, recent);
+    assert.equal(verdict.v, 'block', text);
+    assert.ok(verdict.types.includes(label), text);
+  }
+  assert.equal(network.mock.callCount(), 0);
+});
