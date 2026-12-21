@@ -130,7 +130,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       setAlias((current) => offers?.some((item) => item.alias === current) ? current : '');
       const confirmed = offers?.find((item) => item.status === 'taken');
       if (confirmed) { setConfirmedAlias(confirmed.alias); setAlias(confirmed.alias); }
-    } catch (err) { setError(err.message || 'Could not load available usernames. Please retry.'); }
+      return offers || [];
+    } catch (err) {
+      setError(err.message || 'Could not load available usernames. Please retry.');
+      return null;
+    }
     finally { setAliasLoading(false); }
   };
   useEffect(() => {
@@ -139,14 +143,32 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const confirmAlias = async () => {
     if (confirmedAlias) { setStep(4); return; }
     if (!alias || busy || aliasLoading) return;
+    const offer = aliasOffers.find((item) => item.alias === alias && item.status === 'held');
+    if (!offer) return;
     setBusy(true); setError('');
     try {
-      await db.rpc('claim_alias_by_name', { p_alias: alias });
-      setConfirmedAlias(alias);
+      let name = offer.alias;
+      if (db.mode === 'demo') await db.rpc('choose_alias', { pick: offer.id });
+      else name = await db.rpc('confirm_registration_alias', { p_offer: offer.id });
+      setAlias(name);
+      setConfirmedAlias(name);
       setStep(4);
     } catch (err) {
+      if (err.code === 'PGRST202') {
+        setError('Username confirmation is temporarily unavailable. Please try again shortly.');
+        return;
+      }
+      if (err.code === 'PT409') {
+        const refreshed = await loadAliases();
+        if (refreshed?.some((item) => item.status === 'taken')) { setStep(4); return; }
+        if (refreshed) {
+          setAlias('');
+          setAliasSearch('');
+          setError('Your username offers were refreshed. Choose a name from the updated list.');
+        }
+        return;
+      }
       setError(err.message || 'Could not reserve your username. Please retry.');
-      await loadAliases();
     } finally { setBusy(false); }
   };
   const [createdSession, setCreatedSession] = useState(initialSession || null);
