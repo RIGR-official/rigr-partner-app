@@ -9,7 +9,7 @@ test('company identifiers, legal forms and disguised names block locally', async
     'Tata pvt. ltd.', 'TATA', 'RIGR', 'Taata', 'Tataa', 'R1GR', 'Reegar', 'R I G R',
     'T.A.T.A', 'T@t@', 'T4T4', 'ta ta', 'ta\u200bta', 'UnknownWorks private limited',
     'Acme p.v.t. l.t.d.', 'g00gle', 'goolge', 'googal', 'T.C.S', 'mahin dra', 'mahindar',
-    'JCB3DX', 'CAT320', 'My Sany tipper needs service', 'टाटा', 'টাটা', 'ટાટા',
+    'JCB Pvt. Ltd.', 'JCB3DX', 'CAT320', 'My Sany tipper needs service', 'टाटा', 'টাটা', 'ટાટા',
     'ਟਾਟਾ', 'டாடா', 'టాటా', 'ಟಾಟಾ', 'ടാറ്റ', 'my company is ExampleWorks',
   ]) {
     assert.equal(hasCompanyName(text), true, text);
@@ -29,6 +29,16 @@ test('ordinary technical words and genuine in-app aliases are not treated as com
     assert.equal(hasCompanyName(text), false, text);
     assert.equal(needsCompanyNameReview(text), false, text);
   }
+});
+
+test('JCB passes as an equipment term while separate location and company rules still apply', async t => {
+  const provider = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No AI expected'); });
+  for (const text of ['JCB', 'are koi bta sakta hai kya ki ye jcb ka engine kaise theek hoga']) {
+    assert.equal((await moderate(text)).v, 'allow', text);
+  }
+  assert.ok((await moderate('Bhai JCB कहाँ खड़ी है?')).types.includes('location_address'));
+  assert.ok((await moderate('JCB Pvt. Ltd.')).types.includes('company_name'));
+  assert.equal(provider.mock.callCount(), 0);
 });
 
 test('businesses with sector descriptors, prefixes, legal variants and regional spellings block locally', async t => {
