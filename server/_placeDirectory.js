@@ -30,7 +30,7 @@ function namesFor(word) {
 // Many villages share names with normal English, Hindi and Hinglish words.
 // Only suppress single-word collisions. "Green Park" still matches as a phrase.
 const common = new Set((
-  'the are need do than any sure has can had how did does put got get let use more for there their under over along ' +
+  'the are need do than any some sure has can had how did does put got get let use more for there their under over along ' +
   'been from change check with must this that about will what when nice done made thing make after before around ' +
   'hello hey good fine thank thanks okay please help sir yes not new old well morning night day now out all ' +
   'kya aap hai hain karo karna kar karte bhai bhaiya badhiya badiya thik theek kam kaam hume mera meri mein mai ' +
