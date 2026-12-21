@@ -7,6 +7,8 @@ import { normMobile, validGstin } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
+import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
+import { requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
@@ -240,7 +242,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const visibleAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
     .filter((item) => item.toLowerCase().includes(aliasQuery))
     .slice(0, ALIAS_DISPLAY_LIMIT);
-  const requiredDocKinds = f.gst_choice === 'have' ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
+  const requiredDocKinds = requiredRegistrationDocuments(f.gst_choice === 'have');
   const hasFile = (kind) => kind === 'address' ? (Array.isArray(files[kind]) ? files[kind].length > 0 : !!files[kind]) : !!files[kind];
   const requiredDocsReady = requiredDocKinds.every(hasFile);
   return (
@@ -264,33 +266,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
             <h1>Business documents</h1>
             <p className="muted">Add one file for each item. Files stay on this page until you submit the final application.</p>
             <p className="small muted">Uploaded documents may be processed by automated extraction services to read and cross-check their fields, as described in the <Link to="/privacy" target="_blank">Privacy policy</Link>. Final approval remains with RIGR.</p>
-            {DOCS.map(([kind, label]) => {
-              const file = files[kind];
-              const action = file ? 'Replace' : 'Upload';
-              const required = requiredDocKinds.includes(kind);
-              return (
-                <div key={kind} className={`reg-doc-card ${file ? 'ok' : ''} ${kind === 'gst' ? 'gst-doc-card' : ''}`}>
-                  <div className="reg-doc-details">
-                    <strong>{label} {required ? <span className="required-mark">*</span> : <span className="optional-mark">(Optional)</span>}</strong>
-                    {kind === 'gst' && <div className="gst-inline-choice">
-                      <span>{f.gst_choice === 'have' ? 'I Have GST' : 'I Don’t Have GST'}</span>
-                      <button type="button" className={`gst-switch ${f.gst_choice === 'have' ? 'is-on' : ''}`} role="switch" aria-checked={f.gst_choice === 'have'} aria-label="Toggle GST registration" onClick={() => setF((current) => ({ ...current, gst_choice: current.gst_choice === 'have' ? 'none' : 'have', ...(current.gst_choice === 'have' ? { gstin: '' } : {}) }))}><span aria-hidden="true" /></button>
-                    </div>}
-                    {kind === 'address' && <small className="reg-doc-help">Upload any one: Electricity Bill, Rent Agreement, or MSME Certificate.</small>}
-                    <div className="small muted">{kind === 'address' && Array.isArray(files[kind]) ? (files[kind].map((item) => item.name).join(', ') || 'Not selected') : file?.name || 'Not selected'}</div>
-                  </div>
-                  {kind === 'gst' && f.gst_choice === 'none' ? <span className="gst-not-registered">Not registered</span> : <label className="btn small reg-doc-upload">
-                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
-                      {action}
-                      <input className="sr" type="file" multiple={kind === 'address'} accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
-                        const selected = [...(event.currentTarget.files || [])];
-                        if (selected.length) setFiles((current) => ({ ...current, [kind]: kind === 'address' ? selected.slice(0, 3) : selected[0] }));
-                        event.currentTarget.value = '';
-                      }} />
-                    </label>}
-                </div>
-              );
-            })}
+            <RegistrationDocuments files={files} setFiles={setFiles} hasGst={f.gst_choice === 'have'} onError={setError}
+              onToggleGst={() => setF(current => ({ ...current, gst_choice: current.gst_choice === 'have' ? 'none' : 'have', ...(current.gst_choice === 'have' ? { gstin: '' } : {}) }))} />
             <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!requiredDocsReady} onClick={() => setStep(3)}>Next Page</button></div>
           </section>
         )}

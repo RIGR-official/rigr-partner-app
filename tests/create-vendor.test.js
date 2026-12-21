@@ -12,12 +12,12 @@ const sessionId = 'a0000000-0000-0000-0000-000000000004';
 const jwt = (sub, aal) => `e30.${Buffer.from(JSON.stringify({ sub, aal, session_id: sessionId })).toString('base64url')}.signature`;
 const json = (value, status = 200) => Response.json(value, { status });
 
-async function submit({ parsed = false, aal = 'aal2' } = {}) {
-  const request = Object.assign(Readable.from(parsed ? [] : [Buffer.from(JSON.stringify(registration))]), {
+async function submit({ parsed = false, aal = 'aal2', payload = registration } = {}) {
+  const request = Object.assign(Readable.from(parsed ? [] : [Buffer.from(JSON.stringify(payload))]), {
     method: 'POST',
     url: '/api/create-vendor?route=create-vendor',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt(staffId, aal)}` },
-    ...(parsed ? { body: registration } : {}),
+    ...(parsed ? { body: payload } : {}),
   });
   const headers = new Headers();
   let output;
@@ -40,6 +40,10 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
   let authUser;
   let duplicateMobile = false;
   let profileFailure = false;
+  let documents = [];
+  let unreadable = false;
+  let invalidFile = false;
+  let oversizedFile = false;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const { pathname } = new URL(input);
     const method = init.method || 'GET';
@@ -68,7 +72,15 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     }
     if (pathname === '/rest/v1/profiles' && method === 'GET') {
       if (new URL(input).searchParams.has('mobile')) return json(duplicateMobile ? { id: vendorId } : null);
+      if (new URL(input).searchParams.get('id') === `eq.${vendorId}`) return json(profile || null);
       return json([{ id: staffId, role, status: 'approved' }]);
+    }
+    if (pathname === '/rest/v1/kyc_documents') return json(documents);
+    if (pathname.startsWith('/storage/v1/object/')) {
+      if (unreadable) return json({ message: 'Missing file' }, 404);
+      if (invalidFile) return new Response('This is not a document');
+      if (oversizedFile) return new Response(Buffer.alloc(5 * 1024 * 1024 + 1));
+      return new Response(Buffer.from('%PDF-1.7\nTest document'));
     }
     if (pathname === '/rest/v1/profiles' && method === 'POST') {
       if (profileFailure) return json({ code: '23505' }, 409);
@@ -98,7 +110,32 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     const result = await submit({ parsed: staffRole === 'super_admin' });
     assert.equal(result.status, 200);
     assert.equal(result.output.id, vendorId);
+    assert.equal(profile.status, 'draft');
+    const complete = () => submit({ payload: { action: 'complete', vendorId } });
+    documents = [];
+    assert.equal((await complete()).status, 400);
+    assert.equal(profile.status, 'draft');
+    documents = ['pan', 'cheque'].map(kind => ({ kind, path: `${vendorId}/${kind}.pdf` }));
+    assert.equal((await complete()).status, 400, 'address proof is required without GST');
+    documents.push({ kind: 'address', path: `${vendorId}/address.pdf` });
+    unreadable = true;
+    assert.equal((await complete()).status, 400, 'stored document records require actual readable files');
+    unreadable = false;
+    invalidFile = true;
+    assert.equal((await complete()).status, 400, 'unsupported file contents cannot activate an account');
+    invalidFile = false;
+    oversizedFile = true;
+    assert.equal((await complete()).status, 400, 'oversized files cannot activate an account');
+    oversizedFile = false;
+    profile.created_by = vendorId;
+    assert.equal((await complete()).status, 403, 'staff cannot complete another creator’s draft');
+    profile.created_by = staffId;
+    profile.gstin = '07AAAPA1234A1Z5';
+    assert.equal((await complete()).status, 400, 'a GST certificate is required with GST');
+    documents.push({ kind: 'gst', path: `${vendorId}/gst.pdf` });
+    assert.equal((await complete()).status, 200);
     assert.equal(profile.status, 'approved');
+    assert.equal((await complete()).status, 200, 'completion can be retried');
     assert.equal(profile.alias_id, aliasId);
     assert.equal(profile.mobile, '919876543210');
     assert.equal(profile.email, registration.email || null);
