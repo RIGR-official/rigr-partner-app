@@ -112,6 +112,7 @@ For integration work, copy [.env.example](.env.example) to `.env` and supply dev
 
 1. **Supabase** (create project, region Mumbai):
    - Run `supabase/schema.sql` in the SQL Editor.
+   - Apply `supabase/migrations/20261222120000_batch_community_send.sql` before starting the app so the community send functions are installed.
    - For existing projects, run every file in `supabase/migrations/` in filename order. These migrations include manual registration and machine review, staff notifications and sessions, reply notification targets and the notification outbox, staff/vendor mobile requirements, vendor mobile authentication, and machine administrative disable controls.
    - Run `supabase/seed_nicknames.sql` once to seed the 40,000 community aliases.
    - **Authentication > Providers:** Disable "Allow new users to sign up" (accounts are created server-side) and enable TOTP MFA for staff.

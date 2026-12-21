@@ -235,7 +235,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           <span className="pull-refresh-spinner" aria-hidden="true" />
           <b>{t('You')}</b>
           {outgoing.replyTo && <span>{t('Replying to')} <b data-no-translate>@{outgoing.replyTo.alias}</b></span>}
-          <span>{t('Sending')}…</span>
+          <span>{t('Checking…')}</span>
         </div>
         <div data-no-translate>
           {outgoing.title && <strong>{outgoing.title}</strong>}
