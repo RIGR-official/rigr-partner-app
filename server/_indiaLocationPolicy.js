@@ -1,5 +1,6 @@
 import { INDIAN_STATES, INDIAN_DISTRICTS, INDIAN_MAIN_CITIES } from '../shared/indiaGeography.js';
 import { hasDirectoryPlace, isCommonChatWord } from './_placeDirectory.js';
+import { hasPlaceContext, isOrdinaryChatVocabulary } from './_chatVocabulary.js';
 
 const escapeTerm = (term) => String(term)
   .normalize('NFKC')
@@ -51,9 +52,11 @@ function withinEditDistance(a, b, max) {
 }
 
 function hasMisspelledGeographyWord(value) {
-  const words = value.toLocaleLowerCase('en-IN').match(/[\p{L}]{4,}/gu) || [];
-  return words.some((word) => {
-    if (isCommonChatWord(word)) return false;
+  const words = value.toLocaleLowerCase('en-IN').match(/[\p{L}\p{M}]+/gu) || [];
+  return words.some((word, index) => {
+    if (word.length < 4 || isCommonChatWord(word)) return false;
+    if (isOrdinaryChatVocabulary(word) &&
+      !hasPlaceContext(words.slice(Math.max(0, index - 4), index).join(' '), words.slice(index + 1, index + 4).join(' '))) return false;
     const max = word.length >= 8 ? 2 : 1;
     for (let length = word.length - max; length <= word.length + max; length++) {
       const candidates = typoCandidates.get(`${word[0]}:${length}`) || [];

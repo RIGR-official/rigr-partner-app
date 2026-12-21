@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { BUCKETS, MAGIC, MAX_WORDS, placeBucket, placeKey } from './_placeKeys.js';
+import { hasPlaceContext, isOrdinaryChatVocabulary } from './_chatVocabulary.js';
 
 // Do not pay the directory's memory/startup cost on non-chat API calls.
 let directory;
@@ -30,7 +31,7 @@ function namesFor(word) {
 // Many villages share names with normal English, Hindi and Hinglish words.
 // Only suppress single-word collisions. "Green Park" still matches as a phrase.
 const common = new Set((
-  'the are need do than any sure has can had how did does put got get let use more for there their under over along ' +
+  'the are need do than any some sure has can had how did does put got get let use more for there their under over along ' +
   'been from change check with must this that about will what when nice done made thing make after before around ' +
   'hello hey good fine thank thanks okay please help sir yes not new old well morning night day now out all ' +
   'kya aap hai hain karo karna kar karte bhai bhaiya badhiya badiya thik theek kam kaam hume mera meri mein mai ' +
@@ -57,8 +58,11 @@ export function hasDirectoryPlace(text) {
     if (!word) continue;
     const names = namesFor(word);
     const contextual = beforePlace.has(words[i - 1]) || afterPlace.has(words[i + 1]);
-    if (names.has(word) && !isCommonChatWord(word) &&
-        (word.length >= 4 || contextual || (word.length >= 3 && words.length === 1))) return true;
+    if (names.has(word) && !isCommonChatWord(word)) {
+      if (isOrdinaryChatVocabulary(word)) {
+        if (hasPlaceContext(words.slice(Math.max(0, i - 4), i).join(' '), words.slice(i + 1, i + 4).join(' '))) return true;
+      } else if (word.length >= 4 || contextual || (word.length >= 3 && words.length === 1)) return true;
+    }
     let phrase = word;
     for (let j = i + 1; j < words.length && j < i + MAX_WORDS; j++) {
       phrase += ' ' + words[j];

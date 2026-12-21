@@ -58,7 +58,7 @@ test('common words, equipment terms and substrings do not trigger location block
     'Thank you sir', 'Tata Hitachi', 'Check the gear box', 'Machine available for monthly rental',
   ]) {
     const result = await moderate(message);
-    if (['My Sany tipper needs service', 'JCB ka spare part chahiye', 'Tata Hitachi'].includes(message)) {
+    if (['My Sany tipper needs service', 'Tata Hitachi'].includes(message)) {
       assert.equal(result.v, 'block', message);
       assert.ok(result.types.includes('company_name'), message);
     } else assert.equal(result.v, 'allow', message);

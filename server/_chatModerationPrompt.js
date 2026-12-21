@@ -66,6 +66,10 @@ export const STRICT_CHAT_POLICY =
 "7. COMPANY / BUSINESS / EMPLOYER NAME SHARING\n" +
 "- Any company name, business name, shop name, startup name, organization\n" +
 "  name, or employer name that the user shares about themselves or others\n" +
+"- Generic employment descriptions are allowed under this rule. \"I am a developer\",\n" +
+"  \"I work for a startup\", and \"my colleague is scrolling reels\" do not identify an employer.\n" +
+"  Use company_name only when the text identifies or solicits an identifiable business or employer,\n" +
+"  or promotes a specific business or service. Continue to evaluate all other categories independently.\n" +
 "- Statements like \"I work at ___\", \"my company is ___\", \"I own ___\",\n" +
 "  \"my office is ___\", \"I am from ___ company\", \"our firm/agency/shop ___\"\n" +
 "- Job title combined with a company name (\"manager at ___\")\n" +
