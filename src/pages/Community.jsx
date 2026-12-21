@@ -729,7 +729,7 @@ function Thread() {
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMoreRef = useRef(null);
   const [open, setOpen] = useState({});
-  const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
+  const [tr, setTr] = useState({}); // { [id]: { source, text, shown, busy } }
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const thread = ths?.[0];
@@ -952,16 +952,23 @@ function Thread() {
 
   const toggleTranslate = async (id, raw) => {
     const cur = tr[id];
-    if (cur?.text) { setTr((s) => ({ ...s, [id]: { ...cur, shown: !cur.shown } })); return; }
+    if (cur?.source === raw) {
+      if (cur.busy) return;
+      if (cur.text) {
+        setTr((s) => ({ ...s, [id]: { ...cur, shown: !cur.shown } }));
+        return;
+      }
+    }
     const isHindi = /[\u0900-\u097F]/.test(raw);
     const tl = isHindi ? 'en' : 'hi';
-    setTr((s) => ({ ...s, [id]: { busy: true } }));
+    const pending = { source: raw, busy: true };
+    setTr((s) => ({ ...s, [id]: pending }));
     try {
       const res = await db.callFn('translate', { text: raw, targetLang: tl });
-      const out = res?.text || raw;
-      setTr((s) => ({ ...s, [id]: { text: out, shown: true, busy: false } }));
+      if (typeof res?.text !== 'string' || !res.text.trim()) throw new Error('Translation unavailable');
+      setTr((s) => s[id] === pending ? { ...s, [id]: { source: raw, text: res.text, shown: true } } : s);
     } catch {
-      setTr((s) => ({ ...s, [id]: { busy: false } }));
+      setTr((s) => s[id] === pending ? { ...s, [id]: { source: raw, busy: false } } : s);
       setToast('Could not translate right now.');
     }
   };
@@ -970,6 +977,7 @@ function Thread() {
 
   const renderNode = (m, depth = 0) => {
     const a = authors.byId.get(m.author_id);
+    const translation = tr[m.id]?.source === m.body ? tr[m.id] : null;
     const mine = m.author_id === profile.id;
     const maskedSelf = !!a?.is_staff;
     const kids = tree.get(m.id) || [];
@@ -1007,7 +1015,9 @@ function Thread() {
                 onCancel={() => { setEditingId(null); setEditErr(''); }}
               />
             ) : (
-              <p className="tw-text" data-no-translate>{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
+              <p id={`message-text-${m.id}`} className="tw-text" aria-live="polite" data-no-translate>
+                {translation?.shown ? <span className="tw-translated-text">{translation.text}</span> : m.body}
+              </p>
             )}
             <div className="tw-actions">
               <button type="button" className={`linkbtn helpful-vote ${marked ? 'on' : ''} ${vote?.busy && marked ? 'is-voting' : ''}`} disabled={(!marks && !helpfulError) || vote?.busy} onClick={() => helpfulError ? (setToast('Could not load Helpful votes. Please retry.'), reloadMarks()) : markHelpful(m)} aria-pressed={marked} aria-label={`Helpful, ${helpfulCount} votes`}>
@@ -1015,8 +1025,11 @@ function Thread() {
                 <span>Helpful</span><span key={`${helpfulCount}`} className="helpful-vote-count" aria-live="polite">{helpfulCount}</span>
               </button>
               {depth < 3 && <button className="linkbtn" onClick={() => setReplyTo({ id: m.id, author_id: m.author_id, alias: a?.alias || 'Member' })}>{t('Reply')}</button>}
-              <button className={`linkbtn ${tr[m.id]?.shown ? 'on' : ''}`} disabled={tr[m.id]?.busy} onClick={() => toggleTranslate(m.id, m.body)}>
-                {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
+              <button type="button" className={`linkbtn translate-action ${translation?.shown ? 'on' : ''}`}
+                disabled={translation?.busy} aria-busy={!!translation?.busy}
+                aria-controls={`message-text-${m.id}`} onClick={() => toggleTranslate(m.id, m.body)}>
+                {translation?.busy && <span className="pull-refresh-spinner translate-spinner" aria-hidden="true" />}
+                {t(translation?.busy ? 'Translating…' : translation?.shown ? 'Show original' : 'Translate')}
               </button>
               <MoreMenu>
                 {mine && <button type="button" disabled={editBusy} onClick={() => startEdit(m)}>Edit</button>}
