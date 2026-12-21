@@ -25,3 +25,27 @@ The separate phonetic-number rule catches omitted-vowel forms such as thusnd, th
 `server/_companyNamePolicy.js` blocks known company identifiers, explicit phonetic aliases, separated letters, common leetspeak, legal forms such as pvt/ltd/LLP, and brand/model combinations. Tata and RIGR are included; manufacturer names are no longer exempt merely because the surrounding discussion is technical. Short names use explicit aliases rather than broad fuzzy matching, which would confuse data/Tata and other normal words.
 
 Unfamiliar standalone names, acronyms and short company-looking phrases require the custom classifier even when the generic safety endpoint says SAFE. Common technical vocabulary and in-app aliases are preserved. The prompt explicitly gives the company restriction priority over its older equipment-brand exception. Existing business-category audit storage is reused; no SQL migration is needed. A finite name list and classifier cannot guarantee detection of every company name or invented phonetic spelling.
+
+### Business-name patterns
+
+The [complete server-side dictionary](../server/data/company-name-patterns.js) lists the exact endings, prefixes, abbreviations and regional spellings. It supplies descriptors for matching business names such as `Sharma Solutions`, `Sharma Tech`, and `M/s Sharma`. It does not contain a list of registered businesses.
+
+| Pattern family | Examples |
+|---|---|
+| Legal endings | Private Limited, Pvt. Ltd., LLP, Limited Liability Partnership, Producer Company Limited, Nidhi Limited |
+| Ownership and trading names | & Co., and Sons, Brothers, Associates, Group, Holdings, Enterprises, Ventures |
+| Technology | Solutions, Tech, Technologies, Infotech, Software Services, Systems, Automation, Labs |
+| Engineering and equipment | Engineering Works, Fabricators, Machine Tools, Equipment Rentals, Earthmovers, Hydraulics |
+| Construction and infrastructure | Contractors, Builders, Developers, Infra, Infratech, EPC, Projects, Realty |
+| Commerce and logistics | Trading, Traders, Distributors, Impex, Exports, Overseas, Logistics, Transport |
+| Professional and business services | Consulting, Advisory, Facility Services, Security Services, Staffing, Financial Services |
+| Industry descriptors | Agro Industries, Foods, Textiles, Chemicals, Renewables, Pharmaceuticals, Packaging |
+| Organizations | Foundation, Association, Federation, Council, Chambers, Sansthan, Pratishthan |
+| Prefixes | M/s, Messrs, Shri, Shree, Sri, Global, Bharat, Hindustan |
+| Regional spellings | टेक, सॉल्यूशंस, ट्रेडर्स, টেক, ટ્રેડર્સ, ਇੰਜੀਨੀਅਰਿੰਗ, டெக், టెక్, ಟೆಕ್, ടെക്, ٹیک |
+| Short forms used in names | Inst., Instt., Assn., Fdn., Mfg., Engg. Wks., Solns., Trdg., Constr., Intl., Hldgs. |
+| Split or misspelled endings used in names | i n s t, in st, insti tute, instute, solushns, solu shns, asso c, eng g |
+
+The server blocks identifiable names supported by the dictionary and sends ambiguous names to the existing custom classifier. A generic descriptor, a business prefix or an honorific alone does not identify a company. Examples such as `looking for solutions`, `hydraulic systems` and `Sharma works on the pump` are covered by the false-positive tests. Punctuation, case, letter spacing, connected surnames and common spelling variants are handled locally when they still identify a name.
+
+Indian legal naming references include the Companies Act, the Companies (Incorporation) Rules and MCA's guidance on Section 8 entities. Exchange filings supply examples of descriptive names across industries. [Companies Act, section 4](https://www.indiacode.nic.in/bitstream/123456789/2114/5/A2013-18.pdf#page=28), [Indian naming rules](https://indiacode.gov.in/server/api/core/bitstreams/14234cd4-3c12-4129-b4c4-08a8fa6f9c8e/content#page=7), [MCA name reservation advisory](https://www.mca.gov.in/bin/dms/getdocument?mds=Yyau8%252FQveEEgOSo722nczw%253D%253D&type=open#page=5), [NSE technology filing](https://nsearchives.nseindia.com/corporate/3IINFOTECHLTD_24092025184846_finalletterofoffer.pdf#page=76), [BSE infrastructure filing](https://www.bseindia.com/xml-data/corpfiling/AttachHis/c821b16c-1fbb-4557-b480-f44fc0ddf876.pdf#page=7).

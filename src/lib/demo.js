@@ -160,7 +160,15 @@ function table(name) {
       const d = load();
       const removed = (d[name] || []).filter((r) => matches(r, eq));
       d[name] = (d[name] || []).filter((r) => !matches(r, eq));
+      let affectedMessages;
+      if ((name === 'threads' || name.endsWith('_threads')) && removed.length) {
+        affectedMessages = name === 'threads' ? 'messages' : name.replace(/_threads$/, '_messages');
+        const threadIds = new Set(removed.map((thread) => thread.id));
+        d[affectedMessages] = (d[affectedMessages] || []).filter((message) => !threadIds.has(message.thread_id));
+      }
       if ((name === 'messages' || name.endsWith('_messages')) && removed.length) {
+        const removedIds = new Set(removed.map((message) => message.id));
+        d[name] = d[name].map((message) => removedIds.has(message.parent_id) ? { ...message, parent_id: null } : message);
         const thrTbl = name === 'messages' ? 'threads' : name.replace(/_messages$/, '_threads');
         const tids = new Set(removed.map((r) => r.thread_id));
         (d[thrTbl] || []).forEach((t) => {
@@ -169,7 +177,8 @@ function table(name) {
         emit(thrTbl);
       }
       save(d); emit(name);
-      return [];
+      if (affectedMessages) emit(affectedMessages);
+      return structuredClone(removed);
     },
   };
 }

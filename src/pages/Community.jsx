@@ -95,6 +95,41 @@ function useAuthors() {
 }
 
 // ------------------------------------------------------------------ composer
+function ComposerDock({ children }) {
+  const dockRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    const viewport = window.visualViewport;
+    if (!viewport) return undefined;
+
+    let frame = null;
+    const update = () => {
+      frame = null;
+      // The mobile keyboard can resize and pan the visual viewport without resizing the page.
+      const hiddenBottom = document.documentElement.clientHeight - viewport.height - viewport.offsetTop;
+      dock.style.setProperty('--composer-viewport-bottom', `${Math.max(0, hiddenBottom)}px`);
+    };
+    const scheduleUpdate = () => {
+      if (frame === null) frame = window.requestAnimationFrame(update);
+    };
+
+    update();
+    viewport.addEventListener('resize', scheduleUpdate);
+    viewport.addEventListener('scroll', scheduleUpdate);
+    window.addEventListener('resize', scheduleUpdate);
+    return () => {
+      viewport.removeEventListener('resize', scheduleUpdate);
+      viewport.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  // The page's entrance animation transforms its contents, including fixed descendants.
+  return createPortal(<div ref={dockRef} className="tw-composer-dock">{children}</div>, document.body);
+}
+
 // The server moderates the message before saving or delivering it.
 function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors, selfId, participantIds = null }) {
   useLang();
@@ -579,9 +614,9 @@ export function ChannelEntry() {
         {error ? <><span role="alert">{error}</span><button type="button" className="btn small" onClick={() => setAttempt((n) => n + 1)}>Try again</button></> : <><Spinner /><span>Opening chat…</span></>}
       </div>}
       {empty && roomId === 'general' && MACHINE_CHANNELS.includes(title) && (
-        <div className="tw-composer-dock">
+        <ComposerDock>
           <Composer authors={authors} selfId={profile.id} onSend={send} />
-        </div>
+        </ComposerDock>
       )}
     </div>
   );
@@ -871,7 +906,8 @@ function Thread() {
     setDeletingIds((s) => { const n = new Set(s); n.delete(m.id); return n; });
     setDeletedIds((s) => new Set(s).add(m.id));
     try {
-      await db.from(tbl.messages).delete({ eq: { id: m.id } });
+      const removed = await db.from(getCommunityTables(activeRoomId).messages).delete({ eq: { id: m.id, thread_id: thread.id } });
+      if (!removed?.some((row) => row.id === m.id)) throw new Error('The message could not be deleted. Refresh and try again.');
       // Refill the current page after deletion so the next message takes the
       // removed message's place without forcing the user back to the top.
       await reloadMsgs();
@@ -882,10 +918,15 @@ function Thread() {
     }
   };
   const delThread = async () => {
-    const ok = await confirm('Delete this post?', 'Remove this post and all its replies?', 'Delete');
+    if (!isAdmin && !iAmOP) return;
+    const ok = await confirm('Delete this chat?', 'This permanently deletes the thread and all its messages for everyone.', 'Delete');
     if (!ok) return;
     try {
-      await db.from(tbl.threads).delete({ eq: { id: thread.id } });
+      const removed = await db.from(getCommunityTables(activeRoomId).threads).delete({ eq: { id: thread.id, room_id: activeRoomId } });
+      if (!removed?.some((row) => row.id === thread.id)) {
+        setToast('The chat could not be deleted. Refresh and try again.');
+        return;
+      }
       nav(activeRoomId ? `/app/community/${activeRoomId}` : '/app/community', { replace: true });
     } catch (e) {
       setToast(e.message || 'Could not delete post.');
@@ -1008,9 +1049,9 @@ function Thread() {
           {activeRoomId !== 'general' && !showThreadCard && <h1 className="thread-heading-title" title={thread.title} data-no-translate>{thread.title}</h1>}
         </div>
         {refreshing && <span className={`pull-refresh-inline is-${refreshing}`} role="status" aria-label="Refreshing chat"><span className="pull-refresh-spinner" aria-hidden="true" /></span>}
-        {isAdmin && (
+        {(isAdmin || iAmOP) && (
           <div className="row" style={{ gap: '.25rem' }}>
-            <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>
+            {isAdmin && <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>}
             <button type="button" onClick={delThread} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: '.8rem', fontWeight: 700, background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', cursor: 'pointer' }}>{t('Delete')}</button>
           </div>
         )}
@@ -1059,7 +1100,7 @@ function Thread() {
           )}
         </div>
       )}
-      <div className="tw-composer-dock">
+      <ComposerDock>
         {muted ? (
           <div className="card small muted center" style={{ margin: 0, padding: '.75rem' }}>
             Replies are muted for this post.
@@ -1067,7 +1108,7 @@ function Thread() {
         ) : (
           <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo} onCancel={() => setReplyTo(null)} />
         )}
-      </div>
+      </ComposerDock>
     </div>
   );
 }

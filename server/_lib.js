@@ -31,11 +31,11 @@ export async function readJson(req, maxBytes = 20000) {
 }
 
 // Decode the caller's token and load their profile. The token is verified by Supabase, never trusted as-is.
-export async function authed(req, { reportBackendErrors = false } = {}) {
+export async function authed(req, { reportBackendErrors = false, measure = (_name, run) => run() } = {}) {
   const h = req.headers.get('authorization') || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   if (!token) return null;
-  const { data, error } = await sbAdmin().auth.getUser(token);
+  const { data, error } = await measure('auth_user', () => sbAdmin().auth.getUser(token));
   if (reportBackendErrors && error && (error.status !== 401 && error.status !== 403 || error.code === 'invalid_api_key')) {
     console.error('Supabase session lookup failed', { status: error.status, code: error.code });
     throw Object.assign(new Error('The server could not verify your session with Supabase.'), { status: 503 });
@@ -46,8 +46,8 @@ export async function authed(req, { reportBackendErrors = false } = {}) {
   const sessionId = claims?.session_id;
   if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionId)) return null;
   const [{ data: profile, error: profileError }, { data: deadline, error: sessionError }] = await Promise.all([
-    sbAdmin().from('profiles').select('*').eq('id', data.user.id).maybeSingle(),
-    sbAdmin().rpc('rigr_session_deadline', { p_user: data.user.id, p_session: sessionId }),
+    measure('auth_profile', () => sbAdmin().from('profiles').select('*').eq('id', data.user.id).maybeSingle()),
+    measure('auth_session', () => sbAdmin().rpc('rigr_session_deadline', { p_user: data.user.id, p_session: sessionId })),
   ]);
   if (sessionError) {
     console.error('Supabase session deadline lookup failed', { code: sessionError.code });

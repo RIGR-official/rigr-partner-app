@@ -999,9 +999,9 @@ a.card:hover {
 
 .tw-composer-dock {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(.5rem + var(--safe-b));
+  left: .75rem;
+  right: .75rem;
+  bottom: calc(.5rem + max(var(--safe-b), var(--composer-viewport-bottom, 0px)));
   max-width: 44rem;
   margin: 0 auto;
   padding: 0 1rem;
@@ -6387,16 +6387,6 @@ label.row:has(input[type=checkbox]:not([role])) {
   background: #fde8d7;
   border-color: var(--orange);
   color: #8a3a00;
-}
-
-.tw-composer-dock {
-  position: fixed;
-  z-index: 30;
-  left: .75rem;
-  right: .75rem;
-  bottom: calc(.5rem + var(--safe-b));
-  max-width: 44rem;
-  margin: 0 auto;
 }
 
 @media (min-width: 900px) {

@@ -1,5 +1,5 @@
 // The ONLY way a thread or message is created. Moderation runs first; the browser can never insert directly.
-import { authed, fail, json, notifyUser, readJson, sbAdmin, throttle } from '../_lib.js';
+import { authed, json, notifyUser, readJson, sbAdmin, throttle } from '../_lib.js';
 import { conversationHistory, moderate, moderationEvent, recentModerationFlags } from '../_moderation.js';
 import { createHash } from 'node:crypto';
 import { getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
@@ -14,27 +14,37 @@ const COMMUNITY_LABELS = {
 };
 
 export async function POST(req) {
-  if (req.method !== 'POST') return fail(405, 'Method not allowed');
   const started = performance.now();
   let stageStarted = started;
   const timings = [];
+  const details = [];
   const mark = (name) => {
     const now = performance.now();
     timings.push(`${name};dur=${(now - stageStarted).toFixed(2)}`);
     stageStarted = now;
   };
-  // Durations only: never expose message text, user IDs, tokens or DB details.
-  const measuredJson = (body) => {
-    const timing = [...timings, `total;dur=${(performance.now() - started).toFixed(2)}`].join(', ');
-    if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
-      console.info('Chat request timing', { verdict: body.verdict?.v, timing });
+  const measure = async (name, run) => {
+    const start = performance.now();
+    try {
+      return await run();
+    } finally {
+      details.push(`${name};dur=${(performance.now() - start).toFixed(2)}`);
     }
-    return json(body, 200, { 'server-timing': timing });
   };
+  // Durations only: never expose message text, user IDs, tokens or DB details.
+  const measuredJson = (body, status = 200) => {
+    const timing = [...timings, `total;dur=${(performance.now() - started).toFixed(2)}`, ...details].join(', ');
+    if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+      console.info('Chat request timing', { verdict: body.verdict?.v, status, timing });
+    }
+    return json(body, status, { 'server-timing': timing });
+  };
+  const fail = (status, error) => measuredJson({ error }, status);
+  if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
-    const ctx = await authed(req);
-    if (!ctx) return fail(401, 'Please log in.');
+    const ctx = await authed(req, { measure });
     mark('auth');
+    if (!ctx) return fail(401, 'Please log in.');
     const { profile, user } = ctx;
     if (profile.status !== 'approved' || !profile.alias_id) return fail(403, 'Your account is not active yet.');
     const sb = sbAdmin();
@@ -69,12 +79,12 @@ export async function POST(req) {
     // No provider call or write until the destination, limits and reply chain
     // are validated. Only channel lookups need the destination to read history.
     const [limit, target, parentResult, authors, history, recentFlags] = await Promise.all([
-      sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since),
-      destination,
-      b.parentId ? sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status, body').eq('id', b.parentId).maybeSingle() : null,
-      names.length ? sb.from('authors').select('id, alias').or(names.map((name) => `alias.ilike.${name}`).join(',')) : { data: [] },
-      conversationHistory(sb, tbl.messages, b.threadId, user.id),
-      recentModerationFlags(sb, user.id),
+      measure('check_quota', () => sb.from('post_log').select('*', { count: 'exact', head: true }).eq('user_id', user.id).gte('at', since)),
+      measure('check_target', () => destination),
+      b.parentId ? measure('check_parent', () => sb.from(tbl.messages).select('id, thread_id, parent_id, author_id, status, body').eq('id', b.parentId).maybeSingle()) : null,
+      names.length ? measure('check_aliases', () => sb.from('authors').select('id, alias').or(names.map((name) => `alias.ilike.${name}`).join(','))) : { data: [] },
+      b.threadId ? measure('check_history', () => conversationHistory(sb, tbl.messages, b.threadId, user.id)) : [],
+      measure('check_flags', () => recentModerationFlags(sb, user.id)),
     ]);
     if (limit.error || limit.count == null) {
       console.error('Community post limit lookup failed', { code: limit.error?.code });
@@ -105,7 +115,7 @@ export async function POST(req) {
         heldAncestor = p.status === 'held';
         while (cur.parent_id && depth < 3) {
           depth++;
-          const { data: ancestor, error } = await sb.from(tbl.messages).select('id, parent_id, status').eq('id', cur.parent_id).eq('thread_id', thread.id).maybeSingle();
+          const { data: ancestor, error } = await measure(`check_ancestor_${depth}`, () => sb.from(tbl.messages).select('id, parent_id, status').eq('id', cur.parent_id).eq('thread_id', thread.id).maybeSingle());
           if (error || !ancestor) return fail(400, 'That reply chain is not available.');
           heldAncestor ||= ancestor.status === 'held';
           cur = ancestor;
@@ -123,11 +133,12 @@ export async function POST(req) {
     const communityId = room || thread?.room_id || String(b.roomId || '');
     const communityLabel = COMMUNITY_LABELS[communityId] || 'Community';
     const message = title ? `${title}\n${text}` : text;
-    const recent = channel && thread ? await conversationHistory(sb, tbl.messages, thread.id, user.id) : history;
+    const recent = channel && thread ? await measure('check_history', () => conversationHistory(sb, tbl.messages, thread.id, user.id)) : history;
+    const context = parent?.body ? [...recent, { sender: parent.author_id === user.id ? 'current_sender' : 'other', text: parent.body }] : recent;
     mark('checks');
     const [verdict, blocks] = await Promise.all([
-      moderate(message, parent?.body ? [...recent, { sender: parent.author_id === user.id ? 'current_sender' : 'other', text: parent.body }] : recent, communityLabel, recentFlags),
-      mentions.length ? sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', mentions) : { data: [] },
+      measure('moderation_policy', () => moderate(message, context, communityLabel, recentFlags, measure)),
+      mentions.length ? measure('check_mention_blocks', () => sb.from('blocks').select('blocker_id').eq('blocked_id', user.id).in('blocker_id', mentions)) : { data: [] },
     ]);
     mark('moderation');
     if (verdict.failed) return fail(503, 'Message checking is temporarily unavailable. Please try again.');
@@ -150,12 +161,12 @@ export async function POST(req) {
     if (channel && !thread) {
       // A stable primary key makes simultaneous first sends share one channel.
       const channelId = createHash('sha256').update(`rigr-channel:${room}:${channel}`).digest('hex').slice(0, 32);
-      const { error } = await sb.from(tbl.threads).upsert({ id: channelId, room_id: room, title: channel, body: `${channel} discussion`, kind: 'post', status: 'ok' }, { onConflict: 'id', ignoreDuplicates: true });
+      const { error } = await measure('channel_create', () => sb.from(tbl.threads).upsert({ id: channelId, room_id: room, title: channel, body: `${channel} discussion`, kind: 'post', status: 'ok' }, { onConflict: 'id', ignoreDuplicates: true }));
       if (error) {
         console.error('Community channel creation failed', { table: tbl.threads, code: error.code, message: error.message });
         return fail(503, 'Could not open this chat. Check that the community tables are installed in Supabase.');
       }
-      const { data } = await sb.from(tbl.threads).select('id, author_id, replies_locked').eq('id', channelId).eq('status', 'ok').maybeSingle();
+      const { data } = await measure('channel_confirm', () => sb.from(tbl.threads).select('id, author_id, replies_locked').eq('id', channelId).eq('status', 'ok').maybeSingle());
       if (!data || data.replies_locked) return fail(403, 'Replies are locked or this chat is unavailable.');
       thread = data;
     }
@@ -176,8 +187,8 @@ export async function POST(req) {
     // both before returning. A failed message write may conservatively consume
     // one quota slot; never omit a quota write to make sending faster.
     const [saved, limitWrite] = await Promise.all([
-      messageWrite,
-      sb.from('post_log').insert({ user_id: user.id }),
+      measure('save_message', () => messageWrite),
+      measure('save_quota', () => sb.from('post_log').insert({ user_id: user.id })),
     ]);
     if (title) {
       const { data, error } = saved;
