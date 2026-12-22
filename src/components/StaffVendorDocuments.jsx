@@ -7,7 +7,7 @@ const documents = [
   ['address', 'Business address proof'],
 ];
 
-export default function StaffVendorDocuments({ files, setFiles, hasGst, onError }) {
+export default function StaffVendorDocuments({ files, setFiles, hasGst, showGstCertificate, onToggleGstCertificate, onError }) {
   const required = requiredStaffVendorDocuments(hasGst);
   return documents.map(([kind, label]) => {
     const selected = Array.isArray(files[kind]) ? files[kind] : files[kind] ? [files[kind]] : [];
@@ -17,11 +17,19 @@ export default function StaffVendorDocuments({ files, setFiles, hasGst, onError 
       <div key={kind} className={`reg-doc-card ${selected.length ? 'ok' : ''} ${isGst ? 'gst-doc-card' : ''}`}>
         <div className="reg-doc-details">
           <strong>{label} {required.includes(kind) ? <span className="required-mark">*</span> : <span className="optional-mark">(Optional)</span>}</strong>
-          {isGst && !hasGst && <small className="reg-doc-help">Enter a GSTIN to attach its certificate.</small>}
+          {isGst && <div className="gst-inline-choice">
+            <span>Show certificate upload</span>
+            <button type="button" className={`gst-switch ${showGstCertificate ? 'is-on' : ''}`} role="switch"
+              aria-label="Show GST certificate upload" aria-checked={showGstCertificate} onClick={onToggleGstCertificate}>
+              <span aria-hidden="true" />
+            </button>
+          </div>}
+          {isGst && showGstCertificate && !hasGst && <small className="reg-doc-help">Enter a GSTIN to attach its certificate.</small>}
+          {isGst && !showGstCertificate && hasGst && !selected.length && <small className="reg-doc-help">A certificate is required for this GSTIN.</small>}
           {kind === 'address' && <small className="reg-doc-help">Upload an electricity bill, rent agreement, or MSME certificate.</small>}
           <div className="small muted">{selected.map(file => file.name).join(', ') || 'Not selected'}</div>
         </div>
-        {isGst && !hasGst ? null : <label className="btn small reg-doc-upload">
+        {isGst && (!showGstCertificate || !hasGst) ? null : <label className="btn small reg-doc-upload">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
           {action}
           <input className="sr" type="file" multiple={kind === 'address'} accept="image/jpeg,image/png,image/webp,application/pdf" aria-label={`${action} ${label}`} aria-required={required.includes(kind)} onChange={(event) => {

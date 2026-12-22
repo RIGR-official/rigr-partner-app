@@ -122,6 +122,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   }, [adding, alias]);
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
+  const [showGstCertificate, setShowGstCertificate] = useState(false);
   const hasGst = Boolean(f.gstin.trim());
   const requiredDocKinds = requiredStaffVendorDocuments(hasGst);
   const requiredDocsReady = requiredDocKinds.every(kind => Array.isArray(kycFiles[kind]) ? kycFiles[kind].length > 0 : !!kycFiles[kind]);
@@ -202,6 +203,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       const message = 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
       setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
+      setShowGstCertificate(false);
       setAdding(false);
       onRegistrationClose?.(message);
       setAddOk(message);
@@ -227,6 +229,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
           <input aria-label="GSTIN (optional)" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => {
             const gstin = e.target.value.toUpperCase();
             setF(current => ({ ...current, gstin }));
+            if (!hasGst && gstin.trim()) setShowGstCertificate(true);
             if (!gstin.trim()) setKycFiles(current => ({ ...current, gst: null }));
           }} maxLength={15} />
         </div>
@@ -239,7 +242,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
-          <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} hasGst={hasGst} onError={setAddErr} />
+          <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} hasGst={hasGst} onError={setAddErr}
+            showGstCertificate={showGstCertificate} onToggleGstCertificate={() => setShowGstCertificate(open => !open)} />
           <p className="small muted">Maximum 1 MB per file.</p>
         </div>
         <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
