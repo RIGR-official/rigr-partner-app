@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { env, pushTo, whatsappTemplate } from './_lib.js';
-import { kycExtractionVersion } from './_kycExtraction.js';
+import { kycExtractionEnabled, kycExtractionVersion } from './_kycExtraction.js';
+import { getOrExtractKycDocument } from './_storedKycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
 import { businessNameKey, compareGstAddress, exactNameKey, matchesProprietorBankTitle } from './_vendorKycMatching.js';
 import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
@@ -61,6 +62,14 @@ function documentIssues(kind, doc, deferPanHolder = false) {
   } else if (kind === 'pan' && doc.readable) {
     if (!exposedField(doc, 'pan')) reasons.push('The PAN number on the PAN card is unreadable, missing or uncertain.');
     if (!deferPanHolder && !exposedField(doc, 'holder_name')) reasons.push('The holder name on the PAN card is unreadable, missing or uncertain.');
+  } else if (kind === 'cheque' && doc.readable) {
+    if (!exposedField(doc, 'holder_name')) reasons.push('The account holder name on the bank proof is unreadable, missing or uncertain.');
+    if (!/^\d{6,34}$/.test(identifier(exposedField(doc, 'account_number')))) {
+      reasons.push('The account number on the bank proof is missing, unreadable or invalid.');
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(identifier(exposedField(doc, 'ifsc')))) {
+      reasons.push('The IFSC on the bank proof is missing, unreadable or invalid.');
+    }
   } else if ((!doc.readable && !reasons.length) || (doc.readable && rule.fields.some(field => !exposedField(doc, field)))) {
     reasons.push(`Required details on the ${rule.label} are unreadable or missing.`);
   }
@@ -71,6 +80,8 @@ const canRecheckRejection = profile => profile.status === 'rejected' &&
   /(?:The holder name on the PAN card is unreadable, missing or uncertain|Required details on the PAN card are unreadable or missing)\./u.test(profile.reject_reason || '') &&
   profile.reject_reason.includes('The GST certificate address differs from the GST registry address.') &&
   profile.reject_reason.includes('The bank account holder name differs from the PAN holder and business names.');
+const canRecheckBank = profile => profile.status === 'rejected' &&
+  /(?:The bank proof has a missing or invalid account number or IFSC|The (?:account number|IFSC) on the bank proof is missing, unreadable or invalid)\./u.test(profile.reject_reason || '');
 
 export async function checkVendorRegistration(profile, documents, extractions, { gstLookup = verifyRegistrationGst } = {}) {
   const hasGst = !!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst');
@@ -84,8 +95,13 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   report.businessType = profile.business_type;
   checks.representative = authorityRequired ? 'staff_review_required' : 'proprietor_name_check';
   if (profile.status === 'rejected') {
-    if (canRecheckRejection(profile) && !authorityRequired) {
+    const recheckBank = canRecheckBank(profile);
+    if (recheckBank || (canRecheckRejection(profile) && !authorityRequired)) {
       const rechecked = await checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired);
+      if (recheckBank && (rechecked.decision === 'manual' || rechecked.decision === 'approve') && checks.cheque_document === 'readable') {
+        report.recheckedBankExtraction = true;
+        return { ...rechecked, decision: 'manual' };
+      }
       if (rechecked.decision === 'manual' && report.reviewReason === 'document_evidence') {
         report.recheckedRejection = true;
         return rechecked;
@@ -117,10 +133,6 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   if (!validPan(pan)) reasons.push('The entered PAN is invalid.');
   if (panDoc?.document_type === 'pan' && exposedField(panDoc, 'pan') && identifier(panDoc.pan) !== pan) {
     reasons.push('The PAN on the uploaded card differs from the PAN entered.');
-  }
-  if (bankDoc?.document_type === 'bank' && bankDoc.readable &&
-      (!/^\d{6,34}$/.test(identifier(exposedField(bankDoc, 'account_number'))) || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(identifier(exposedField(bankDoc, 'ifsc'))))) {
-    reasons.push('The bank proof has a missing or invalid account number or IFSC.');
   }
   if (enteredGst && gstOnFile && enteredGst !== gstOnFile) reasons.push('The GSTIN on the certificate differs from the GSTIN entered.');
   if (gstin && (validGstin(gstin) || gstin.startsWith('00'))) reasons.push('The GSTIN is invalid.');
@@ -230,11 +242,22 @@ export async function submitVendorVerification(sb, profile, retryJob) {
   const snapshot = registrationSnapshot(profile, documents);
   if (retryJob && !isDeepStrictEqual(snapshot, retryJob.snapshot)) return { mode: 'changed' };
   let extractions = [];
-  if (profile.status === 'draft' || canRecheckRejection(profile)) {
-    const { data, error } = await sb.from('kyc_document_extractions').select('document_id,source_path,extracted')
-      .eq('owner_id', profile.id).eq('model', kycExtractionVersion());
+  const recheckRejected = canRecheckRejection(profile) || canRecheckBank(profile);
+  if (profile.status === 'draft' || recheckRejected) {
+    const versions = new Map(documents.filter(doc => Object.hasOwn(rules, doc.kind))
+      .map(doc => [doc.id, kycExtractionVersion(doc.kind)]));
+    const { data, error } = versions.size
+      ? await sb.from('kyc_document_extractions').select('document_id,source_path,extracted,model')
+        .eq('owner_id', profile.id).in('model', [...new Set(versions.values())])
+      : { data: [] };
     if (error) throw Object.assign(new Error('Could not load document checks. Please try again.'), { status: 503 });
-    extractions = data;
+    extractions = data.filter(row => versions.get(row.document_id) === row.model);
+    const bankRefresh = documents.filter(doc => doc.kind === 'cheque' && !currentExtraction(doc, extractions) &&
+      (recheckRejected || currentExtraction(doc, data)));
+    for (const doc of bankRefresh) {
+      if (!kycExtractionEnabled()) return { mode: 'document_checks_unavailable' };
+      extractions.push(await getOrExtractKycDocument(sb, doc, profile));
+    }
   }
   const verification = await checkVendorRegistration(profile, documents, extractions, { gstLookup: (...args) => cachedGstLookup(sb, ...args) });
   if (['incomplete', 'document_checks_unavailable'].includes(verification.decision)) return { mode: verification.decision, reason: verification.reason };

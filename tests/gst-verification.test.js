@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { verifyRegistrationGst } from '../server/_gstVerification.js';
+import { kycExtractionVersion } from '../server/_kycExtraction.js';
 import { gstChecksum } from '../src/lib/validate.js';
 import { POST } from '../server/routes/verify-kyc.js';
 
@@ -102,6 +103,7 @@ const fields = {
   address: { document_type: 'electricity_bill', address: '12 Test Road', holder_name: 'Registered Business' },
 };
 const validExtractions = documentFixtures.map(doc => ({ document_id: doc.id, source_path: doc.path,
+  model: kycExtractionVersion(doc.kind),
   extracted: { readable: true, uncertain_fields: [], visual_issues: [], ...fields[doc.kind] },
 }));
 

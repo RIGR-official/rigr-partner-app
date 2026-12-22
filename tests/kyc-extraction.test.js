@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { documentMime, crossCheckDocument, extractKycDocument, validateExtraction } from '../server/_kycExtraction.js';
+import { documentMime, crossCheckDocument, extractKycDocument, kycExtractionVersion, validateExtraction } from '../server/_kycExtraction.js';
 import { POST } from '../server/routes/extract-kyc.js';
 import { POST as submit } from '../server/routes/verify-kyc.js';
 
@@ -51,6 +51,46 @@ test('PDF and image extraction use structured output without sending expected fo
   await extractKycDocument(Buffer.from([255, 216, 255, 1]), 'pan');
   assert.equal(requests[0].input[0].content[1].type, 'input_file');
   assert.equal(requests[1].input[0].content[1].type, 'input_image');
+});
+
+test('bank PDFs and images receive layout-specific guidance without an expected IFSC', async t => {
+  process.env.OPENAI_API_KEY = 'private-test-key';
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const request = JSON.parse(options.body);
+    requests.push(request);
+    if (request.text.format.name === 'kyc_ifsc') return output({ ifsc: null, uncertain: false });
+    return output({ ...extracted, document_type: 'bank', pan: null, account_number: '0000123456', ifsc: null });
+  });
+  for (const bytes of [pdf, Buffer.from([255, 216, 255, 1])]) {
+    const result = await extractKycDocument(bytes, 'cheque');
+    assert.equal(result.account_number, '0000123456');
+    assert.equal(result.ifsc, null);
+  }
+  for (const request of requests.filter(body => body.text.format.name === 'kyc_fields')) {
+    assert.match(request.instructions, /SOL PROP/);
+    assert.match(request.instructions, /branch-details block/);
+    assert.match(request.instructions, /Do not infer the IFSC/);
+    assert.match(request.instructions, /Use embedded text/);
+    assert.deepEqual(request.input[0].content[0], { type: 'input_text', text: 'Upload category: cheque. Extract only the supplied document.' });
+  }
+  const focused = requests.filter(body => body.text.format.name === 'kyc_ifsc');
+  assert.deepEqual(focused.map(request => request.input[0].content[1].type), ['input_file', 'input_image']);
+  assert.ok(focused.every(request => request.instructions.includes('Tel, Fax, IFS Code')));
+});
+
+test('focused IFSC extraction rejects unclear and malformed values', async t => {
+  process.env.OPENAI_API_KEY = 'private-test-key';
+  for (const recovered of [{ ifsc: 'TEST0001234', uncertain: true }, { ifsc: '123456789', uncertain: false }]) {
+    const fetch = t.mock.method(globalThis, 'fetch', async (_, options) => {
+      if (JSON.parse(options.body).text.format.name === 'kyc_ifsc') return output(recovered);
+      return output({ ...extracted, document_type: 'bank', pan: null, ifsc: null });
+    });
+    const result = await extractKycDocument(pdf, 'cheque');
+    assert.equal(result.ifsc, null);
+    assert.equal(result.uncertain_fields.includes('ifsc'), recovered.uncertain);
+    fetch.mock.restore();
+  }
 });
 
 for (const [name, response] of [
@@ -159,6 +199,7 @@ test('upload hides the decision and the final submission rejects an electricity 
         document_id: doc.id, source_path: doc.path, extracted: { ...extracted,
           ...(doc.kind === 'address' ? { document_type: 'electricity_bill', address: 'Test Address' }
             : { document_type: 'bank', account_number: '1234567890', ifsc: 'TEST0001234' }) },
+        model: kycExtractionVersion(doc.kind),
       }))] : []);
     }
     if (pathname === '/rest/v1/rpc/decide_vendor_registration') {
@@ -183,4 +224,69 @@ test('upload hides the decision and the final submission rejects an electricity 
   assert.equal(result.rejected, true);
   assert.equal(result.pending, false);
   assert.equal(corrections, 1);
+});
+
+test('resubmission refreshes a stale bank PDF and sends the recovered evidence to staff', async t => {
+  process.env.SUPABASE_URL = 'https://verification.invalid';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+  process.env.KYC_EXTRACTION_ENABLED = 'true';
+  process.env.OPENAI_API_KEY = 'private-test-key';
+  const uid = randomUUID();
+  const claims = Buffer.from(JSON.stringify({ sub: uid, session_id: randomUUID() })).toString('base64url');
+  const profile = { id: uid, role: 'owner', status: 'rejected', pan, gstin: '', business_name: 'Individual Holder',
+    business_type: 'proprietor', representative_role: 'principal', representative_name: 'Individual Holder',
+    reject_reason: 'The bank proof has a missing or invalid account number or IFSC. Required details on the bank proof are unreadable or missing.' };
+  const docs = ['pan', 'cheque', 'address'].map(kind => ({ kind, id: randomUUID(), path: `${uid}/${kind}.pdf` }));
+  const [, bank] = docs;
+  const staleBank = { ...extracted, document_type: 'bank', pan: null, account_number: '0000123456', ifsc: null, uncertain_fields: ['holder_name'] };
+  const bankProof = { ...staleBank, ifsc: 'TEST0001234', uncertain_fields: [] };
+  let providerCalls = 0;
+  let saved;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const { pathname, hostname, searchParams } = new URL(url);
+    if (pathname === '/auth/v1/user') return Response.json({ id: uid });
+    if (pathname === '/rest/v1/profiles') return Response.json([profile]);
+    if (pathname === '/rest/v1/rpc/rigr_session_deadline') return Response.json('2099-01-01T00:00:00Z');
+    if (pathname === '/rest/v1/kyc_documents') return Response.json(searchParams.has('id') ? [bank] : docs);
+    if (pathname.startsWith('/storage/v1/object/')) {
+      assert.ok(pathname.endsWith('/cheque.pdf'));
+      return new Response(pdf, { headers: { 'Content-Type': 'application/pdf' } });
+    }
+    if (pathname === '/rest/v1/kyc_document_extractions') {
+      if (init.method === 'POST') { saved = JSON.parse(init.body); return new Response(null, { status: 201 }); }
+      const entries = docs.map(doc => ({
+        document_id: doc.id,
+        source_path: doc.path,
+        model: kycExtractionVersion(),
+        extracted: doc.kind === 'cheque' ? staleBank : doc.kind === 'pan' ? extracted
+          : { ...extracted, document_type: 'electricity_bill', pan: null, address: '12 Test Road' },
+      }));
+      return Response.json(searchParams.has('document_id') ? [entries[1]] : entries);
+    }
+    if (pathname === '/rest/v1/rpc/reserve_kyc_extraction') return Response.json(true);
+    if (hostname === 'api.openai.com') {
+      providerCalls++;
+      const request = JSON.parse(init.body);
+      assert.match(request.instructions, /IFS Code/);
+      if (request.text.format.name === 'kyc_ifsc') return output({ ifsc: bankProof.ifsc, uncertain: false });
+      return output({ ...bankProof, ifsc: null });
+    }
+    if (pathname === '/rest/v1/rpc/decide_vendor_registration') {
+      const decision = JSON.parse(init.body);
+      assert.equal(decision.p_decision, 'manual');
+      assert.equal(decision.p_report.recheckedBankExtraction, true);
+      assert.equal(decision.p_report.checks.cheque_document, 'readable');
+      return Response.json({ mode: 'manual' });
+    }
+    throw new Error(`Unexpected request to ${pathname}`);
+  });
+
+  const response = await submit(new Request('http://localhost/api/verify-kyc', {
+    method: 'POST', headers: { authorization: `Bearer e30.${claims}.signature` }, body: '{}',
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { approved: false, pending: true, review: 'manual' });
+  assert.equal(providerCalls, 2);
+  assert.equal(saved.model, kycExtractionVersion('cheque'));
+  assert.equal(saved.extracted.ifsc, 'TEST0001234');
 });

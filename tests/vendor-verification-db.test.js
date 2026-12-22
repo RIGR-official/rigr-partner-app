@@ -181,5 +181,22 @@ test('vendor verification records one correction and routes the same application
     assert.equal((await decide(fresh.profile, fresh.snapshot, 'approve', [], fresh.gstin, report)).mode, 'changed');
     assert.equal((await decide(fresh.profile, fresh.snapshot, 'manual', [], fresh.gstin, report)).mode, 'manual');
     assert.equal((await db.query('select status from profiles where id=$1', [fresh.profile.id])).rows[0].status, 'pending');
+
+    const staleBank = await proprietor('919100000012', 'AAAPR5058K');
+    assert.equal((await decide(staleBank.profile, staleBank.snapshot, 'reject', [
+      'The bank proof has a missing or invalid account number or IFSC.',
+      'Required details on the bank proof are unreadable or missing.',
+    ])).mode, 'rejected');
+    const { rows: [bankRejected] } = await db.query('select * from profiles where id=$1', [staleBank.profile.id]);
+    const bankSnapshot = registrationSnapshot(bankRejected, staleBank.docs);
+    await db.exec(await readFile(new URL('../supabase/migrations/20261222135000_vendor_bank_extraction_recheck.sql', import.meta.url), 'utf8'));
+    const bankRecheck = { recheckedBankExtraction: true, checks: { gst: 'active', cheque_document: 'readable' } };
+    assert.equal((await decide(bankRejected, bankSnapshot, 'manual', [], staleBank.gstin, {
+      ...bankRecheck, checks: { ...bankRecheck.checks, cheque_document: 'failed' },
+    })).mode, 'unchanged');
+    assert.equal((await decide(bankRejected, bankSnapshot, 'approve', [], staleBank.gstin, bankRecheck)).mode, 'changed');
+    assert.equal((await decide(bankRejected, bankSnapshot, 'manual', [], companyGst, bankRecheck)).mode, 'changed');
+    assert.equal((await decide(bankRejected, bankSnapshot, 'manual', [], staleBank.gstin, bankRecheck)).mode, 'manual');
+    assert.equal((await db.query('select status from profiles where id=$1', [staleBank.profile.id])).rows[0].status, 'pending');
   } finally { await db.close(); }
 });
