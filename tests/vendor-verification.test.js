@@ -46,7 +46,76 @@ test('the proprietor applying must match the PAN holder', async () => {
   assert.match(result.reasons.join(' '), /applicant name differs/);
 });
 
+test('a readable PAN card with an uncertain holder name reports the field and still rejects', async () => {
+  const uncertain = rows.map(row => row.document_id === 'pan' ? {
+    ...row, extracted: { ...row.extracted, uncertain_fields: ['holder_name'] },
+  } : row);
+  const result = await checkVendorRegistration(gstProfile, docs, uncertain, { gstLookup });
+  assert.equal(result.decision, 'reject');
+  assert.deepEqual(result.reasons, ['The holder name on the PAN card is unreadable, missing or uncertain.']);
+});
+
+test('GST certificates accept common address abbreviations and reject changed premises', async () => {
+  const saved = 'Plot No. 12 / 3, M.G. Rd., Galaxy Bldg, 2nd Flr, Sec-15, Delhi, PIN Code: 110001, India';
+  for (const [registry, decision] of [
+    ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'approve'],
+    ['Plot 12/4 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'reject'],
+    ['Plot 12-3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'reject'],
+    ['Plot 12/3 M G Road Galaxy Building 3rd Floor Sector 15 Delhi 110001', 'reject'],
+    ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 51 Delhi 110001', 'reject'],
+    ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110002', 'reject'],
+  ]) {
+    const formatted = rows.map(row => row.document_id === 'gst' ? { ...row, extracted: { ...row.extracted, address: saved } } : row);
+    const result = await checkVendorRegistration(gstProfile, docs, formatted, {
+      gstLookup: async profile => ({ ...await gstLookup(profile), address: registry }),
+    });
+    assert.equal(result.decision, decision, registry);
+    if (decision === 'reject') assert.match(result.reasons.join(' '), /certificate address differs/);
+  }
+});
+
+test('bank name formatting cannot drop words, expand initials or accept a different name', async () => {
+  for (const [holder_name, decision] of [
+    [' M/s. EXAMPLE   SERVICES ', 'approve'],
+    ['Example Service', 'reject'],
+    ['Example Services and Trading', 'reject'],
+    ['E. Services', 'reject'],
+    ['Test Owens', 'reject'],
+  ]) {
+    const bank = rows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted, holder_name } } : row);
+    const result = await checkVendorRegistration(gstProfile, docs, bank, { gstLookup });
+    assert.equal(result.decision, decision, holder_name);
+    if (decision === 'reject') assert.match(result.reasons.join(' '), /bank account holder name differs/);
+  }
+});
+
 const authority = { id: 'authority', kind: 'authority', path: 'fixture/authority' };
+test('entity bank and GST checks accept legal abbreviations but preserve the legal form', async () => {
+  const entityPan = 'AAACR5055K';
+  const entityBase = `07${entityPan}1Z`;
+  const entityGst = entityBase + gstChecksum(entityBase);
+  const profile = { ...gstProfile, business_type: 'company', pan: entityPan, gstin: entityGst,
+    business_name: 'Example & Sons Pvt. Ltd.', representative_name: 'Example Director' };
+  for (const [holder_name, decision] of [
+    ['M/s Example and Sons Private Limited', 'manual'],
+    ['Example and Sons Limited', 'reject'],
+    ['Example and Sons LLP', 'reject'],
+    ['Example and Sons', 'reject'],
+  ]) {
+    const companyRows = rows.filter(row => row.document_id !== 'address').map(row => ({ ...row, extracted: {
+      ...row.extracted,
+      ...(row.document_id === 'pan' ? { pan: entityPan, holder_name: 'Example and Sons Pvt Ltd' } : {}),
+      ...(row.document_id === 'gst' ? { gstin: entityGst } : {}),
+      ...(row.document_id === 'cheque' ? { holder_name } : {}),
+    } }));
+    const result = await checkVendorRegistration(profile, [...docs.filter(doc => doc.kind !== 'address'), authority], companyRows, {
+      gstLookup: async () => ({ status: 'active', legalName: 'Example and Sons Private Limited', address: '12 Test Road' }),
+    });
+    assert.equal(result.decision, decision, holder_name);
+    if (decision === 'reject') assert.match(result.reasons.join(' '), /bank account holder differs/);
+  }
+});
+
 for (const [business_type, entityPan] of [['company', 'AAACR5055K'], ['llp', 'AAAFR5055K'], ['partnership', 'AAAFR5055K']]) {
   test(`${business_type} requires its own PAN, bank holder, and signing authority before staff review`, async () => {
     const entityBase = `07${entityPan}1Z`;

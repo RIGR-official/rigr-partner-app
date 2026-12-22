@@ -2,13 +2,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { env, pushTo, whatsappTemplate } from './_lib.js';
 import { kycExtractionVersion } from './_kycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
+import { businessNameKey, exactNameKey, matchesGstAddress } from './_vendorKycMatching.js';
 import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
 import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../shared/vendorBusinessKyc.js';
 import { normMobile, validGstin, validPan } from '../src/lib/validate.js';
 
 const identifier = value => String(value || '').replace(/\s/g, '').toUpperCase();
-const nameKey = value => String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-const matches = (value, ...expected) => !!nameKey(value) && expected.some(name => nameKey(value) === nameKey(name));
+const matches = (value, ...expected) => !!exactNameKey(value) && expected.some(name => exactNameKey(value) === exactNameKey(name));
+const matchesBusiness = (value, ...expected) => {
+  const key = businessNameKey(value);
+  return !!key && expected.some(name => businessNameKey(name) === key);
+};
 const rules = {
   pan: { label: 'PAN card', types: ['pan'], fields: ['pan', 'holder_name'] },
   gst: { label: 'GST certificate', types: ['gst'], fields: ['gstin', 'address'] },
@@ -44,7 +48,7 @@ function currentExtraction(doc, extractions) {
 }
 
 function exposedField(doc, field) {
-  return doc?.readable && !doc.uncertain_fields?.includes(field) ? doc[field] : null;
+  return doc?.readable && !doc.uncertain_fields?.includes(field) ? doc[field]?.trim() || null : null;
 }
 
 function documentIssues(kind, doc) {
@@ -54,6 +58,9 @@ function documentIssues(kind, doc) {
     reasons.push(typeLabels[doc.document_type]
       ? `The ${rule.label} upload looks like ${typeLabels[doc.document_type]}.`
       : `The ${rule.label} upload is the wrong document type.`);
+  } else if (kind === 'pan' && doc.readable) {
+    if (!exposedField(doc, 'pan')) reasons.push('The PAN number on the PAN card is unreadable, missing or uncertain.');
+    if (!exposedField(doc, 'holder_name')) reasons.push('The holder name on the PAN card is unreadable, missing or uncertain.');
   } else if ((!doc.readable && !reasons.length) || (doc.readable && rule.fields.some(field => !exposedField(doc, field)))) {
     reasons.push(`Required details on the ${rule.label} are unreadable or missing.`);
   }
@@ -118,31 +125,34 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   const panHolder = panDoc?.document_type === 'pan' ? exposedField(panDoc, 'holder_name') : null;
   const bankHolder = bankDoc?.document_type === 'bank' ? exposedField(bankDoc, 'holder_name') : null;
   const proprietor = profile.business_type === 'proprietor';
+  const matchesPanName = proprietor ? matches : matchesBusiness;
+  const matchesBankPan = matchesBusiness(bankHolder, panHolder);
   if (!authorityRequired && panHolder && !matches(profile.representative_name, panHolder)) {
     reasons.push('The applicant name differs from the proprietor’s PAN name.');
   }
-  if (!proprietor && bankHolder && !matches(bankHolder, panHolder)) {
+  if (!proprietor && bankHolder && !matchesBankPan) {
     reasons.push(`The bank account holder differs from the holder of the ${businessKyc[profile.business_type].panLabel}.`);
   }
   if (gst) {
-    if (!matches(profile.business_name, gst.legalName, gst.tradeName)) reasons.push('The business name differs from the GST legal and trade names.');
-    if (panHolder && !matches(panHolder, gst.legalName)) reasons.push('The PAN holder name differs from the GST legal name.');
-    if (gstDoc?.address && gst.address && !matches(gstDoc.address, gst.address)) reasons.push('The GST certificate address differs from the GST registry address.');
+    if (!matchesBusiness(profile.business_name, gst.legalName, gst.tradeName)) reasons.push('The business name differs from the GST legal and trade names.');
+    if (panHolder && !matchesPanName(panHolder, gst.legalName)) reasons.push('The PAN holder name differs from the GST legal name.');
+    const certificateAddress = exposedField(gstDoc, 'address');
+    if (certificateAddress && gst.address && !matchesGstAddress(certificateAddress, gst.address)) reasons.push('The GST certificate address differs from the GST registry address.');
     if (!gst.address && !reasons.length) return { decision: 'retry', report };
   }
-  if (bankHolder && !matches(bankHolder, panHolder, profile.business_name, gst?.legalName, gst?.tradeName)) {
+  if (bankHolder && !matchesBankPan && !matchesBusiness(bankHolder, profile.business_name, gst?.legalName, gst?.tradeName)) {
     reasons.push('The bank account holder name differs from the PAN holder and business names.');
   }
-  if (!hasGst && bankHolder && matches(bankHolder, profile.business_name) && !matches(bankHolder, panHolder) &&
+  if (!hasGst && bankHolder && matchesBusiness(bankHolder, profile.business_name) && !matchesBankPan &&
       !reviewed.some(({ kind, extraction }) => kind === 'address' &&
-        matches(exposedField(extraction, 'holder_name'), panHolder) && matches(exposedField(extraction, 'business_name'), bankHolder))) {
+        matches(exposedField(extraction, 'holder_name'), panHolder) && matchesBusiness(exposedField(extraction, 'business_name'), bankHolder))) {
     reasons.push('The documents do not link the PAN holder to the business bank account.');
   }
   for (const { kind, extraction } of reviewed) {
     if (kind !== 'address' || !extraction?.readable || !rules.address.types.includes(extraction.document_type)) continue;
     const holder = exposedField(extraction, 'holder_name');
     const business = exposedField(extraction, 'business_name');
-    if (![holder, business].some(value => matches(value, panHolder, profile.business_name, bankHolder, gst?.legalName, gst?.tradeName))) {
+    if (![holder, business].some(value => matchesPanName(value, panHolder) || matchesBusiness(value, profile.business_name, bankHolder, gst?.legalName, gst?.tradeName))) {
       reasons.push('The address proof does not identify the PAN holder or business.');
     }
   }
