@@ -92,8 +92,8 @@ test('vendor verification records one correction and routes the same application
     await db.exec(finalMigration);
     await db.exec("insert into storage.objects select 'owner-docs', path, '{\"size\":1024}'::jsonb from kyc_documents");
     const markFilesPresent = ownerId => db.query("insert into storage.objects select 'owner-docs', path, '{\"size\":1024}'::jsonb from kyc_documents where owner_id = $1 on conflict do nothing", [ownerId]);
-    const decide = async (profile, snapshot, decision, reasons = [], gstin = null) => (await db.query(
-      'select decide_vendor_registration($1,$2,$3,$4,$5,$6) as result', [profile.id, snapshot, decision, {}, reasons, gstin]
+    const decide = async (profile, snapshot, decision, reasons = [], gstin = null, report = {}) => (await db.query(
+      'select decide_vendor_registration($1,$2,$3,$4,$5,$6) as result', [profile.id, snapshot, decision, report, reasons, gstin]
     )).rows[0].result;
 
     const clean = await draft('919100000006', false);
@@ -147,5 +147,39 @@ test('vendor verification records one correction and routes the same application
     assert.deepEqual((await db.query('select status,gstin from profiles where id=$1', [company.id])).rows[0], { status: 'pending', gstin: companyGst });
     await db.query('delete from kyc_documents where id=$1', [proof.id]);
     await assert.rejects(db.query("update profiles set status='approved' where id=$1", [company.id]), /Signing authority proof is required/);
+
+    const proprietor = async (mobile, holderPan) => {
+      const fixture = await draft(mobile);
+      const holderGst = `07${holderPan}1Z0`;
+      const { rows: [profile] } = await db.query(`update profiles set business_type='proprietor', representative_role='principal',
+        representative_name='Test Owner', pan=$2, gstin=$3 where id=$1 returning *`, [fixture.profile.id, holderPan, holderGst]);
+      await markFilesPresent(profile.id);
+      return {profile, docs: fixture.docs, gstin: holderGst, snapshot: registrationSnapshot(profile, fixture.docs)};
+    };
+    const legacy = await proprietor('919100000010', 'AAAPR5056K');
+    const legacyReasons = [
+      'The holder name on the PAN card is unreadable, missing or uncertain.',
+      'The GST certificate address differs from the GST registry address.',
+      'The bank account holder name differs from the PAN holder and business names.',
+    ];
+    assert.equal((await decide(legacy.profile, legacy.snapshot, 'reject', legacyReasons)).mode, 'rejected');
+    const { rows: [legacyRejected] } = await db.query('select * from profiles where id=$1', [legacy.profile.id]);
+    const legacySnapshot = registrationSnapshot(legacyRejected, legacy.docs);
+
+    await db.exec(await readFile(new URL('../supabase/migrations/20261222134000_vendor_document_evidence_review.sql', import.meta.url), 'utf8'));
+    const report = { reviewReason: 'document_evidence', checks: {
+      gst: 'active', pan_document: 'staff_review_required', gst_address: 'staff_review_required',
+    } };
+    assert.equal((await decide(legacyRejected, legacySnapshot, 'manual', [], legacy.gstin, report)).mode, 'unchanged');
+    assert.equal((await decide(legacyRejected, legacySnapshot, 'approve', [], legacy.gstin, { ...report, recheckedRejection: true })).mode, 'changed');
+    assert.equal((await decide(legacyRejected, legacySnapshot, 'manual', [], companyGst, { ...report, recheckedRejection: true })).mode, 'changed');
+    assert.equal((await decide(legacyRejected, legacySnapshot, 'manual', [], legacy.gstin, { ...report, recheckedRejection: true })).mode, 'manual');
+    assert.equal((await db.query('select status from profiles where id=$1', [legacy.profile.id])).rows[0].status, 'pending');
+
+    const fresh = await proprietor('919100000011', 'AAAPR5057K');
+    assert.equal((await decide(fresh.profile, fresh.snapshot, 'manual', [], fresh.gstin)).mode, 'unavailable');
+    assert.equal((await decide(fresh.profile, fresh.snapshot, 'approve', [], fresh.gstin, report)).mode, 'changed');
+    assert.equal((await decide(fresh.profile, fresh.snapshot, 'manual', [], fresh.gstin, report)).mode, 'manual');
+    assert.equal((await db.query('select status from profiles where id=$1', [fresh.profile.id])).rows[0].status, 'pending');
   } finally { await db.close(); }
 });

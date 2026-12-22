@@ -28,7 +28,34 @@ function gstAddressKey(value) {
     .replace(/(?<=\S) india$/u, '');
 }
 
-export function matchesGstAddress(certificate, registry) {
-  const address = gstAddressKey(certificate);
-  return !!address && address === gstAddressKey(registry);
+export function compareGstAddress(certificate, registry) {
+  const certificateKey = gstAddressKey(certificate);
+  const registryKey = gstAddressKey(registry);
+  if (!certificateKey || !registryKey) return 'mismatch';
+  if (certificateKey === registryKey) return 'match';
+
+  // A shorter registry record is only evidence for staff review. Retain
+  // all numeric tokens and never treat missing tokens as an exact match.
+  const source = certificateKey.split(' ');
+  const recorded = registryKey.split(' ');
+  if (recorded.length < 6 || recorded.length >= source.length || recorded.length * 2 < source.length ||
+      !recorded.some(token => /\d/u.test(token))) return 'mismatch';
+  const pins = tokens => tokens.filter(token => /^[1-9]\d{5}$/u.test(token));
+  const certificatePins = pins(source);
+  const registryPins = pins(recorded);
+  if (registryPins.length && registryPins.join(' ') !== certificatePins.join(' ')) return 'mismatch';
+  let from = 0;
+  for (const token of recorded) {
+    const position = source.indexOf(token, from);
+    if (position < 0) return 'mismatch';
+    from = position + 1;
+  }
+  return 'registry_less_detailed';
+}
+
+export function matchesProprietorBankTitle(title, proprietorName, ...businessNames) {
+  const parts = normalizeText(title).split(/\b(?:(?:sole|sol)[.\s]+)?(?:proprietor|prop)\b/u);
+  if (parts.length !== 2 || !proprietorName || exactNameKey(parts[1]) !== exactNameKey(proprietorName)) return false;
+  const businessKey = businessNameKey(parts[0]);
+  return !!businessKey && businessNames.some(name => businessNameKey(name) === businessKey);
 }

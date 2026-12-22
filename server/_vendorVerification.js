@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { env, pushTo, whatsappTemplate } from './_lib.js';
 import { kycExtractionVersion } from './_kycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
-import { businessNameKey, exactNameKey, matchesGstAddress } from './_vendorKycMatching.js';
+import { businessNameKey, compareGstAddress, exactNameKey, matchesProprietorBankTitle } from './_vendorKycMatching.js';
 import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
 import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../shared/vendorBusinessKyc.js';
 import { normMobile, validGstin, validPan } from '../src/lib/validate.js';
@@ -51,7 +51,7 @@ function exposedField(doc, field) {
   return doc?.readable && !doc.uncertain_fields?.includes(field) ? doc[field]?.trim() || null : null;
 }
 
-function documentIssues(kind, doc) {
+function documentIssues(kind, doc, deferPanHolder = false) {
   const rule = rules[kind];
   const reasons = doc.visual_issues.flatMap(issue => visualReasons[issue] ? [`The ${rule.label} ${visualReasons[issue]}.`] : []);
   if (doc.readable && !rule.types.includes(doc.document_type)) {
@@ -60,12 +60,17 @@ function documentIssues(kind, doc) {
       : `The ${rule.label} upload is the wrong document type.`);
   } else if (kind === 'pan' && doc.readable) {
     if (!exposedField(doc, 'pan')) reasons.push('The PAN number on the PAN card is unreadable, missing or uncertain.');
-    if (!exposedField(doc, 'holder_name')) reasons.push('The holder name on the PAN card is unreadable, missing or uncertain.');
+    if (!deferPanHolder && !exposedField(doc, 'holder_name')) reasons.push('The holder name on the PAN card is unreadable, missing or uncertain.');
   } else if ((!doc.readable && !reasons.length) || (doc.readable && rule.fields.some(field => !exposedField(doc, field)))) {
     reasons.push(`Required details on the ${rule.label} are unreadable or missing.`);
   }
   return reasons;
 }
+
+const canRecheckRejection = profile => profile.status === 'rejected' &&
+  /(?:The holder name on the PAN card is unreadable, missing or uncertain|Required details on the PAN card are unreadable or missing)\./u.test(profile.reject_reason || '') &&
+  profile.reject_reason.includes('The GST certificate address differs from the GST registry address.') &&
+  profile.reject_reason.includes('The bank account holder name differs from the PAN holder and business names.');
 
 export async function checkVendorRegistration(profile, documents, extractions, { gstLookup = verifyRegistrationGst } = {}) {
   const hasGst = !!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst');
@@ -78,20 +83,29 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   }
   report.businessType = profile.business_type;
   checks.representative = authorityRequired ? 'staff_review_required' : 'proprietor_name_check';
-  if (profile.status === 'rejected') return { decision: 'manual', report };
+  if (profile.status === 'rejected') {
+    if (canRecheckRejection(profile) && !authorityRequired) {
+      const rechecked = await checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired);
+      if (rechecked.decision === 'manual' && report.reviewReason === 'document_evidence') {
+        report.recheckedRejection = true;
+        return rechecked;
+      }
+      if (rechecked.decision === 'retry') return { decision: 'document_checks_unavailable', report };
+    }
+    return { decision: 'manual', report: { flow: report.flow, businessType: report.businessType, checks: {} } };
+  }
+  return checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired);
+}
 
+async function checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired) {
+  const hasGst = report.flow === 'gst';
+  const { checks } = report;
   const reviewed = documents.filter(doc => Object.hasOwn(rules, doc.kind)).map(doc => ({
     kind: doc.kind, extraction: currentExtraction(doc, extractions),
   }));
   const unchecked = reviewed.some(doc => !Array.isArray(doc.extraction?.visual_issues));
   if (unchecked) return { decision: 'document_checks_unavailable', report };
   const reasons = [];
-  for (const { kind, extraction } of reviewed) {
-    if (!Array.isArray(extraction?.visual_issues)) continue;
-    const issues = documentIssues(kind, extraction);
-    checks[`${kind}_document`] = issues.length ? 'failed' : 'readable';
-    reasons.push(...issues);
-  }
   const first = kind => reviewed.find(doc => doc.kind === kind)?.extraction;
   const pan = identifier(profile.pan);
   const panDoc = first('pan');
@@ -113,13 +127,14 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   if (gstin && validPan(pan) && gstin.slice(2, 12) !== pan) reasons.push('The GSTIN is linked to a different PAN.');
 
   let gst;
+  let gstUnavailable = false;
   if (hasGst && gstin && !validGstin(gstin, pan) && !reasons.some(reason => reason === 'The GSTIN is invalid.')) {
     try {
       gst = await gstLookup({ ...profile, gstin }, { includeBusiness: true });
       checks.gst = gst.status;
     } catch (error) {
       if (error.status === 400) reasons.push(error.message.replace(/ Please check.*$| Check.*$/i, ''));
-      else if (!reasons.length) return { decision: 'retry', report };
+      else gstUnavailable = true;
     }
   }
   const panHolder = panDoc?.document_type === 'pan' ? exposedField(panDoc, 'holder_name') : null;
@@ -127,6 +142,18 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   const proprietor = profile.business_type === 'proprietor';
   const matchesPanName = proprietor ? matches : matchesBusiness;
   const matchesBankPan = matchesBusiness(bankHolder, panHolder);
+  const deferPanHolder = !authorityRequired && gst?.status === 'active' && panDoc?.document_type === 'pan' &&
+    identifier(exposedField(panDoc, 'pan')) === pan && panDoc.uncertain_fields.includes('holder_name') &&
+    matches(panDoc.holder_name, profile.representative_name) && matches(profile.representative_name, gst.legalName);
+  for (const { kind, extraction } of reviewed) {
+    const issues = documentIssues(kind, extraction, deferPanHolder);
+    checks[`${kind}_document`] = issues.length ? 'failed' : kind === 'pan' && deferPanHolder ? 'staff_review_required' : 'readable';
+    reasons.push(...issues);
+  }
+  const compositeBankTitle = proprietor && matchesProprietorBankTitle(
+    bankHolder, panHolder || (deferPanHolder ? gst.legalName : null), profile.business_name, gst?.tradeName,
+  );
+  if (compositeBankTitle) checks.bank_holder = 'sole_proprietor_title';
   if (!authorityRequired && panHolder && !matches(profile.representative_name, panHolder)) {
     reasons.push('The applicant name differs from the proprietor’s PAN name.');
   }
@@ -137,10 +164,14 @@ export async function checkVendorRegistration(profile, documents, extractions, {
     if (!matchesBusiness(profile.business_name, gst.legalName, gst.tradeName)) reasons.push('The business name differs from the GST legal and trade names.');
     if (panHolder && !matchesPanName(panHolder, gst.legalName)) reasons.push('The PAN holder name differs from the GST legal name.');
     const certificateAddress = exposedField(gstDoc, 'address');
-    if (certificateAddress && gst.address && !matchesGstAddress(certificateAddress, gst.address)) reasons.push('The GST certificate address differs from the GST registry address.');
+    if (certificateAddress && gst.address) {
+      const address = compareGstAddress(certificateAddress, gst.address);
+      if (address === 'mismatch') reasons.push('The GST certificate address differs from the GST registry address.');
+      if (address === 'registry_less_detailed') checks.gst_address = 'staff_review_required';
+    }
     if (!gst.address && !reasons.length) return { decision: 'retry', report };
   }
-  if (bankHolder && !matchesBankPan && !matchesBusiness(bankHolder, profile.business_name, gst?.legalName, gst?.tradeName)) {
+  if (bankHolder && !matchesBankPan && !compositeBankTitle && !matchesBusiness(bankHolder, profile.business_name, gst?.legalName, gst?.tradeName)) {
     reasons.push('The bank account holder name differs from the PAN holder and business names.');
   }
   if (!hasGst && bankHolder && matchesBusiness(bankHolder, profile.business_name) && !matchesBankPan &&
@@ -157,7 +188,12 @@ export async function checkVendorRegistration(profile, documents, extractions, {
     }
   }
   if (reasons.length) return { decision: 'reject', reasons: [...new Set(reasons)], report };
+  if (gstUnavailable) return { decision: 'retry', report };
   if (hasGst && !gst) return { decision: 'document_checks_unavailable', report };
+  if (deferPanHolder || checks.gst_address === 'staff_review_required') {
+    report.reviewReason = 'document_evidence';
+    return { decision: 'manual', gstin: gstin || null, report };
+  }
   if (authorityRequired || !hasGst) return { decision: 'manual', gstin: gstin || null, report };
   return { decision: 'approve', gstin: gstin || null, report };
 }
@@ -194,7 +230,7 @@ export async function submitVendorVerification(sb, profile, retryJob) {
   const snapshot = registrationSnapshot(profile, documents);
   if (retryJob && !isDeepStrictEqual(snapshot, retryJob.snapshot)) return { mode: 'changed' };
   let extractions = [];
-  if (profile.status === 'draft') {
+  if (profile.status === 'draft' || canRecheckRejection(profile)) {
     const { data, error } = await sb.from('kyc_document_extractions').select('document_id,source_path,extracted')
       .eq('owner_id', profile.id).eq('model', kycExtractionVersion());
     if (error) throw Object.assign(new Error('Could not load document checks. Please try again.'), { status: 503 });

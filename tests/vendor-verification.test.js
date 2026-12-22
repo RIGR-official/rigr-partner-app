@@ -46,13 +46,59 @@ test('the proprietor applying must match the PAN holder', async () => {
   assert.match(result.reasons.join(' '), /applicant name differs/);
 });
 
-test('a readable PAN card with an uncertain holder name reports the field and still rejects', async () => {
+test('an uncertain PAN holder name without corroboration still reports the field and rejects', async () => {
   const uncertain = rows.map(row => row.document_id === 'pan' ? {
-    ...row, extracted: { ...row.extracted, uncertain_fields: ['holder_name'] },
+    ...row, extracted: { ...row.extracted, holder_name: 'Other Owner', uncertain_fields: ['holder_name'] },
   } : row);
   const result = await checkVendorRegistration(gstProfile, docs, uncertain, { gstLookup });
   assert.equal(result.decision, 'reject');
   assert.deepEqual(result.reasons, ['The holder name on the PAN card is unreadable, missing or uncertain.']);
+});
+
+const combinedRejection = [
+  'The holder name on the PAN card is unreadable, missing or uncertain.',
+  'The GST certificate address differs from the GST registry address.',
+  'The bank account holder name differs from the PAN holder and business names.',
+].join(' ');
+
+test('the observed sole-proprietor evidence goes to staff on first submission and unchanged resubmission', async () => {
+  const redacted = rows.map(row => ({ ...row, extracted: {
+    ...row.extracted,
+    ...(row.document_id === 'pan' ? { uncertain_fields: ['holder_name'] } : {}),
+    ...(row.document_id === 'gst' ? { address: 'Shop 12 Galaxy Building Market Road District Central New Delhi 110001' } : {}),
+    ...(row.document_id === 'cheque' ? { holder_name: 'M/s. Example Services SOL. PROP. Test Owner' } : {}),
+  } }));
+  const options = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 12 Market Road New Delhi' }) };
+  const first = await checkVendorRegistration(gstProfile, docs, redacted, options);
+  assert.equal(first.decision, 'manual');
+  assert.equal(first.report.reviewReason, 'document_evidence');
+  assert.equal(first.report.checks.pan_document, 'staff_review_required');
+  assert.equal(first.report.checks.bank_holder, 'sole_proprietor_title');
+  assert.equal(first.report.checks.gst_address, 'staff_review_required');
+  const rejected = { ...gstProfile, status: 'rejected', reject_reason: combinedRejection };
+  const retry = await checkVendorRegistration(rejected, docs, redacted, options);
+  assert.equal(retry.decision, 'manual');
+  assert.equal(retry.gstin, gstin);
+  assert.equal(retry.report.recheckedRejection, true);
+  const changedPlot = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 13 Market Road New Delhi' }) };
+  assert.equal((await checkVendorRegistration(rejected, docs, redacted, changedPlot)).report.recheckedRejection, undefined);
+  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPlot)).decision, 'reject');
+  const changedPin = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 12 Market Road New Delhi 110002' }) };
+  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPin)).decision, 'reject');
+});
+
+test('combined bank titles require the exact verified names and an explicit proprietor label', async () => {
+  for (const holder_name of [
+    'Example Services SOL PROP Different Owner',
+    'Different Services SOL PROP Test Owner',
+    'Example Services Test Owner',
+    'Example Services SOL PROP Test Owner And Joint Holder',
+  ]) {
+    const bank = rows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted, holder_name } } : row);
+    const result = await checkVendorRegistration(gstProfile, docs, bank, { gstLookup });
+    assert.equal(result.decision, 'reject', holder_name);
+    assert.match(result.reasons.join(' '), /bank account holder name differs/);
+  }
 });
 
 test('GST certificates accept common address abbreviations and reject changed premises', async () => {
