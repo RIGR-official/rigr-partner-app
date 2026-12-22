@@ -1,207 +1,201 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import {
+  ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, CircleUserRound,
+  FileCheck2, HardHat, IndianRupee, Menu, MessagesSquare, ParkingSquare, Wrench, X,
+} from 'lucide-react';
 import { db } from '../lib/db.js';
-import { t, useLang } from '../lib/i18n.js';
-import { Brand, DemoFlag, PolicyFooter, InstallBanner } from '../components/ui.jsx';
+import { useLang } from '../lib/i18n.js';
+import { Brand, InstallBanner, LangSwitch, MachineIcon } from '../components/ui.jsx';
 
-// The logged-out teaser. It proves the app is alive and useful but never shows real owner data.
-// Locked areas are plain placeholders (not blurred real data), and every number shown is a real figure.
+const benefits = [
+  [MachineIcon, 'Rental enquiries', 'List your machines and mark them available for hire in your city.'],
+  [IndianRupee, 'Payment tracking', 'Check order amounts, payment dates and advice in one place.'],
+  [ParkingSquare, 'Free parking', 'Request a space at a RIGR yard between jobs.'],
+  [HardHat, 'Operator support', 'Find an operator for your machine and track your request.'],
+  [Wrench, 'Technician visits', 'Describe a fault and request a technician for your site.'],
+  [MessagesSquare, 'Owner community', 'Ask other owners about breakdowns and browse proven fixes.'],
+];
+
+const questions = [
+  ['Can I register without GST?', 'Yes. Upload a business address proof along with your PAN card and bank proof.'],
+  ['What can I use as address proof?', 'You can upload an electricity bill, rent agreement or MSME certificate.'],
+  ['How do I list my first machine?', 'After approval, open Equipment and add your machine details, location, monthly rate, photos and ownership proof. Submit it for review.'],
+  ['Who can see my business details?', 'RIGR staff review your business documents. Other owners see your chosen community name in discussions.'],
+];
+
+function SiteHeader() {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef(null);
+  const header = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        toggle.current?.focus();
+      } else if (!header.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('keydown', dismiss);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [open]);
+  return (
+    <header className="site-header" ref={header}>
+      <div className="site-width">
+        <Brand onLight />
+        <button type="button" className="site-menu" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open}
+          aria-controls="site-links" ref={toggle} onClick={() => setOpen(!open)}>
+          {open ? <X /> : <Menu />}
+        </button>
+        <nav id="site-links" aria-label="Main" className={open ? 'is-open' : ''} onClick={() => setOpen(false)}>
+          <a href="#benefits">Partner benefits</a>
+          <a href="#join">How it works</a>
+          <a href="#faq">FAQs</a>
+        </nav>
+        <div className="site-user">
+          <LangSwitch />
+          <Link className="site-login" to="/login"><CircleUserRound size={18} />Log in</Link>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function BenefitRail() {
+  const rail = useRef(null);
+  const [edges, setEdges] = useState({ start: true, end: false });
+  useEffect(() => {
+    const el = rail.current;
+    const update = () => {
+      const start = el.scrollLeft <= 1;
+      const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+      setEdges(prev => prev.start === start && prev.end === end ? prev : { start, end });
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    el.addEventListener('scroll', update, { passive: true });
+    return () => { observer.disconnect(); el.removeEventListener('scroll', update); };
+  }, []);
+  function move(direction) {
+    const el = rail.current;
+    const step = el.children[1].offsetLeft - el.children[0].offsetLeft;
+    el.scrollBy({ left: direction * step });
+  }
+  return (
+    <section className="site-width site-section" id="benefits" aria-labelledby="benefit-title">
+      <div className="benefit-heading">
+        <h2 id="benefit-title">Partner benefits</h2>
+        <div className="benefit-controls">
+          <button type="button" aria-label="Previous benefit" disabled={edges.start} onClick={() => move(-1)}><ArrowLeft /></button>
+          <button type="button" aria-label="Next benefit" disabled={edges.end} onClick={() => move(1)}><ArrowRight /></button>
+        </div>
+      </div>
+      <ul ref={rail} className="benefit-rail" tabIndex={0} aria-labelledby="benefit-title">
+        {benefits.map(([Icon, title, text]) => (
+          <li key={title}>
+            <Icon size={36} strokeWidth={1.7} aria-hidden="true" />
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function GettingStarted() {
+  const [gst, setGst] = useState(true);
+  return (
+    <section id="join" className="site-join" aria-labelledby="join-title">
+      <div className="site-width site-section site-columns">
+        <div>
+          <h2 id="join-title">How it works</h2>
+          <ol className="join-steps">
+            <li><h3>Verify your number</h3><p>Enter your business details and the code sent to you on WhatsApp.</p></li>
+            <li><h3>Upload your documents</h3><p>Choose a community name and submit your application for review.</p></li>
+            <li><h3>List your machines</h3><p>Once approved, add equipment photos, rates and ownership proof.</p></li>
+          </ol>
+        </div>
+        <div className="join-checklist">
+          <h3><FileCheck2 aria-hidden="true" />Documents you’ll need</h3>
+          <div role="group" aria-label="GST registration" className="join-choice">
+            <button type="button" aria-pressed={gst} onClick={() => setGst(true)}>With GST</button>
+            <button type="button" aria-pressed={!gst} onClick={() => setGst(false)}>Without GST</button>
+          </div>
+          <ul aria-live="polite">
+            {['PAN card copy', 'Cancelled cheque or bank proof', gst ? 'GST registration certificate' : 'Business address proof'].map(item => (
+              <li key={item}><Check size={18} aria-hidden="true" />{item}</li>
+            ))}
+          </ul>
+          <Link className="site-action" to="/register">Start registration<ArrowRight /></Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function Landing() {
   useLang();
-  const [teaser, setTeaser] = useState(null);
-  const [headerHidden, setHeaderHidden] = useState(false);
-  useEffect(() => { document.title = 'RIGR Partner'; db.callFn('teaser', {}).then(setTeaser).catch(() => setTeaser({ enquiries: [] })); }, []);
+  const [demand, setDemand] = useState([]);
   useEffect(() => {
-    let lastY = window.scrollY || document.documentElement.scrollTop || 0;
-    const onScroll = () => {
-      const y = window.scrollY || document.documentElement.scrollTop || 0;
-      if (y <= 8) setHeaderHidden(false);
-      else if (y > lastY + 3) setHeaderHidden(true);
-      else if (y < lastY - 3) setHeaderHidden(false);
-      lastY = y;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      document.removeEventListener('scroll', onScroll, true);
-    };
+    let active = true;
+    document.title = 'RIGR Partner';
+    db.callFn('teaser', {}).then(({ enquiries }) => {
+      if (active) setDemand((enquiries || []).filter(e => e.total > 12).slice(0, 3));
+    }).catch(() => {});
+    return () => { active = false; };
   }, []);
-  const hot = (teaser?.enquiries || []).filter((e) => e.total > 12).sort((a, b) => b.total - a.total).slice(0, 2);
-
-  const benefits = [
-    'Hire Enquiries',
-    'Timely Payments',
-    'Free Parking',
-    'Operator Support',
-    'Expert Advice',
-    'Free Service',
-  ];
-
-  const features = [
-    {
-      num: '01',
-      title: 'Continuous Rentals',
-      desc: "Don't let your machine be idle",
-    },
-    {
-      num: '02',
-      title: 'Timely Payments',
-      desc: 'Worry free timely payments',
-    },
-    {
-      num: '03',
-      title: 'Free Parking',
-      desc: 'Parking issues resolved forever',
-    },
-    {
-      num: '04',
-      title: 'Operator Support',
-      desc: 'Access our operator network',
-    },
-    {
-      num: '05',
-      title: 'Free Service Engineer',
-      desc: 'Fast and reliable Technical support',
-    },
-    {
-      num: '06',
-      title: 'Community Support',
-      desc: 'Interact with industry veterans like yourself',
-    },
-  ];
 
   return (
-    <div className="landing-page">
-      <DemoFlag />
-      <header className={`topbar ${headerHidden ? 'topbar-hidden' : ''}`}><Brand /></header>
-
-      <section className="lp-hero">
-        <div className="lp-hero-inner">
-          <span className="lp-eyebrow">Verified Partner Benefits</span>
-          <h1 className="lp-title">India’s Largest Rental Platform</h1>
-          <div className="lp-pill-grid">
-            {benefits.map((b) => (
-              <div key={b} className="lp-pill">
-                <span className="lp-pill-dot" aria-hidden="true" />
-                <span>{b}</span>
-              </div>
-            ))}
+    <div className="partner-site">
+      <SiteHeader />
+      <main>
+        <section className="site-hero">
+          <img src="/images/navbar-excavator-banner.png" fetchPriority="high" alt="" />
+          <div className="site-width">
+            <div className="site-kicker">For heavy equipment owners</div>
+            <h1><span>Put your machines</span> <em>to work.</em></h1>
+            <p>Get rental enquiries, track payments and find operators for your heavy equipment across India.</p>
+            <div className="site-actions">
+              <Link className="site-action" to="/register">Register as a partner<ArrowRight /></Link>
+              <a className="site-explore" href="#join"><ArrowDown size={18} />How it works</a>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <main className="lp-main">
-        {hot.length > 0 && (
-          <section className="lp-card lp-demand" aria-labelledby="dem">
-            <div className="lp-card-head">
-              <div className="lp-live-tag">
-                <span className="lp-pulse" aria-hidden="true" />
-                <span>Live Demand</span>
-              </div>
-              <h2 id="dem">Enquiries RIGR Received This Week</h2>
-            </div>
-            <div className="lp-stat-grid">
-              {hot.map((e) => (
-                <div key={e.category} className="lp-stat-box">
-                  <span className="lp-stat-val">{e.total}</span>
-                  <span className="lp-stat-label">{e.category}</span>
-                </div>
-              ))}
-            </div>
-            <div className="lp-lock-box">
-              <span className="lock-badge">Members Only</span>
-              <p className="lp-lock-title">Direct site requirements &amp; monthly rental leads</p>
-              <p className="small muted" style={{ margin: 0 }}>Log in or register to match your idle machines with active contractors in your city.</p>
+        </section>
+        {demand.length > 0 && (
+          <section className="site-demand">
+            <div className="site-width">
+              <h2>Latest weekly enquiries</h2>
+              {demand.map(e => <span key={e.category}><b>{e.total}</b> {e.category}</span>)}
             </div>
           </section>
         )}
-
-        <section className="lp-section" aria-labelledby="miss">
-          <div className="lp-section-head">
-            <span className="lp-sec-kicker">Partner Privileges</span>
-            <h2 id="miss">What You Are Missing?</h2>
-          </div>
-          <div className="lp-feature-grid">
-            {features.map((f) => (
-              <article key={f.num} className="lp-feature-card">
-                <div className="lp-feature-top">
-                  <span className="lp-feature-num">{f.num}</span>
-                  <h3>{f.title}</h3>
-                </div>
-                <p className="small muted" style={{ margin: 0 }}>{f.desc}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <div className="lp-preview-grid">
-          <section className="lp-card lp-preview-card" aria-labelledby="ord">
-            <div className="lp-preview-head">
-              <h2 id="ord" style={{ margin: 0 }}>New Enquiry</h2>
-            </div>
-            <div className="lp-enquiry-preview" aria-hidden="true">
-              <div className="lp-enquiry-avatar" aria-hidden="true">NE</div>
-              <div className="lp-enquiry-copy">
-                <strong>Need a JCB 3DX for 45 days near Noida?</strong>
-                <span>New enquiry - Tap to view details</span>
-              </div>
-              <span className="lp-enquiry-arrow" aria-hidden="true">-&gt;</span>
-            </div>
-            {/*
-              <div className="lp-order-slip">
-                <div className="row between">
-                  <strong>New Enquiries</strong>
-                  <span className="lp-amount-pill">₹2,40,000</span>
-                </div>
-                <div className="small muted" style={{ marginTop: '.3rem' }}>JCB 3DX · Noida Expressway · 45 Days</div>
-              </div>*/}
-          </section>
-
-          <section className="lp-card lp-preview-card" aria-labelledby="com">
-            <div className="lp-preview-head">
-              <h2 id="com" style={{ margin: 0 }}>{t('Community')}</h2>
-            </div>
-            <div className="lp-blur-peek">
-              <div className="msg">
-                <p>My JCB 3DX is losing power after two hours on site. What should I check first?</p>
-              </div>
-              <div className="msg d1 solved">
-                <div className="meta"><b>RIGR Expert</b><span className="chip badge-expert">RIGR Expert</span><span className="chip ok">Solved</span></div>
-                <p>Check the hydraulic oil level and grade first, then the hydraulic filter change date. Let the machine idle 5–10 mins in cold weather before heavy load.</p>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <section className="lp-steps-card">
-          <div className="lp-steps-head">
-            <span className="lp-sec-kicker">Quick Onboarding</span>
-            <h2 style={{ margin: 0 }}>How To Join</h2>
-          </div>
-          <ol className="lp-steps">
-            <li>
-              <span className="lp-step-num">1</span>
-              <span>Verify Number by WhatsApp</span>
-            </li>
-            <li>
-              <span className="lp-step-num">2</span>
-              <span>Choose Your Name</span>
-            </li>
-            <li>
-              <span className="lp-step-num">3</span>
-              <span>Upload GST, PAN &amp; Register</span>
-            </li>
-          </ol>
+        <BenefitRail />
+        <GettingStarted />
+        <section className="site-width site-section site-columns" id="faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">Common questions</h2>
+          <div>{questions.map(([title, body]) => (
+            <details key={title}>
+              <summary>{title}<ChevronDown size={20} aria-hidden="true" /></summary>
+              <p>{body}</p>
+            </details>
+          ))}</div>
         </section>
       </main>
-
-      <div className="sticky-cta lp-sticky-cta">
-        <div className="lp-cta-bar">
-          <Link className="btn lp-btn-login grow" to="/login">{t('Login')}</Link>
-          <Link className="btn lp-btn-register grow" to="/register">{t('Register')}</Link>
+      <footer className="site-footer">
+        <div className="site-width">
+          <Brand />
+          <Link to="/privacy">Privacy policy</Link>
+          <Link to="/terms">Usage terms</Link>
+          <Link to="/admin">Staff Login</Link>
         </div>
-      </div>
+      </footer>
       <InstallBanner withBar={false} />
     </div>
   );

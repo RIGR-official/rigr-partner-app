@@ -1,0 +1,266 @@
+/* Signed-in owner tools */
+.owner-page {
+  --owner-line: #d9e1e9;
+  --owner-note: #526379;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.owner-page svg { flex: none; }
+.owner-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-top: 0;
+  margin-bottom: 1.15rem;
+}
+.owner-heading h1 {
+  font-size: clamp(1.45rem, 3vw, 1.9rem);
+  letter-spacing: -.035em;
+  margin: 0;
+}
+.owner-heading .btn { min-height: 44px; font-size: .92rem; padding: .55rem .85rem; }
+.owner-page :is(.eq-card, .owner-order, .owner-empty, .benefit-yard, .benefit-request, .benefit-actions) {
+  background: white;
+  border: 1px solid var(--owner-line);
+  border-radius: 14px;
+  box-shadow: 0 2px 4px rgb(20 41 68 / 4%);
+}
+.owner-empty {
+  padding: clamp(2rem, 6vw, 4rem) 1.25rem;
+  text-align: center;
+  color: var(--owner-note);
+}
+.owner-empty svg { color: var(--navy); }
+.owner-empty h2 { margin: .75rem auto .4rem; }
+.owner-empty p { max-width: 22rem; margin: 0 auto; }
+.owner-empty .btn { margin-top: 1.25rem; }
+
+/* Fleet search and progressive disclosure */
+.fleet-search {
+  display: flex;
+  gap: .55rem;
+}
+.fleet-search label {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+}
+.fleet-search label svg {
+  position: absolute;
+  top: 50%;
+  left: .85rem;
+  transform: translateY(-50%);
+  color: var(--owner-note);
+  pointer-events: none;
+}
+.fleet-search input[type="search"], .fleet-search .btn {
+  min-height: 46px;
+  background: white;
+  border: 1px solid #bcc9d7;
+  border-radius: 10px;
+}
+.fleet-search input[type="search"] {
+  width: 100%;
+  height: 100%;
+  padding: .5rem .5rem .5rem 2.55rem;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--navy);
+}
+.fleet-search .btn { padding: .45rem .8rem; font-size: .92rem; }
+.fleet-search .btn[aria-expanded="true"] { background: var(--navy); border-color: var(--navy); color: white; }
+.fleet-search b {
+  background: var(--orange);
+  color: var(--dark);
+  border-radius: 50%;
+  min-width: 1.25rem;
+  font-size: .78rem;
+}
+.fleet-tools > .row { font-size: .875rem; color: var(--owner-note); }
+.fleet-tools .linkbtn { min-height: 44px; }
+.fleet-tools .equipment-filters { margin-top: .65rem; border-radius: 12px; }
+.fleet-tools .equipment-filters[hidden] { display: none; }
+.fleet-tools .equipment-filters :is(.machine-owner-trigger,select) {
+  background-color: white;
+  text-align: left;
+}
+.fleet-tools .machine-owner-menu { width: min(23rem, calc(100vw - 5rem)); }
+.fleet-tools .machine-owner-trigger span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+
+/* Machine summary and photo viewer */
+.owner-page .eq-card-photo .eq-thumb {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  background-color: #e7edf2;
+  height: clamp(145px, 46vw, 250px);
+  aspect-ratio: auto;
+}
+.owner-page .eq-thumb:has(.fleet-photo-empty) {
+  height: 118px;
+  background-image: linear-gradient(#dce6ef 1px, transparent 1px), linear-gradient(90deg, #dce6ef 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.owner-page .eq-thumb:focus-visible { outline-offset: -4px; }
+.fleet-photo-empty {
+  display: grid;
+  justify-items: center;
+  gap: .25rem;
+  color: var(--owner-note);
+  font-size: .8rem;
+  font-weight: 650;
+}
+.owner-page .eq-thumb:hover .fleet-photo-empty { color: var(--navy); text-decoration: underline; }
+.fleet-photo-count {
+  position: absolute;
+  bottom: .7rem;
+  right: .7rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  background: rgb(10 26 42 / 84%);
+  padding: .3rem .5rem;
+  color: white;
+  font-size: .82rem;
+  border-radius: 6px;
+}
+.owner-page .eq-card-main { display: block; text-decoration: none; }
+.owner-page .eq-card-heading { flex-wrap: wrap; row-gap: .2rem; }
+.owner-page .eq-card-name { letter-spacing: -.02em; }
+.owner-page .eq-rate { font-size: 1rem; font-weight: 750; }
+.owner-page .eq-rate small { font-weight: 500; color: var(--owner-note); }
+.owner-page .eq-card-meta { display: flex; flex-wrap: wrap; gap: .25rem .8rem; margin-top: .35rem; }
+.owner-page .eq-card-meta span { display: inline-flex; align-items: center; gap: .25rem; }
+.owner-page .eq-card-rule { background: #e6ebf0; margin: .85rem 0; }
+.owner-page .eq-card .eq-actions { max-width: none; border-radius: 9px; background: #f6f8fa; }
+.owner-page .eq-card .eq-actions .btn {
+  gap: .36rem;
+  font-size: clamp(.8rem, 2.6vw, .875rem);
+  min-height: 44px;
+  line-height: 1.35;
+  text-align: center;
+}
+.owner-page .eq-card .eq-card-footer :is(.btn, .eq-edit-button):not(:disabled) {
+  border: 1px solid var(--owner-line);
+  border-radius: 8px;
+  box-shadow: none;
+  min-height: 42px;
+  padding: .35rem .55rem;
+  font-size: .82rem;
+  text-decoration: none;
+  gap: .3rem;
+}
+.owner-page .eq-card .eq-card-footer .btn.danger:not(:disabled) { color: var(--error); border-color: transparent; }
+.owner-page .eq-next-date { background: #f6f8fa; border-color: var(--owner-line); flex-wrap: wrap; }
+.owner-page .eq-next-date > span { color: var(--navy); }
+.owner-page .eq-next-date .btn { min-height: 40px; border-width: 1px; }
+.owner-page .equipment-preview-hero { height: min(34dvh, 22rem); border-radius: 10px; overflow: hidden; background: #f3f6fa; }
+.fleet-thumbnails { display: flex; gap: .5rem; overflow: auto; padding: 4px; }
+.fleet-thumbnails button {
+  flex: none;
+  width: 70px;
+  height: 56px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  padding: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.fleet-thumbnails button[aria-pressed=true] { border-color: var(--orange); }
+.fleet-thumbnails img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* Orders */
+.order-filters {
+  display: flex;
+  gap: .3rem;
+  border-bottom: 1px solid var(--owner-line);
+}
+.order-filters button {
+  padding: .6rem clamp(.4rem, 2.5vw, .95rem);
+  min-height: 46px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: none;
+  font-size: .9rem;
+  font-weight: 650;
+  color: var(--owner-note);
+  cursor: pointer;
+}
+.order-filters button[aria-pressed=true] { border-bottom-color: var(--orange); color: var(--navy); }
+.owner-order, .benefit-request { padding: 1.1rem; display: grid; gap: .5rem; overflow-wrap: anywhere; }
+.owner-order h2, .order-amount { font-size: 1.1rem; letter-spacing: -.02em; margin: 0; }
+.order-payment { padding-top: .75rem; margin-top: .35rem; border-top: 1px solid var(--owner-line); }
+.order-payment strong { display: inline-flex; align-items: center; gap: .4rem; font-size: .87rem; color: #91580d; }
+.order-payment .paid { color: var(--ok); }
+
+/* Membership services */
+.benefit-actions { display: grid; overflow: hidden; }
+.benefit-actions button {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  min-width: 0;
+  width: 100%;
+  min-height: 64px;
+  padding: .85rem 1rem;
+  background: white;
+  color: var(--navy);
+  border: 0;
+  text-align: left;
+  font-weight: 700;
+  font-size: .94rem;
+  cursor: pointer;
+  transition: background-color .15s;
+}
+.benefit-actions button:focus-visible { outline-offset: -4px; }
+.benefit-actions button + button { border-top: 1px solid var(--owner-line); }
+.benefit-actions button svg:first-child { color: #c95408; }
+.benefit-actions button svg:last-child { margin-left: auto; width: 18px; color: var(--owner-note); }
+.benefit-actions button:active { background: #fff1e7; }
+.owner-benefits .benefit-section { margin-top: 1.55rem; }
+.benefit-section h2 { font-size: 1.1rem; letter-spacing: -.02em; margin-bottom: .8rem; }
+.benefit-section article + article { margin-top: .65rem; }
+.benefit-yard {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.benefit-yard svg { align-self: flex-start; margin-top: .14rem; }
+.benefit-yard .btn { margin-left: auto; min-height: 44px; background: var(--navy); color: white; }
+.benefit-section article p, .benefit-yard small { margin: .2rem 0 0; color: var(--owner-note); font-size: .9rem; }
+.benefit-yard small { display: block; font-size: .82rem; }
+.benefit-request .chip { justify-self: start; white-space: normal; }
+.benefit-request .row { border-top: 1px solid var(--owner-line); padding-top: .7rem; margin-top: .25rem; }
+
+@media (hover: hover) {
+  .owner-page .eq-card-main:hover .eq-card-name { text-decoration: underline; }
+  .benefit-actions button:hover, .order-filters button:hover { background: #f8fafc; }
+}
+@media (min-width: 720px) {
+  .fleet-tools .equipment-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .benefit-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .benefit-actions button { display: grid; grid-template-columns: 1fr auto; align-content: start; }
+  .benefit-actions button + button { border-top: 0; border-left: 1px solid var(--owner-line); }
+  .benefit-actions button svg:first-child { grid-column: 1 / -1; }
+}
+@media (min-width: 900px) {
+  .owner-page .eq-card { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); }
+  .owner-page .eq-card-photo { position: relative; min-height: 185px; border: none; }
+  .owner-page .eq-card-photo .eq-thumb { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .owner-page .eq-thumb-status { right: auto; left: .75rem; }
+}
+
+@media (max-width: 355px) {
+  .fleet-search input[type="search"] { padding-inline: .6rem; }
+  .fleet-search label svg { display: none; }
+  .owner-page .eq-card .eq-actions .btn { padding-inline: .35rem; }
+  .owner-page .eq-card-footer .eq-availability { width: 100%; }
+  .owner-page .eq-card-footer > .row { width: 100%; justify-content: flex-end; }
+}

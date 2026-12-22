@@ -1,3 +1,4 @@
+import { BookOpenCheck, ChevronRight, HardHat, MapPin, Wrench } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -67,13 +68,8 @@ const roomBackgrounds = {
 };
 
 function RoomIcon({ roomId }) {
-  if (roomId === 'delhi-ncr') {
-    return <img className="room-icon-image" src="/images/community/delhi-ncr-icon.png" alt="" aria-hidden="true" />;
-  }
-  if (roomId === 'breakdown-support') {
-    return <img className="room-icon-image" src="/images/community/gyan-center-icon.png" alt="" aria-hidden="true" />;
-  }
-  return <img className="room-icon-image" src="/images/community/technical-icon.png" alt="" aria-hidden="true" />;
+  const Icon = roomId === 'delhi-ncr' ? MapPin : roomId === 'breakdown-support' ? HardHat : Wrench;
+  return <Icon strokeWidth={1.65} aria-hidden="true" />;
 }
 const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
@@ -334,15 +330,18 @@ export default function Community() {
   }, [notes]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingBottom: '5.5rem' }}>
-      <div className="row between"><h1 className="compact-page-heading" style={{ margin: 0 }}>{t('Community')}</h1></div>
+    <div className="owner-page">
+      <div className="owner-heading">
+        <h1>{t('Community')}</h1>
+        <Link className="btn" to="/app/community/fixes"><BookOpenCheck size={18} aria-hidden="true" />{t('Fixes library')}</Link>
+      </div>
       <div className="community-room-list">
         {!rooms ? <Spinner /> : rooms.filter((r) => r.id !== 'excavator-technical' && !/^excavator\s*[-–]\s*technical$/i.test(r.name || '')).map((r) => (
           <Link key={r.id} to={`/app/community/${r.id}`} className="card room" style={{ '--room-bg': `url("${roomBackgrounds[r.id] || '/images/community/excavator.jpg'}")` }}>
             <span className="room-icon"><RoomIcon roomId={r.id} /></span>
             <span className="room-divider" aria-hidden="true" />
             <span className="room-copy"><strong>{roomDisplayName(r)} {newRooms.has(r.id) && <span className="community-new-badge">New</span>}</strong><span className="small muted">{r.description}</span></span>
-            <span className="room-arrow" aria-hidden="true">›</span>
+            <ChevronRight className="room-arrow" aria-hidden="true" />
           </Link>
         ))}
       </div>

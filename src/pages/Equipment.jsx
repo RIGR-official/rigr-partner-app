@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { CalendarDays, HardHat, Images, MapPin, Pencil, Plus, Search, SlidersHorizontal, Wrench } from 'lucide-react';
 import { db } from '../lib/db.js';
 import { machineDocumentOptions } from '../../shared/machineDocuments.js';
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
@@ -8,7 +9,7 @@ import { sortEquipment } from '../../shared/equipmentSort.js';
 import { EQUIPMENT_TYPES, CITIES, INDIAN_CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
-import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, MachineIcon, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', rejected: 'Needs changes' };
@@ -138,10 +139,20 @@ export default function EquipmentList() {
   const { profile, isAdmin, mfa } = useAuth();
   const nav = useNavigate();
   const [sort, setSort] = useState('latest');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('');
   const [machineFilter, setMachineFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const activeFilters = [cityFilter, machineFilter, statusFilter].filter(Boolean).length;
+  const clearFilters = () => {
+    setQuery('');
+    setCityFilter('');
+    setMachineFilter('');
+    setStatusFilter('');
+  };
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('notification_ref')) { setCityFilter(''); setMachineFilter(''); }
+    if (new URLSearchParams(location.search).has('notification_ref')) clearFilters();
   }, [location.search]);
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
     columns: 'id,owner_id,make_model,type,year,city,state,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
@@ -152,17 +163,24 @@ export default function EquipmentList() {
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const locations = [...new Set([...INDIAN_CITIES, ...(machines || []).map((machine) => machine.city).filter(Boolean)])].sort();
-  const sortedMachines = useMemo(() => sortEquipment((machines || []).filter((machine) =>
-    (!cityFilter || machine.city === cityFilter) &&
-    (!machineFilter || machine.type === machineFilter),
-  ), sort), [machines, sort, cityFilter, machineFilter]);
+  const machineTypes = [...new Set([...EQUIPMENT_TYPES, ...(machines || []).map((machine) => machine.type).filter(Boolean)])].sort();
+  const sortedMachines = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return sortEquipment((machines || []).filter((machine) =>
+      (!term || [machine.make_model, machine.type, machine.city, machine.year].join(' ').toLowerCase().includes(term)) &&
+      (!cityFilter || machine.city === cityFilter) &&
+      (!machineFilter || machine.type === machineFilter) &&
+      (!statusFilter || machine.status === statusFilter),
+    ), sort);
+  }, [machines, sort, query, cityFilter, machineFilter, statusFilter]);
   const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const [, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const [sheet, setSheet] = useState(null); // {kind:'tech'|'op', machine}
-  const [preview, setPreview] = useState(null);
+  const [previewId, setPreviewId] = useState(null);
+  const preview = machines?.find((machine) => machine.id === previewId);
   const [fullPhoto, setFullPhoto] = useState(null);
   const [disabledPopup, setDisabledPopup] = useState(null);
   const [dateSheet, setDateSheet] = useState(null);
@@ -189,7 +207,6 @@ export default function EquipmentList() {
       setSavingDate(false);
     }
   };
-  useEffect(() => { if (preview) window.scrollTo(0, 0); }, [preview]);
 
   const [opt, setOpt] = useState({});
   const [changingDisabled, setChangingDisabled] = useState(null);
@@ -260,91 +277,45 @@ export default function EquipmentList() {
   if (!machines) return <div className="stack"><Spinner /><Spinner /></div>;
 
   const open = (list, id) => list?.find((r) => r.equipment_id === id && ['requested', 'assigned', 'visited', 'matching'].includes(r.status));
-  if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
-    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
-    const previewOffline = preview.status === 'live' && (preview.disabled_by_admin || preview.disabled_by_owner || !preview.available);
-    const specs = [
-      ['Type', preview.type || '—'],
-      ['Model Year', preview.year || '—'],
-      ['City', preview.city || '—'],
-      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
-      ['Status', preview.disabled_by_admin ? 'Disabled' : previewOffline ? 'Offline' : (STATUS_LABEL[preview.status] || preview.status || '—')],
-      ['Availability', preview.disabled_by_admin ? 'Disabled' : (preview.available ? 'Available' : 'Not available')],
-    ];
-    return (
-      <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
-        <div className="row between" style={{ alignItems: 'center' }}>
-          <BackBtn onClick={() => { setPreview(null); setFullPhoto(null); }} />
-          <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
-        </div>
-
-        {hero && (
-          <div className="stack" style={{ gap: '.5rem' }}>
-            <div className="equipment-preview-hero" style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Thumb path={hero.path} alt={preview.make_model} />
-            </div>
-            {previewPhotos.length > 1 && (
-              <div className="row" style={{ gap: '.5rem', overflowX: 'auto', paddingBottom: 2 }}>
-                {previewPhotos.map((p) => {
-                  const active = p.path === hero.path;
-                  return (
-                    <button
-                      key={p.id || p.path}
-                      type="button"
-                      onClick={() => setFullPhoto(p.path)}
-                      style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
-                    >
-                      <Thumb path={p.path} alt={preview.make_model} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="card stack equipment-preview-summary" style={{ gap: '.65rem' }}>
-          <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
-            <div>
-              <h1 className="equipment-preview-title" style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
-              <p className="equipment-preview-meta small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
-            </div>
-            {preview.monthly_rate && (
-              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
-                {fmtMoney(preview.monthly_rate)}/mo
-              </span>
-            )}
-          </div>
-          <div className="row wrap-r equipment-preview-status" style={{ gap: '.4rem' }}>
-            <Chip kind={preview.disabled_by_admin || previewOffline ? 'bad' : statusKind(preview.status)}>
-              {preview.disabled_by_admin ? 'Disabled' : previewOffline ? 'Offline' : (STATUS_LABEL[preview.status] || preview.status)}
-            </Chip>
-            {preview.disabled_by_admin
-              ? <Chip kind="red">Disabled</Chip>
-              : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
-          </div>
-        </div>
-
-        <div className="card stack equipment-preview-summary" style={{ gap: '.65rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
-          <dl className="equipment-specs">
-            {specs.map(([label, val]) => (
-              <div key={label} className="equipment-spec-row">
-                <dt>{label}</dt>
-                <dd>{val}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-        {isAdmin && mfa?.aal2 && preview.owner_id && <MachineOwnerDetails key={preview.owner_id} ownerId={preview.owner_id} />}
-      </div>
-    );
-  }
+  const previewPhotos = preview ? (photos || []).filter((photo) => photo.equipment_id === preview.id) : [];
+  const hero = previewPhotos.find((photo) => photo.path === fullPhoto) || previewPhotos[0];
 
   return (
-    <div className="stack">
+    <div className="owner-page owner-equipment stack">
       {toastEl}
+      {preview && (
+        <Sheet title={preview.make_model || preview.type || t('Machine')} onClose={() => setPreviewId(null)}>
+          <div className="stack">
+            {hero && <div className="equipment-preview-hero">
+              <Thumb key={hero.path} path={hero.path} alt={preview.make_model} />
+            </div>}
+            {previewPhotos.length > 1 && <div className="fleet-thumbnails">
+              {previewPhotos.map((photo, index) => (
+                <button type="button" key={photo.path} onClick={() => setFullPhoto(photo.path)}
+                  aria-pressed={photo.path === hero.path} aria-label={`${t('Photos')} ${index + 1}`}>
+                  <Thumb path={photo.path} alt="" />
+                </button>
+              ))}
+            </div>}
+            <dl className="equipment-specs">
+              {[
+                ['Machine type', preview.type],
+                ['Year', preview.year],
+                ['City', preview.city],
+                ['Monthly rate (₹)', fmtMoney(preview.monthly_rate)],
+                ['Status', preview.disabled_by_admin || preview.disabled_by_owner ? 'Disabled'
+                  : preview.status === 'live' && !preview.available ? 'Offline' : STATUS_LABEL[preview.status] || preview.status],
+                ['Availability', preview.disabled_by_admin || preview.disabled_by_owner ? 'Disabled'
+                  : preview.status === 'live' && preview.available ? 'Available' : 'Not available'],
+              ].map(([label, value]) => (
+                <div key={label} className="equipment-spec-row"><dt>{label}</dt><dd>{value || '—'}</dd></div>
+              ))}
+            </dl>
+            {isAdmin && mfa?.aal2 && preview.owner_id && <MachineOwnerDetails key={preview.owner_id} ownerId={preview.owner_id} />}
+            <Link to={`/app/equipment/${preview.id}`} className="btn primary block"><Pencil size={17} aria-hidden />{t('Edit')}</Link>
+          </div>
+        </Sheet>
+      )}
       {confirmEl}
       {dateSheet && (
         <Sheet title="Next Available Date" closeDisabled={savingDate} onClose={() => setDateSheet(null)}>
@@ -392,182 +363,111 @@ export default function EquipmentList() {
           </div>
         </Sheet>
       )}
-      <div className="equipment-toolbar">
-        <h1 style={{ margin: 0 }}>{t('Equipment')}</h1>
-        <div className="equipment-toolbar-actions">
-        <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>
-        <select className="equipment-sort" aria-label="Sort machines" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="latest">Sort: Latest</option>
-          <option value="price-high">Price ↑</option>
-          <option value="price-low">Price ↓</option>
-          <option value="alphabetical">Alphabetical</option>
-          <option value="location">Location (A–Z)</option>
-        </select>
-        </div>
+      <div className="owner-heading">
+        <h1>{t('Equipment')}</h1>
+        {machines.length > 0 && <Link className="btn primary" to="/app/equipment/new"><Plus size={19} aria-hidden />{t('Add machine')}</Link>}
       </div>
-      <div className="equipment-filters">
-        <EquipmentLocationFilter cities={locations} value={cityFilter} onChange={setCityFilter} />
-        <div>
-          <label htmlFor="equipment-machine-type">Machine</label>
-          <select id="equipment-machine-type" value={machineFilter} onChange={(event) => setMachineFilter(event.target.value)}>
-            <option value="">All machines</option>
-            {EQUIPMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-          </select>
-        </div>
-      </div>
-      {machines.length > 0 && !sortedMachines.length && (
-        <div className="card center stack">
-          <p>No machines match these filters.</p>
-          <button type="button" className="btn small" onClick={() => { setCityFilter(''); setMachineFilter(''); }}>Clear filters</button>
+      {machines.length > 0 && (
+        <div className="fleet-tools">
+          <div className="fleet-search">
+            <label>
+              <Search size={19} aria-hidden />
+              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('Search machines')} aria-label={t('Search machines')} />
+            </label>
+            <button type="button" className="btn" aria-expanded={filtersOpen} aria-controls="fleet-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+              <SlidersHorizontal size={17} aria-hidden />{t('Filters')}{activeFilters > 0 && <b>{activeFilters}</b>}
+            </button>
+          </div>
+          <div id="fleet-filters" className="equipment-filters" hidden={!filtersOpen}>
+            <EquipmentLocationFilter cities={locations} value={cityFilter} onChange={setCityFilter} />
+            <div>
+              <label htmlFor="equipment-machine-type">Machine</label>
+              <select id="equipment-machine-type" value={machineFilter} onChange={(event) => setMachineFilter(event.target.value)}>
+                <option value="">All machines</option>
+                {machineTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="fleet-status">Status</label>
+              <select id="fleet-status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                <option value="">All</option>
+                {Object.entries(STATUS_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="fleet-sort">Sort</label>
+              <select id="fleet-sort" aria-label="Sort machines" value={sort} onChange={(event) => setSort(event.target.value)}>
+                <option value="latest">Latest</option>
+                <option value="price-high">Price (high to low)</option>
+                <option value="price-low">Price (low to high)</option>
+                <option value="alphabetical">Alphabetical</option>
+                <option value="location">Location (A–Z)</option>
+              </select>
+            </div>
+          </div>
+          {(!!query || activeFilters > 0) && <div className="row between">
+            <span role="status">{t('Equipment')} · {sortedMachines.length} / {machines.length}</span>
+            <button type="button" className="linkbtn" onClick={clearFilters}>{t('Clear filters')}</button>
+          </div>}
         </div>
       )}
+      {machines.length > 0 && !sortedMachines.length && <p className="owner-empty">No machines match these filters.</p>}
       {machines.length === 0 && (
-        <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
+        <div className="owner-empty">
+          <MachineIcon size={48} />
+          <h2>No machines yet.</h2>
+          <p>Have three photos, a monthly rate and proof of ownership ready.</p>
+          <Link className="btn primary" to="/app/equipment/new"><Plus size={18} aria-hidden />{t('Add machine')}</Link>
+        </div>
       )}
       {sortedMachines.map((m) => {
         const ph = (photos || []).filter((p) => p.equipment_id === m.id);
         const live = m.status === 'live';
         const isAvail = !m.disabled_by_admin && !m.disabled_by_owner && (opt[m.id] ?? m.available);
         const techOpen = open(tech, m.id); const opOpen = open(ops, m.id);
-        if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
-    const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
-    const specs = [
-      ['Type', preview.type || '—'],
-      ['Model Year', preview.year || '—'],
-      ['City', preview.city || '—'],
-      ['Monthly Rate', preview.monthly_rate ? `${fmtMoney(preview.monthly_rate)}/mo` : '—'],
-      ['Status', STATUS_LABEL[preview.status] || preview.status || '—'],
-      ['Availability', preview.disabled_by_admin ? 'Disabled' : (preview.available ? 'Available' : 'Not available')],
-    ];
-    return (
-      <div className="stack" style={{ gap: '.9rem', paddingBottom: '5.5rem' }}>
-        <div className="row between" style={{ alignItems: 'center' }}>
-          <BackBtn onClick={() => { setPreview(null); setFullPhoto(null); }} />
-          <Link to={`/app/equipment/${preview.id}`} className="btn small primary" style={{ textDecoration: 'none' }}>Edit Machine</Link>
-        </div>
-
-        {hero && (
-          <div className="stack" style={{ gap: '.5rem' }}>
-            <div className="equipment-preview-hero" style={{ width: '100%', aspectRatio: '16/10', borderRadius: 16, overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Thumb path={hero.path} alt={preview.make_model} />
-            </div>
-            {previewPhotos.length > 1 && (
-              <div className="row" style={{ gap: '.5rem', overflowX: 'auto', paddingBottom: 2 }}>
-                {previewPhotos.map((p) => {
-                  const active = p.path === hero.path;
-                  return (
-                    <button
-                      key={p.id || p.path}
-                      type="button"
-                      onClick={() => setFullPhoto(p.path)}
-                      style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
-                    >
-                      <Thumb path={p.path} alt={preview.make_model} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="card stack equipment-preview-summary" style={{ gap: '.65rem' }}>
-          <div className="row between" style={{ alignItems: 'flex-start', gap: '.5rem' }}>
-            <div>
-              <h1 className="equipment-preview-title" style={{ margin: 0 }}>{preview.make_model || preview.type || 'Machine'}</h1>
-              <p className="equipment-preview-meta small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
-            </div>
-            {preview.monthly_rate && (
-              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
-                {fmtMoney(preview.monthly_rate)}/mo
-              </span>
-            )}
-          </div>
-          <div className="row wrap-r equipment-preview-status" style={{ gap: '.4rem' }}>
-            <Chip kind={statusKind(preview.status)}>{STATUS_LABEL[preview.status] || preview.status}</Chip>
-            {preview.disabled_by_admin
-              ? <Chip kind="red">Disabled</Chip>
-              : <Chip kind={preview.available ? 'green' : 'gray'}>{preview.available ? 'Available' : 'Not available'}</Chip>}
-          </div>
-        </div>
-
-        <div className="card stack" style={{ gap: '.65rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
-          <dl className="equipment-specs">
-            {specs.map(([label, val]) => (
-              <div key={label} className="equipment-spec-row">
-                <dt>{label}</dt>
-                <dd>{val}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </div>
-    );
-  }
-
-  return (
+        const disabled = m.disabled_by_admin || m.disabled_by_owner;
+        return (
           <article
             key={m.id}
             data-notification-ref={m.id}
             className={`eq-card ${isAdmin ? 'is-admin-card' : ''} ${highlightedMachine === m.id ? 'notification-highlight' : ''}`}
-            role="link"
-            tabIndex={0}
-            style={{ cursor: 'pointer' }}
-            onClick={(event) => {
-              if (event.target.closest('button, a, input, select, textarea')) return;
-              nav(`/app/equipment/${m.id}`);
-            }}
-            onKeyDown={(event) => {
-              if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
-                event.preventDefault();
-                nav(`/app/equipment/${m.id}`);
-              }
-            }}
           >
             {highlightedMachine === m.id && <span className="notification-highlight-label">New update</span>}
             <div className="eq-card-photo">
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => nav(`/app/equipment/${m.id}`)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(`/app/equipment/${m.id}`); } }}
-                className="eq-thumb"
-                aria-label={`View ${m.make_model}`}
-              >
-                {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
+              <button type="button" className="eq-thumb" aria-label={`${t('Specifications')} · ${m.make_model}`}
+                onClick={() => { setPreviewId(m.id); setFullPhoto(null); }}>
+                {ph[0] ? <Thumb key={ph[0].path} path={ph[0].path} alt={m.make_model} /> : (
+                  <span className="fleet-photo-empty"><MachineIcon size={46} strokeWidth={1.4} />{t('Specifications')}</span>
+                )}
                 <span className="eq-thumb-status">
-                  <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'green' : m.status === 'pending' ? 'warn' : ''}>
-                    {m.disabled_by_admin || m.disabled_by_owner ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending' : STATUS_LABEL[m.status]}
+                  <Chip kind={disabled || (live && !isAvail) ? 'bad' : statusKind(m.status)}>
+                    {disabled ? 'Disabled' : live && !isAvail ? 'Offline' : STATUS_LABEL[m.status]}
                   </Chip>
                 </span>
-              </div>
+                {ph.length > 0 && <span className="fleet-photo-count"><Images size={16} aria-hidden />{ph.length}</span>}
+              </button>
             </div>
             <div className="eq-card-right">
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => nav(`/app/equipment/${m.id}`)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(`/app/equipment/${m.id}`); } }}
-                className="eq-card-main"
-                style={{ cursor: 'pointer' }}
-              >
+              <Link className="eq-card-main" to={`/app/equipment/${m.id}`}>
                 <div className="eq-card-heading">
-                  <strong className="eq-card-name">{m.make_model}</strong>
-                  {m.monthly_rate ? <span className="eq-rate">{fmtMoney(m.monthly_rate)}/mo</span> : <span className="small muted">No rate yet</span>}
+                  <strong className="eq-card-name" data-no-translate>{m.make_model || m.type || t('Machine')}</strong>
+                  {m.monthly_rate ? <span className="eq-rate">{fmtMoney(m.monthly_rate)}<small>/mo</small></span> : <span className="small muted">No rate yet</span>}
                 </div>
-                <div className="small muted eq-card-meta">{m.type}{m.year ? ` · ${m.year}` : ''}{m.city ? ` · ${m.city}` : ''}</div>
+                <div className="small muted eq-card-meta">
+                  <span>{m.type}{m.year ? ` · ${m.year}` : ''}</span>
+                  {m.city && <span><MapPin size={15} aria-hidden />{m.city}</span>}
+                </div>
                 {m.added_by_admin && <div className="row wrap-r eq-card-admin-chip"><Chip kind="orange">Added by RIGR</Chip></div>}
-              </div>
+              </Link>
               {!isAdmin && <div className="eq-card-rule" />}
               {m.owner_id === profile.id && !isAdmin && (
                 <>
                   <div className="eq-actions">
-                    <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}>{techOpen ? 'Technician requested' : t('Request technician')}</button>
-                    <button className="btn small" disabled={!live || !!opOpen} onClick={() => setSheet({ kind: 'op', machine: m })}>{opOpen ? 'Operator requested' : t('Request operator')}</button>
+                    <button className="btn small" disabled={!live || !!techOpen} onClick={() => setSheet({ kind: 'tech', machine: m })}><Wrench size={17} aria-hidden />{techOpen ? 'Technician requested' : t('Request technician')}</button>
+                    <button className="btn small" disabled={!live || !!opOpen} onClick={() => setSheet({ kind: 'op', machine: m })}><HardHat size={18} aria-hidden />{opOpen ? 'Operator requested' : t('Request operator')}</button>
                   </div>
-                  {!live && <p className="small muted eq-card-note">These Buttons Work Once The Machine Is Live.</p>}
+                  {!live && <p className="small muted eq-card-note">You can request support once your machine is live.</p>}
                 </>
               )}
               <div className="eq-card-rule" />
@@ -584,14 +484,14 @@ export default function EquipmentList() {
                     onClick={() => toggleOwnerDisable(m)}>
                     {changingDisabled === m.id ? t('Saving…') : m.disabled_by_owner ? t('Enable') : t('Disable')}
                   </button>}
-                  <Link to={`/app/equipment/${m.id}`} className="eq-edit-button" style={{ textDecoration: 'none' }}>Edit</Link>
+                  <Link to={`/app/equipment/${m.id}`} className="eq-edit-button"><Pencil size={15} aria-hidden />{t('Edit')}</Link>
                 </div>
               </div>
               {!isAvail && (
                 <div className="row between eq-next-date">
                   <span className="small">Next available date</span>
                   <button type="button" className="btn small" onClick={() => { setDateError(''); setDateSheet({ machine: m, value: m.next_available_date || '' }); }}>
-                    {m.next_available_date ? fmtDate(`${m.next_available_date}T00:00:00`) : 'Select date'}
+                    <CalendarDays size={16} aria-hidden />{m.next_available_date ? fmtDate(`${m.next_available_date}T00:00:00`) : 'Select date'}
                   </button>
                 </div>
               )}

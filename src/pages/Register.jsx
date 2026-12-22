@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ArrowRight, Check, CircleAlert, Upload } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
@@ -6,7 +7,7 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { normMobile } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
-import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
+import { BackBtn, Brand, LangSwitch, Spinner } from '../components/ui.jsx';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
@@ -251,11 +252,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const hasFile = (kind) => kind === 'address' ? (Array.isArray(files[kind]) ? files[kind].length > 0 : !!files[kind]) : !!files[kind];
   const requiredDocsReady = requiredDocKinds.every(hasFile);
   return (
-    <div className="reg-page">
-      <header className="topbar"><Brand /></header>
+    <div className="reg-page owner-auth">
+      <header className="topbar"><Brand /><LangSwitch /></header>
       <main className="wrap nobar stack">
         <RegistrationStepper current={step} />
-        {(error || initialProfile?.reject_reason) && <div className="alert-error" role="alert">{error || initialProfile.reject_reason}</div>}
+        {(error || initialProfile?.reject_reason) && <div className="alert-error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error || initialProfile.reject_reason}</div>}
         {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness}>
           <h1>Business and account details</h1>
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
@@ -286,7 +287,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
                     <div className="small muted">{kind === 'address' && Array.isArray(files[kind]) ? (files[kind].map((item) => item.name).join(', ') || 'Not selected') : file?.name || 'Not selected'}</div>
                   </div>
                   {kind === 'gst' && f.gst_choice === 'none' ? <span className="gst-not-registered">Not registered</span> : <label className="btn small reg-doc-upload">
-                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
+                      <Upload size={16} aria-hidden="true" />
                       {action}
                       <input className="sr" type="file" multiple={kind === 'address'} accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
                         const selected = [...(event.currentTarget.files || [])];
@@ -430,10 +431,15 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     setDetails((current) => ({ ...current, mobile: digits.slice(0, 10) }));
   };
   const validPhone = !!normMobile(details.mobile);
-  if (finishingRegistration) return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={2} /><section className="auth-card stack register-transition" role="status" aria-live="polite"><span className="pull-refresh-spinner" aria-hidden="true" /><h1>Preparing your document step…</h1><p className="muted">Your account is being set up. This screen will continue as soon as it’s ready.</p></section></div></main></div>;
-  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
+  if (finishingRegistration) return <div className="owner-auth"><header className="topbar"><Brand /><LangSwitch /></header><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={2} /><section className="auth-card stack register-transition" role="status" aria-live="polite"><span className="pull-refresh-spinner" aria-hidden="true" /><h1>Preparing your document step…</h1><p className="muted">Your account is being set up. This screen will continue as soon as it’s ready.</p></section></div></main></div>;
+  return <div className="owner-auth">
+    <header className="topbar"><Brand /><LangSwitch /></header>
+    <main className="auth-main"><div className="register-start-flow">
+    <h1>Vendor registration</h1>
+    <RegistrationStepper current={1} />
+    <form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
     <h2 style={{ margin: 0 }}>Business details</h2>
-    <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
+    <div><label htmlFor="register-business-name">Business name <span className="required-mark">*</span></label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
     <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
     <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
     {sent && <div><label htmlFor="register-otp">WhatsApp OTP</label><div className="registration-otp-row"><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy || !!verifiedId} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} /><button type="button" className={`btn primary ${verifiedId ? 'registration-otp-verified' : ''}`} disabled={busy || !!verifiedId || code.length !== 6} onClick={verifyMobile}>{verifiedId ? '✓ Verified' : busy ? 'Verifying…' : 'Verify OTP'}</button></div></div>}
@@ -441,8 +447,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
     <div><label htmlFor="register-email">Email address <span className="muted small">(optional)</span></label><input id="register-email" type="email" autoComplete="email" value={details.email} onChange={updateDetail('email')} /></div>
     <label className="reg-check-box registration-consent" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => { setConsent(event.target.checked); setError(''); }} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
-    {error && <div className="field-error" role="alert">{error}</div>}
-    <button type="submit" className="btn primary block" disabled={busy || !verifiedId || !consent}>{finishingRegistration ? 'Saving…' : 'Next'}</button>
+    {error && <div className="field-error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</div>}
+    <button type="submit" className="btn primary block" disabled={busy || !verifiedId || !consent}>{finishingRegistration ? 'Saving…' : 'Next'}<ArrowRight size={18} aria-hidden="true" /></button>
     <BackBtn to="/login" label="Back to login" />
   </form></div></main></div>;
 }
@@ -455,10 +461,9 @@ const STEP_NAMES = ['Business', 'KYC', 'Name', 'Review'];
 
 function RegistrationStepper({ current }) {
   return <section className="reg-stepper" aria-label={`Step ${current} of 4`}>
-    <div className="reg-progress-track" aria-hidden="true"><div className="reg-progress-fill" style={{ width: `${(current / 4) * 100}%` }} /></div>
     <div className="reg-pills">{STEP_NAMES.map((label, i) => {
       const n = i + 1;
-      return <div key={label} className={`reg-pill ${n < current ? 'done' : n === current ? 'on' : ''}`}><span className="reg-pill-n">{n < current ? '✓' : n}</span><span>{label}</span></div>;
+      return <div key={label} aria-current={n === current ? 'step' : undefined} className={`reg-pill ${n < current ? 'done' : n === current ? 'on' : ''}`}><span className="reg-pill-n">{n < current ? <Check size={15} aria-hidden="true" /> : n}</span><span>{label}</span></div>;
     })}</div>
   </section>;
 }

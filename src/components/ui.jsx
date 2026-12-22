@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Link, useLocation } from 'react-router-dom';
+import { CircleUserRound, ClipboardList, Globe2, MessagesSquare, ShieldCheck, TicketCheck, Users, X } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { t, useLang, setLang, getLang } from '../lib/i18n.js';
 import { DEMO } from '../lib/config.js';
 import { isInstalled, canPromptNatively, dismissInstallOffer, installNow, onInstallChange, markAlreadyAdded, alreadyInstalledOnAndroid } from '../lib/install.js';
@@ -21,19 +22,36 @@ export function Sheet({ title, onClose, closeDisabled = false, className = '', c
     setClosing(true);
     setTimeout(() => onClose(), 210);
   };
-  useEffect(() => { ref.current?.focus(); }, []);
   useEffect(() => {
-    const h = (e) => e.key === 'Escape' && handleClose();
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [closing, closeDisabled, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
+    const trigger = document.activeElement;
+    ref.current?.focus({ preventScroll: true });
+    return () => { if (trigger?.isConnected) trigger.focus({ preventScroll: true }); };
+  }, []);
+  const onKeyDown = (event) => {
+    if (event.defaultPrevented) return;
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      handleClose();
+    }
+    if (event.key !== 'Tab') return;
+    const items = [...ref.current.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+      .filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+    const first = items[0];
+    const last = items.at(-1);
+    if (!first || (event.shiftKey
+      ? document.activeElement === first || document.activeElement === ref.current
+      : document.activeElement === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
   return (
     <div className={`sheet-back ${closing ? 'closing' : ''}`} onClick={handleClose}>
-      <div className={`sheet ${className} ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
+      <div className={`sheet ${className} ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" aria-hidden="true" />
         <div className="row between" style={{ marginBottom: '.4rem' }}>
           <h2 style={{ margin: 0 }}>{title}</h2>
-          <button type="button" className="linkbtn" onClick={handleClose} disabled={closeDisabled} aria-label="Close" style={{ textDecoration: 'none', fontSize: '1.1rem', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+          <button type="button" className="linkbtn" onClick={handleClose} disabled={closeDisabled} aria-label="Close" style={{ textDecoration: 'none', fontSize: '1.1rem', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={18} /></button>
         </div>
         {children}
       </div>
@@ -66,10 +84,10 @@ export function BackBtn({ to, label, onClick, disabled }) {
     : <button type="button" className="back-btn" onClick={onClick} disabled={disabled}>{content}</button>;
 }
 
-export function LangSwitch() {
+export function LangSwitch({ disabled = false, onChange = setLang }) {
   useLang();
   return (
-    <button className="linkbtn" onClick={() => setLang(getLang() === 'en' ? 'hi' : 'en')} aria-label={t('Language')}>{getLang() === 'en' ? 'हिन्दी' : 'English'}</button>
+    <button type="button" className="linkbtn language-toggle" data-no-translate disabled={disabled} onClick={() => onChange(getLang() === 'en' ? 'hi' : 'en')} aria-label={t('Language')}><Globe2 size={17} aria-hidden="true" />{getLang() === 'en' ? <span lang="hi">हिन्दी</span> : <span lang="en">English</span>}</button>
   );
 }
 
@@ -78,33 +96,19 @@ export function PolicyFooter() {
   return (
     <div className="community-security-notice" role="note">
       <span className="community-security-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 20 6v5c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V6l8-3Z" /><path d="M12 8v4M12 15h.01" /></svg></span>
-      <span>For Your Own Security Do Not Share Your Phone Number, Rates, Location</span>
+      <span>Keep your phone number, rates and location private.</span>
     </div>
   );
 }
 
-const Icon = ({ d }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
-const equipmentIcon = <span className="equipment-nav-icon" aria-hidden="true" />;
-const communityIcon = <span className="community-nav-icon" aria-hidden="true" />;
-
-function CrownIcon() {
+export function MachineIcon({ size = 24, strokeWidth = 1.8 }) {
   return (
-    <svg className="crown-shine" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="gemFacet" x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="50%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#ea580c" />
-        </linearGradient>
-      </defs>
-      <polygon
-        points="6.5,4.5 17.5,4.5 21.5,9.5 12,20.5 2.5,9.5"
-        fill="url(#gemFacet)"
-        stroke="#92400e"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-      <path d="M2.5 9.5h19M8.5 4.5L7 9.5l5 11 5-11-1.5-5" stroke="#fef9c3" strokeWidth="1.1" strokeLinejoin="round" opacity="0.85" />
+    <svg viewBox="0 0 32 32" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={strokeWidth}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="22" width="19" height="5" rx="2.5" />
+      <path d="M3 19v-6h6V8h6l2 6v5H3Zm6-6v2h8M6 19v3m9-3v3" />
+      <path d="m16 11 6-7 2 1 4 13m-10-4 5-6 3 11" />
+      <path d="m28 17 2 5-3 4h-5l3-3v-4zM6 24.5h.1m5.4 0h.1m5.4 0h.1" />
     </svg>
   );
 }
@@ -112,32 +116,27 @@ function CrownIcon() {
 export function TabBar({ unread = 0, profileUnread = 0, isAdmin = false, isSuperAdmin = false }) {
   useLang();
   const loc = useLocation();
-  const tabs = isAdmin
-    ? [
-        ['/app/equipment', 'Approved', null, equipmentIcon],
-        ['/app/community', 'Community', null, communityIcon],
-        ['/admin', 'Admin', 'M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z M9 12l2 2 4-4'],
-        ...(isSuperAdmin ? [['/admin?tab=users', 'Staff', null, <span className="staff-nav-icon" aria-hidden="true" />]] : []),
-        ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
-      ]
-    : [
-        ['/app/equipment', 'Equipment', null, equipmentIcon],
-        ['/app/community', 'Community', null, communityIcon],
-        ['/app/orders', 'Orders', 'M6 3h9l3 3v15H6zM9 11h6M9 15h6'],
-        ['/app/parking', 'Benefits', null, <CrownIcon />],
-        ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0-0-8 4 4 0 0 0 0 8z'],
-      ];
-  const activeIdx = tabs.findIndex(([to]) => (to.includes('?') ? `${loc.pathname}${loc.search}` === to : loc.pathname.startsWith(to) && !loc.search.includes('tab=users')));
+  const tabs = [
+    ['/app/equipment', isAdmin ? 'Approved' : 'Equipment', MachineIcon],
+    ['/app/community', 'Community', MessagesSquare, unread],
+    ...(isAdmin
+      ? [['/admin', 'Admin', ShieldCheck]]
+      : [['/app/orders', 'Orders', ClipboardList], ['/app/parking', 'Benefits', TicketCheck]]),
+    ...(isAdmin && isSuperAdmin ? [['/admin?tab=users', 'Staff', Users]] : []),
+    ['/app/me', 'Me', CircleUserRound, profileUnread],
+  ];
+  const staff = loc.pathname === '/admin' && new URLSearchParams(loc.search).get('tab') === 'users';
   return (
-    <nav className="tabbar" aria-label="Main" data-admin={isAdmin ? '1' : undefined} style={{ '--tab-idx': Math.max(0, activeIdx), '--tab-count': tabs.length }}>
-      {activeIdx >= 0 && <span className="tabbar-slider" aria-hidden="true" />}
-      {tabs.map(([to, label, d, customIcon], i) => (
-        <NavLink key={to} to={to} className={() => (i === activeIdx ? 'active' : '')}>
-          {customIcon || <Icon d={d} />}<span>{t(label)}</span>
-          {label === 'Community' && unread > 0 && <span className="dot" aria-label={`${unread} new`}>{unread > 9 ? '9+' : unread}</span>}
-          {label === 'Me' && profileUnread > 0 && <span className="dot" aria-label={`${profileUnread} new`}>{profileUnread > 9 ? '9+' : profileUnread}</span>}
-        </NavLink>
-      ))}
+    <nav className="tabbar" aria-label="Main" style={{ '--tab-count': tabs.length }}>
+      {tabs.map(([to, label, Icon, count]) => {
+        const active = staff ? to === '/admin?tab=users' : loc.pathname.startsWith(to);
+        return (
+          <Link key={to} to={to} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>
+            <Icon aria-hidden="true" /><span>{t(label)}</span>
+            {count > 0 && <span className="dot" aria-label={count + ' new'}>{count > 9 ? '9+' : count}</span>}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -207,7 +206,7 @@ export function useConfirm() {
         <p className="small muted" style={{ margin: 0 }}>{req.message}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
           <button type="button" className="btn" style={{ whiteSpace: 'nowrap' }} onClick={() => close(false)}>Cancel</button>
-          <button type="button" className="btn primary" style={{ whiteSpace: 'nowrap', fontSize: '.86rem' }} onClick={() => close(true)}>{req.okText}</button>
+          <button type="button" className="btn primary" style={{ fontSize: '.86rem' }} onClick={() => close(true)}>{req.okText}</button>
         </div>
       </div>
     </Sheet>
