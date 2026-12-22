@@ -121,7 +121,7 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     assert.equal(profile.gstin || '', storedGstin);
     assert.equal(result.output.id, vendorId);
     assert.equal(profile.status, 'draft');
-    const complete = () => submit({ payload: { action: 'complete', vendorId } });
+    const complete = (hasGstCertificate) => submit({ payload: { action: 'complete', vendorId, hasGstCertificate } });
     documents = [];
     assert.equal((await complete()).status, 400);
     assert.equal(profile.status, 'draft');
@@ -142,15 +142,17 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     profile.created_by = vendorId;
     assert.equal((await complete()).status, 403, 'staff cannot complete another creator’s draft');
     profile.created_by = staffId;
+    assert.match((await complete(true)).output.error, /required gst document/, 'switch on requires a certificate even when address proof is attached');
     if (staffRole === 'super_admin') {
       documents.push({ kind: 'gst', path: `${vendorId}/gst.pdf` });
       oversizedPath = '/address.pdf';
       assert.equal((await complete()).status, 400, 'optional address proof still has a 1 MB limit');
       oversizedPath = null;
       documents = documents.filter(doc => doc.kind !== 'address');
+      assert.match((await complete(false)).output.error, /required address document/, 'switch off requires address proof');
     }
     limitSizedFile = true;
-    assert.equal((await complete()).status, 200, 'exactly 1 MB is allowed for GSTIN with address proof or a certificate without GSTIN');
+    assert.equal((await complete(staffRole === 'super_admin')).status, 200, 'exactly 1 MB is allowed for GSTIN with address proof or a certificate without GSTIN');
     limitSizedFile = false;
     assert.equal(profile.status, 'approved');
     assert.equal((await complete()).status, 200, 'completion can be retried');

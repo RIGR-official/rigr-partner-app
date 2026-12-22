@@ -14,7 +14,7 @@ export async function POST(req) {
     stage = 'validate registration';
     const body = await readJson(req, 5000);
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Invalid registration details.');
-    if (body.action === 'complete') return await completeVendor(ctx, body.vendorId);
+    if (body.action === 'complete') return await completeVendor(ctx, body.vendorId, body.hasGstCertificate);
     const business_name = String(body.business_name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const mobile = body.mobile ? normMobile(body.mobile) : null;
@@ -112,7 +112,8 @@ function supportedDocument(bytes) {
     (bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP');
 }
 
-async function completeVendor(ctx, userId) {
+async function completeVendor(ctx, userId, hasGstCertificate) {
+  if (hasGstCertificate !== undefined && typeof hasGstCertificate !== 'boolean') return fail(400, 'Choose a GST certificate option.');
   if (typeof userId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(userId)) return fail(400, 'Choose a vendor registration.');
   const sb = sbAdmin();
   const { data: profile, error: profileError } = await sb.from('profiles').select('id,role,status,created_by').eq('id', userId).maybeSingle();
@@ -123,7 +124,7 @@ async function completeVendor(ctx, userId) {
   if (documentError) return fail(503, 'Could not check the vendor documents.');
   const accepted = (documents || []).filter(doc => ['pan', 'cheque', 'gst', 'address'].includes(doc.kind) &&
     doc.path?.startsWith(`${userId}/`) && !doc.path.includes('..'));
-  const required = requiredStaffVendorDocuments(accepted.some(doc => doc.kind === 'gst'));
+  const required = requiredStaffVendorDocuments(hasGstCertificate ?? accepted.some(doc => doc.kind === 'gst'));
   for (const kind of required) {
     if (!accepted.some(doc => doc.kind === kind)) return fail(400, `Upload the required ${kind} document before completing registration.`);
   }

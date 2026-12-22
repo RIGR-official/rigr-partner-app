@@ -122,9 +122,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   }, [adding, alias]);
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
-  const [showGstCertificate, setShowGstCertificate] = useState(false);
-  const requiredDocKinds = requiredStaffVendorDocuments(Boolean(kycFiles.gst));
-  const requiredDocsReady = requiredDocKinds.every(kind => Array.isArray(kycFiles[kind]) ? kycFiles[kind].length > 0 : !!kycFiles[kind]);
+  const [hasGstCertificate, setHasGstCertificate] = useState(false);
+  const requiredDocKinds = requiredStaffVendorDocuments(hasGstCertificate);
+  const requiredDocsReady = requiredDocKinds.every(kind => !!kycFiles[kind]);
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
   const [addStage, setAddStage] = useState('');
@@ -152,12 +152,12 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       const gErr = validGstin(gstin);
       if (gErr) { setAddErr(gErr); return; }
     }
-    const missingDocs = requiredDocKinds.filter(kind => Array.isArray(kycFiles[kind]) ? !kycFiles[kind].length : !kycFiles[kind]);
+    const missingDocs = requiredDocKinds.filter(kind => !kycFiles[kind]);
     if (missingDocs.length) {
       setAddErr(`Upload the required documents: ${missingDocs.map((kind) => KYC_LABEL[kind]).join(', ')}.`);
       return;
     }
-    const oversized = Object.values(kycFiles).flatMap(files => files || []).find(file => file.size > STAFF_VENDOR_DOCUMENT_LIMIT);
+    const oversized = Object.values(kycFiles).find(file => file && file.size > STAFF_VENDOR_DOCUMENT_LIMIT);
     if (oversized) { setAddErr(`${oversized.name} is over 1 MB. Please choose a smaller file.`); return; }
     addingVendor.current = true;
     setAddStage('Creating vendor…');
@@ -178,7 +178,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       const retryingDraft = !!draftVendor.current;
       const created = draftVendor.current || await db.callFn('create-vendor', registration);
       draftVendor.current = { id: created.id, details: JSON.stringify(registration), alias: availableAliases.find(entry => entry.id === f.alias_id)?.alias || draftVendor.current?.alias };
-      const selectedDocs = Object.entries(kycFiles).flatMap(([kind, files]) => (Array.isArray(files) ? files : files ? [files] : []).map(file => [kind, file]));
+      const selectedDocs = Object.entries(kycFiles).filter(([, file]) => !!file);
       if (selectedDocs.length) setAddStage('Uploading documents…');
       const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file], index) => {
         const path = `${created.id}/${kind}-${Date.now()}-${index}-${file.name}`;
@@ -195,12 +195,12 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         db.from('kyc_documents').delete({ eq: { owner_id: created.id, id } })
       ));
       setAddStage('Completing registration…');
-      await db.callFn('create-vendor', { action: 'complete', vendorId: created.id });
+      await db.callFn('create-vendor', { action: 'complete', vendorId: created.id, hasGstCertificate });
       draftVendor.current = null;
       const message = 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
       setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
-      setShowGstCertificate(false);
+      setHasGstCertificate(false);
       setAdding(false);
       onRegistrationClose?.(message);
       setAddOk(message);
@@ -235,7 +235,10 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
           <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} onError={setAddErr}
-            showGstCertificate={showGstCertificate} onToggleGstCertificate={() => setShowGstCertificate(open => !open)} />
+            hasGstCertificate={hasGstCertificate} onToggleGstCertificate={() => {
+              setHasGstCertificate(!hasGstCertificate);
+              if (hasGstCertificate) setKycFiles(current => ({ ...current, gst: null }));
+            }} />
           <p className="small muted">Maximum 1 MB per file.</p>
         </div>
         <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
