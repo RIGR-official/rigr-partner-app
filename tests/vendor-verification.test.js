@@ -6,7 +6,8 @@ import { gstChecksum } from '../src/lib/validate.js';
 const pan = 'AAAPR5055K';
 const gstBase = `07${pan}1Z`;
 const gstin = gstBase + gstChecksum(gstBase);
-const gstProfile = { status: 'draft', pan, gstin, business_name: 'Example Services' };
+const gstProfile = { status: 'draft', pan, gstin, business_name: 'Example Services',
+  business_type: 'proprietor', representative_role: 'principal', representative_name: 'Test Owner' };
 const nonGstProfile = { ...gstProfile, gstin: '' };
 const docs = ['pan', 'gst', 'cheque', 'address'].map(kind => ({ id: kind, path: `fixture/${kind}`, kind }));
 const nonGstDocs = docs.filter(doc => doc.kind !== 'gst');
@@ -32,11 +33,47 @@ test('first GST submission approves with a typed or certificate-derived GSTIN', 
   }
 });
 
-test('first non-GST submission approves if PAN, bank and address agree, without any registry lookup', async () => {
+test('first non-GST submission goes to staff if PAN, bank and address agree, without registry lookup', async () => {
   const result = await checkVendorRegistration(nonGstProfile, nonGstDocs, rows, { gstLookup: () => assert.fail('GST lookup not expected') });
-  assert.equal(result.decision, 'approve');
+  assert.equal(result.decision, 'manual');
   assert.equal(result.gstin, null);
   assert.equal(result.report.flow, 'non_gst');
+});
+
+test('the proprietor applying must match the PAN holder', async () => {
+  const result = await checkVendorRegistration({ ...gstProfile, representative_name: 'Different Person' }, docs, rows, { gstLookup });
+  assert.equal(result.decision, 'reject');
+  assert.match(result.reasons.join(' '), /applicant name differs/);
+});
+
+const authority = { id: 'authority', kind: 'authority', path: 'fixture/authority' };
+for (const [business_type, entityPan] of [['company', 'AAACR5055K'], ['llp', 'AAAFR5055K'], ['partnership', 'AAAFR5055K']]) {
+  test(`${business_type} requires its own PAN, bank holder, and signing authority before staff review`, async () => {
+    const entityBase = `07${entityPan}1Z`;
+    const entityGstin = entityBase + gstChecksum(entityBase);
+    const profile = { ...gstProfile, business_type, pan: entityPan, representative_name: 'Authorized Person', gstin: entityGstin };
+    const entityRows = rows.map(row => ({ ...row, extracted: {
+      ...row.extracted,
+      ...(row.document_id === 'pan' ? { pan: entityPan, holder_name: 'Example Services' } : {}),
+      ...(row.document_id === 'gst' ? { gstin: entityGstin } : {}),
+      ...(row.document_id === 'cheque' ? { holder_name: 'Example Services' } : {}),
+      ...(row.document_id === 'address' ? { holder_name: 'Example Services' } : {}),
+    } }));
+    const options = { gstLookup: async () => ({ ...await gstLookup(gstProfile), legalName: 'Example Services' }) };
+    assert.equal((await checkVendorRegistration(profile, docs, entityRows, options)).decision, 'incomplete');
+    assert.equal((await checkVendorRegistration({ ...profile, pan }, [...docs, authority], entityRows, options)).decision, 'incomplete');
+    const result = await checkVendorRegistration(profile, [...docs, authority], entityRows, options);
+    assert.equal(result.decision, 'manual', result.reasons?.join(' '));
+    assert.equal(result.report.checks.representative, 'staff_review_required');
+    const individualBank = entityRows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted, holder_name: 'Authorized Person' } } : row);
+    assert.equal((await checkVendorRegistration(profile, [...docs, authority], individualBank, options)).decision, 'reject');
+  });
+}
+
+test('an authorized representative of a sole proprietor requires authority and staff review', async () => {
+  const profile = { ...gstProfile, representative_role: 'authorized', representative_name: 'Other Person' };
+  assert.equal((await checkVendorRegistration(profile, docs, rows, { gstLookup })).decision, 'incomplete');
+  assert.equal((await checkVendorRegistration(profile, [...docs, authority], rows, { gstLookup })).decision, 'manual');
 });
 
 test('first submission consolidates wrong document, unreadable fields and a PAN mismatch without reupload instructions', async () => {

@@ -9,11 +9,36 @@ import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
 import { MAX_REGISTRATION_DOCUMENT_BYTES, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
+import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../../shared/vendorBusinessKyc.js';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
 ];
 const ALIAS_DISPLAY_LIMIT = 5;
+
+function BusinessKycFields({ values, update, prefix }) {
+  const type = businessKyc[values.business_type];
+  return <>
+    <div><label htmlFor={`${prefix}-business-type`}>Business type</label>
+      <select id={`${prefix}-business-type`} value={values.business_type} onChange={update('business_type')} required>
+        <option value="">Select business type</option>
+        {Object.entries(businessKyc).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
+      </select>
+    </div>
+    {type && <>
+      <div><label htmlFor={`${prefix}-representative-role`}>Your role in the business</label>
+        <select id={`${prefix}-representative-role`} value={values.representative_role} onChange={update('representative_role')} required>
+          <option value="">Select your role</option>
+          <option value="principal">{type.role}</option>
+          <option value="authorized">Authorized representative</option>
+        </select>
+      </div>
+      <div><label htmlFor={`${prefix}-representative-name`}>Applicant’s full name</label>
+        <input id={`${prefix}-representative-name`} autoComplete="name" maxLength={150} value={values.representative_name} onChange={update('representative_name')} required />
+      </div>
+    </>}
+  </>;
+}
 
 async function updateProfileChecked(id, patch) {
   const rows = await db.from('profiles').update(patch, { eq: { id } });
@@ -112,6 +137,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [step, setStep] = useState(initialStep);
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
+    business_type: initialProfile?.business_type || '', representative_name: initialProfile?.representative_name || '',
+    representative_role: initialProfile?.representative_role || '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
     email: initialProfile?.email || '',
     digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
@@ -195,6 +222,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const setField = (key) => (event) => setF((current) => ({ ...current, [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value }));
   const saveDetails = () => updateProfileChecked(ownerId, {
     business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.trim().toUpperCase(),
+    business_type: f.business_type, representative_name: f.representative_name.trim(), representative_role: f.representative_role,
     email: f.email.trim().toLowerCase() || null, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), digest_opt_in: f.digest_opt_in,
   });
   const prepareGst = () => {
@@ -204,6 +232,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if (step === 2 && !correction && f.gstin.trim()) prepareGst();
   }, [step, correction, f.gstin]); // eslint-disable-line react-hooks/exhaustive-deps
   const startExtraction = doc => {
+    if (doc.kind === 'authority') return;
     if (extractionJobs.current.has(doc.path)) return extractionJobs.current.get(doc.path);
     const job = db.callFn('extract-kyc', { documentId: doc.id }).then(() => {
       if (doc.kind === 'gst' && !f.gstin.trim()) prepareGst();
@@ -254,6 +283,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     setError('');
     if (!f.business_name.trim()) return setError('Enter your business name.');
     if (!validPan(f.pan.trim())) return setError('Enter a valid PAN.');
+    const businessError = checkBusinessKyc(f);
+    if (businessError) return setError(businessError);
     if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address or leave it blank.');
     if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
     if (!normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number.');
@@ -267,6 +298,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   };
   const submitApplication = async () => {
     if (busy || uploadsInProgress.current.size) return;
+    const businessError = checkBusinessKyc(f);
+    if (businessError) { setError(businessError); setStep(1); return; }
     if (!confirmedAlias && !initialProfile?.alias_id) { setError('Confirm your community username before submitting.'); setStep(3); return; }
     setBusy(true); setError(''); onSubmitting(true);
     try {
@@ -301,7 +334,9 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     .slice(0, ALIAS_DISPLAY_LIMIT);
   const hasFile = kind => savedDocuments.some(doc => doc.kind === kind);
   const hasGst = Boolean(f.gstin.trim() || hasFile('gst'));
-  const requiredDocsReady = requiredRegistrationDocuments(hasGst).every(hasFile) && !Object.values(uploading).some(Boolean);
+  const businessType = businessKyc[f.business_type];
+  const authorityRequired = requiresRepresentativeProof(f.business_type, f.representative_role);
+  const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired).every(hasFile) && !Object.values(uploading).some(Boolean);
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
@@ -313,7 +348,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness}>
           <h1>Business and account details</h1>
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
-          <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
+          <BusinessKycFields values={f} update={setField} prefix="local-reg" />
+          <div className="grid2"><div><label htmlFor="local-reg-pan">{businessType?.panLabel || 'PAN'}</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
           <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
           <div><label htmlFor="local-reg-email">Contact email <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Sign in using your registered mobile number and WhatsApp OTP.</p></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
@@ -327,6 +363,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
             <p className="small muted">Uploaded documents may be processed by automated extraction services to read and cross-check their fields, as described in the <Link to="/privacy" target="_blank">Privacy policy</Link>. Final approval remains with RIGR.</p>
             <p className="small muted">Maximum 1 MB per file. You can upload a GST certificate without entering its GSTIN.</p>
             <RegistrationDocuments files={{}} savedDocuments={savedDocuments} hasGst={hasGst} onError={setError}
+              authorityProof={authorityRequired ? businessType?.proof : undefined}
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
               onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />
             <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!requiredDocsReady} onClick={() => setStep(3)}>Next Page</button></div>
@@ -369,7 +406,8 @@ function ProvisionEmailSignup({ session, refresh }) {
 }
 
 function RegistrationStart({ refresh, onFinishing, onComplete }) {
-  const [details, setDetails] = useState({ business_name: '', pan: '', gstin: '', mobile: '', email: '' });
+  const [details, setDetails] = useState({ business_name: '', pan: '', gstin: '', mobile: '', email: '',
+    business_type: '', representative_name: '', representative_role: '' });
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [verifiedId, setVerifiedId] = useState('');
@@ -406,6 +444,9 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     const email = details.email.trim().toLowerCase();
     if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
     if (email && !/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address or leave it blank.'); return; }
+    if (!validPan(details.pan.trim())) { setError('Enter a valid PAN.'); return; }
+    const businessError = checkBusinessKyc(details);
+    if (businessError) { setError(businessError); return; }
     const gstError = details.gstin.trim() && validGstin(details.gstin, details.pan);
     if (gstError) { setError(gstError); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
@@ -415,6 +456,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
       const id = verifiedId;
       const savedProfile = await updateProfileChecked(id, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
+        business_type: details.business_type, representative_role: details.representative_role, representative_name: details.representative_name.trim(),
         gstin: details.gstin.trim().toUpperCase(), email: email || null, digest_opt_in: true,
         registration_consent_at: new Date().toISOString(),
       }, { eq: { id } });
@@ -468,7 +510,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
-    <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
+    <BusinessKycFields values={details} update={updateDetail} prefix="register" />
+    <div className="grid2"><div><label htmlFor="register-pan">{businessKyc[details.business_type]?.panLabel || 'PAN'}</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
     <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
     {sent && <div><label htmlFor="register-otp">WhatsApp OTP</label><div className="registration-otp-row"><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy || !!verifiedId} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} /><button type="button" className={`btn primary ${verifiedId ? 'registration-otp-verified' : ''}`} disabled={busy || !!verifiedId || code.length !== 6} onClick={verifyMobile}>{verifiedId ? '✓ Verified' : busy ? 'Verifying…' : 'Verify OTP'}</button></div></div>}
     {verifiedId && <div className="alert-ok small" role="status">Mobile number verified.</div>}

@@ -14,6 +14,7 @@ import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTab
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 import { t, useLang } from '../../lib/i18n.js';
 import { requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
+import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendorBusinessKyc.js';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 
@@ -151,6 +152,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [availableAliases, setAvailableAliases] = useState([]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [rej, setRej] = useState({});
+  const [confirmAuthority, authorityConfirmation] = useConfirm();
   const [adding, setAdding] = useState(registrationOnly);
   useEffect(() => {
     if (!adding) {
@@ -180,7 +182,15 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [addStage, setAddStage] = useState('');
   const addingVendor = useRef(false);
   const draftVendor = useRef(null);
-  const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null, rejection_source: null, reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
+  const approve = async (p) => {
+    if (p.business_type && requiresRepresentativeProof(p.business_type, p.representative_role)) {
+      const confirmed = await confirmAuthority('Confirm signing authority', `Confirm that you have reviewed the uploaded proof and verified that ${p.representative_name} can act for ${p.business_name}.`, 'Approve vendor');
+      if (!confirmed) return;
+    }
+    await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null, rejection_source: null, reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } });
+    await audit(me, 'approve_owner', p.id);
+    notify(p.id, 'Your RIGR account is approved. Welcome!');
+  };
   const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why, rejection_source: 'admin', reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   const addVendor = async (e) => {
     e.preventDefault();
@@ -301,7 +311,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   if (registrationOnly) return registrationSheet;
   if (!rows && !ownersError) return <Spinner />;
   return (
-    <div className="stack">{dlg}
+    <div className="stack">{dlg}{authorityConfirmation}
       <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
         <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>{t('Owner approvals')}</h1>
         {['admin', 'super_admin'].includes(me.role) && (
@@ -316,13 +326,18 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         const hasGstin = Boolean(String(p.gstin || '').trim());
         const g = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
+        const businessType = businessKyc[p.business_type];
+        const authorityRequired = !!businessType && requiresRepresentativeProof(p.business_type, p.representative_role);
+        const authority = mine.find(doc => doc.kind === 'authority');
         return (
           <article data-notification-ref={p.id} key={p.id} className="card stack">
             <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
-            <DocumentExtractionChecks ownerId={p.id} documents={mine} />
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst')).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => approve(p)}>Approve</button>
+            {businessType && <p className="small">{businessType.label} · {p.representative_name} · {p.representative_role === 'principal' ? businessType.role : 'Authorized representative'}</p>}
+            {authorityRequired && <div className="row wrap-r small"><button type="button" className="btn small" disabled={!authority} onClick={() => openDoc('owner-docs', authority.path)}>Signing authority proof</button><span>{businessType.proof}</span></div>}
+            <DocumentExtractionChecks ownerId={p.id} documents={mine.filter(doc => doc.kind !== 'authority')} />
+            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => approve(p)}>Approve</button>
               <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
               <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>
           </article>

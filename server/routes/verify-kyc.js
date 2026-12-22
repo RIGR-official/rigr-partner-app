@@ -22,7 +22,7 @@ export async function POST(req) {
     if (result.mode === 'document_checks_unavailable') return fail(503, 'Document checks are temporarily unavailable. Your uploads are saved.');
     if (result.mode === 'invalid_file_size') return fail(400, 'A saved document is missing or exceeds 1 MB.');
     if (result.mode === 'unchanged') return fail(409, 'This application has no changes since the rejection.');
-    if (result.mode === 'incomplete') return fail(400, 'Complete your details and upload all required documents before submitting.');
+    if (result.mode === 'incomplete') return fail(400, result.reason || 'Complete your details and upload all required documents before submitting.');
     if (result.mode === 'changed') return fail(409, 'Your saved application changed. Review your details and submit again.');
     if (result.mode === 'rate_limited') {
       const retryAfter = Math.max(1, Math.ceil(Number(result.retry_after) || 3600));

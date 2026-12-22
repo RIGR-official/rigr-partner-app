@@ -16,6 +16,7 @@ export async function POST(req) {
     const { data: doc, error } = await sb.from('kyc_documents').select('id,owner_id,kind,path').eq('id', documentId).eq('owner_id', ctx.user.id).maybeSingle();
     if (error) return fail(503, 'Could not load the uploaded document.');
     if (!doc || !doc.path.startsWith(`${ctx.user.id}/`) || doc.path.includes('..')) return fail(404, 'Document not found.');
+    if (doc.kind === 'authority') return fail(400, 'RIGR staff review signing authority documents.');
     const { data: file, error: downloadError } = await sb.storage.from('owner-docs').download(doc.path);
     if (downloadError || !file) return fail(503, 'Could not read the uploaded document.');
     const bytes = Buffer.from(await file.arrayBuffer());

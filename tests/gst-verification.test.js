@@ -5,7 +5,7 @@ import { verifyRegistrationGst } from '../server/_gstVerification.js';
 import { gstChecksum } from '../src/lib/validate.js';
 import { POST } from '../server/routes/verify-kyc.js';
 
-const pan = 'AAACR5055K';
+const pan = 'AAAPR5055K';
 const base = `07${pan}1Z`;
 const gstin = base + gstChecksum(base + '0');
 const good = { success: true, data: { gstin, status: 'Active', legal_name: 'Registered Business', address: '12 Test Road' } };
@@ -15,7 +15,7 @@ test('GST verification validates local input before spending a provider credit',
   t.mock.method(globalThis, 'fetch', () => { calls++; throw new Error('Must not call'); });
   assert.deepEqual(await verifyRegistrationGst({}), { status: 'not_provided', panMatched: false });
   await assert.rejects(verifyRegistrationGst({ gstin: 'invalid' }), e => e.status === 400);
-  await assert.rejects(verifyRegistrationGst({ gstin, pan: 'AAACR5055L' }), /does not match/);
+  await assert.rejects(verifyRegistrationGst({ gstin, pan: 'AAAPR5055L' }), /does not match/);
   assert.equal(calls, 0);
 });
 
@@ -70,7 +70,7 @@ test('GST registration saves a correction based on the verified account profile'
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { pathname, hostname } = new URL(url);
     if (pathname === '/auth/v1/user') return Response.json({ id: uid });
-    if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, role: 'owner', status: 'draft', pan, gstin, business_name: 'Registered Business' }]);
+    if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, ...proprietorProfile, gstin }]);
     if (pathname === '/rest/v1/rpc/rigr_session_deadline') return Response.json('2099-01-01T00:00:00Z');
     if (pathname === '/rest/v1/kyc_documents') return Response.json(documentFixtures);
     if (pathname === '/rest/v1/kyc_document_extractions') return Response.json(validExtractions);
@@ -92,6 +92,8 @@ test('GST registration saves a correction based on the verified account profile'
   assert.match((await response.json()).reason, /registration is not active/);
 });
 
+const proprietorProfile = { role: 'owner', status: 'draft', pan, business_name: 'Registered Business',
+  business_type: 'proprietor', representative_role: 'principal', representative_name: 'Registered Business' };
 const documentFixtures = ['pan', 'gst', 'cheque', 'address'].map(kind => ({ id: randomUUID(), kind, path: `fixture/${kind}` }));
 const fields = {
   pan: { document_type: 'pan', pan, holder_name: 'Registered Business' },
@@ -105,7 +107,7 @@ const validExtractions = documentFixtures.map(doc => ({ document_id: doc.id, sou
 
 for (const [name, savedGstin, mode, expectedStatus] of [
   ['active GST is checked before immediate approval', gstin, 'approved', 200],
-  ['consistent non-GST documents can approve without a GST call', '', 'approved', 200],
+  ['consistent non-GST documents go to staff without a GST call', '', 'manual', 200],
   ['concurrent application changes require revalidation', gstin, 'changed', 409],
 ]) {
   test(name, async t => {
@@ -118,7 +120,7 @@ for (const [name, savedGstin, mode, expectedStatus] of [
     t.mock.method(globalThis, 'fetch', async (url, options) => {
       const { pathname, hostname } = new URL(url);
       if (pathname === '/auth/v1/user') return Response.json({ id: uid });
-      if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, role: 'owner', status: 'draft', pan, gstin: savedGstin, business_name: 'Registered Business' }]);
+      if (pathname === '/rest/v1/profiles') return Response.json([{ id: uid, ...proprietorProfile, gstin: savedGstin }]);
       if (pathname === '/rest/v1/rpc/rigr_session_deadline') return Response.json('2099-01-01T00:00:00Z');
       if (pathname === '/rest/v1/kyc_documents') return Response.json(documentFixtures.filter(doc => savedGstin || doc.kind !== 'gst'));
       if (pathname === '/rest/v1/kyc_document_extractions') return Response.json(validExtractions);
@@ -129,7 +131,7 @@ for (const [name, savedGstin, mode, expectedStatus] of [
         const body = JSON.parse(options.body);
         assert.equal(body.p_owner, uid);
         assert.equal(body.p_snapshot.gstin, savedGstin);
-        assert.equal(body.p_decision, 'approve');
+        assert.equal(body.p_decision, savedGstin ? 'approve' : 'manual');
         assert.equal(body.p_report.flow, savedGstin ? 'gst' : 'non_gst');
         return Response.json({ mode });
       }
@@ -142,8 +144,8 @@ for (const [name, savedGstin, mode, expectedStatus] of [
     assert.deepEqual(calls, savedGstin ? ['gst', 'submit'] : ['submit']);
     const result = await response.json();
     if (expectedStatus === 200) {
-      assert.equal(result.pending, false);
-      assert.equal(result.approved, true);
+      assert.equal(result.pending, !savedGstin);
+      assert.equal(result.approved, !!savedGstin);
     } else assert.match(result.error, /saved application changed/);
   });
 }

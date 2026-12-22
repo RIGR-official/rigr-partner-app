@@ -127,5 +127,25 @@ test('vendor verification records one correction and routes the same application
     assert.equal((await decide(rejected, replacementSnapshot, 'manual')).mode, 'manual');
     assert.equal((await db.query('select status from profiles where id=$1', [rejected.id])).rows[0].status, 'pending');
     assert.equal((await db.query("select has_function_privilege('authenticated','decide_vendor_registration(uuid,jsonb,text,jsonb,text[],text)','execute') as allowed")).rows[0].allowed, false);
+
+    await db.exec(await readFile(new URL('../supabase/migrations/20261222133000_vendor_business_kyc.sql', import.meta.url), 'utf8'));
+    const newCompany = await draft('919100000009');
+    const companyPan = 'AAACR5055K';
+    const companyGst = `07${companyPan}1Z0`;
+    const { rows: [company] } = await db.query(`update profiles set business_type='company', representative_role='principal',
+      representative_name='Example Director', pan=$2, gstin=null where id=$1 returning *`, [newCompany.profile.id, companyPan]);
+    assert.equal((await decide(company, registrationSnapshot(company, newCompany.docs), 'manual', [], companyGst)).mode, 'incomplete');
+    const { rows: [proof] } = await db.query("insert into kyc_documents(owner_id,kind,path) values($1,'authority',$2) returning *",
+      [company.id, `${company.id}/authorization.pdf`]);
+    const companyDocs = [...newCompany.docs, proof];
+    await markFilesPresent(company.id);
+    const companySnapshot = registrationSnapshot(company, companyDocs);
+    assert.equal((await decide(company, companySnapshot, 'approve', [], companyGst)).mode, 'changed');
+    const { rows: [editedCompany] } = await db.query("update profiles set representative_name='New Director' where id=$1 returning *", [company.id]);
+    assert.equal((await decide(company, companySnapshot, 'manual', [], companyGst)).mode, 'changed');
+    assert.equal((await decide(editedCompany, registrationSnapshot(editedCompany, companyDocs), 'manual', [], companyGst)).mode, 'manual');
+    assert.deepEqual((await db.query('select status,gstin from profiles where id=$1', [company.id])).rows[0], { status: 'pending', gstin: companyGst });
+    await db.query('delete from kyc_documents where id=$1', [proof.id]);
+    await assert.rejects(db.query("update profiles set status='approved' where id=$1", [company.id]), /Signing authority proof is required/);
   } finally { await db.close(); }
 });

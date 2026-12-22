@@ -3,6 +3,7 @@ import { env, pushTo, whatsappTemplate } from './_lib.js';
 import { kycExtractionVersion } from './_kycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
 import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
+import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../shared/vendorBusinessKyc.js';
 import { normMobile, validGstin, validPan } from '../src/lib/validate.js';
 
 const identifier = value => String(value || '').replace(/\s/g, '').toUpperCase();
@@ -30,6 +31,10 @@ export function registrationSnapshot(profile, documents) {
     pan: profile.pan ?? null, gstin: profile.gstin ?? null, business_name: profile.business_name ?? null,
     mobile: profile.contact_mobile ?? profile.mobile ?? null, verified_mobile: profile.mobile ?? null,
     alias_id: profile.alias_id ?? null, status: profile.status,
+    ...(Object.hasOwn(profile, 'business_type') ? {
+      business_type: profile.business_type, representative_name: profile.representative_name ?? null,
+      representative_role: profile.representative_role ?? null,
+    } : {}),
     documents: Object.fromEntries(documents.map(doc => [doc.id, { kind: doc.kind, path: doc.path }])),
   };
 }
@@ -59,7 +64,13 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   const hasGst = !!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst');
   const report = { flow: hasGst ? 'gst' : 'non_gst', checks: {} };
   const { checks } = report;
-  if (requiredRegistrationDocuments(hasGst).some(kind => !documents.some(doc => doc.kind === kind))) return { decision: 'incomplete', report };
+  const businessError = checkBusinessKyc(profile);
+  const authorityRequired = requiresRepresentativeProof(profile.business_type, profile.representative_role);
+  if (businessError || requiredRegistrationDocuments(hasGst, authorityRequired).some(kind => !documents.some(doc => doc.kind === kind))) {
+    return { decision: 'incomplete', report, reason: businessError || undefined };
+  }
+  report.businessType = profile.business_type;
+  checks.representative = authorityRequired ? 'staff_review_required' : 'proprietor_name_check';
   if (profile.status === 'rejected') return { decision: 'manual', report };
 
   const reviewed = documents.filter(doc => Object.hasOwn(rules, doc.kind)).map(doc => ({
@@ -106,6 +117,13 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   }
   const panHolder = panDoc?.document_type === 'pan' ? exposedField(panDoc, 'holder_name') : null;
   const bankHolder = bankDoc?.document_type === 'bank' ? exposedField(bankDoc, 'holder_name') : null;
+  const proprietor = profile.business_type === 'proprietor';
+  if (!authorityRequired && panHolder && !matches(profile.representative_name, panHolder)) {
+    reasons.push('The applicant name differs from the proprietor’s PAN name.');
+  }
+  if (!proprietor && bankHolder && !matches(bankHolder, panHolder)) {
+    reasons.push(`The bank account holder differs from the holder of the ${businessKyc[profile.business_type].panLabel}.`);
+  }
   if (gst) {
     if (!matches(profile.business_name, gst.legalName, gst.tradeName)) reasons.push('The business name differs from the GST legal and trade names.');
     if (panHolder && !matches(panHolder, gst.legalName)) reasons.push('The PAN holder name differs from the GST legal name.');
@@ -130,6 +148,7 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   }
   if (reasons.length) return { decision: 'reject', reasons: [...new Set(reasons)], report };
   if (hasGst && !gst) return { decision: 'document_checks_unavailable', report };
+  if (authorityRequired || !hasGst) return { decision: 'manual', gstin: gstin || null, report };
   return { decision: 'approve', gstin: gstin || null, report };
 }
 
@@ -172,7 +191,7 @@ export async function submitVendorVerification(sb, profile, retryJob) {
     extractions = data;
   }
   const verification = await checkVendorRegistration(profile, documents, extractions, { gstLookup: (...args) => cachedGstLookup(sb, ...args) });
-  if (['incomplete', 'document_checks_unavailable'].includes(verification.decision)) return { mode: verification.decision };
+  if (['incomplete', 'document_checks_unavailable'].includes(verification.decision)) return { mode: verification.decision, reason: verification.reason };
   const { data: result, error } = await sb.rpc('decide_vendor_registration', {
     p_owner: profile.id, p_snapshot: snapshot, p_decision: verification.decision, p_report: verification.report,
     p_reasons: verification.reasons || [], p_gstin: verification.gstin ?? null,

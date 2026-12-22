@@ -132,7 +132,8 @@ test('upload hides the decision and the final submission rejects an electricity 
   process.env.OPENAI_API_KEY = 'private-test-key';
   const uid = randomUUID();
   const docs = ['pan', 'cheque', 'address'].map(kind => ({ id: randomUUID(), owner_id: uid, kind, path: `${uid}/${kind}.pdf` }));
-  const profile = { id: uid, role: 'owner', status: 'draft', pan, gstin: '', business_name: 'Test Business' };
+  const profile = { id: uid, role: 'owner', status: 'draft', pan, gstin: '', business_name: 'Test Business',
+    business_type: 'proprietor', representative_role: 'principal', representative_name: 'Individual Holder' };
   const claims = Buffer.from(JSON.stringify({ sub: uid, session_id: randomUUID() })).toString('base64url');
   const request = (route, body = {}) => new Request(`http://localhost/api/${route}`, {
     method: 'POST', headers: { authorization: `Bearer e30.${claims}.signature` }, body: JSON.stringify(body),

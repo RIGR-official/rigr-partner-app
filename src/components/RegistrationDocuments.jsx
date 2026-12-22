@@ -5,9 +5,10 @@ const DOCUMENTS = [
   ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
 ];
 
-export default function RegistrationDocuments({ files, setFiles, hasGst, onToggleGst, onError, savedDocuments = [], onChoose, onRemoveGst, uploading, maximumBytes = 5 * 1024 * 1024 }) {
-  const requiredKinds = requiredRegistrationDocuments(hasGst);
-  return DOCUMENTS.map(([kind, label]) => {
+export default function RegistrationDocuments({ files, setFiles, hasGst, onToggleGst, onError, savedDocuments = [], onChoose, onRemoveGst, uploading, maximumBytes = 5 * 1024 * 1024, authorityProof }) {
+  const requiredKinds = requiredRegistrationDocuments(hasGst, !!authorityProof);
+  const documents = authorityProof ? [...DOCUMENTS, ['authority', 'Proof of signing authority']] : DOCUMENTS;
+  return documents.map(([kind, label]) => {
     const selected = Array.isArray(files[kind]) ? files[kind] : files[kind] ? [files[kind]] : [];
     const saved = savedDocuments.filter(doc => doc.kind === kind);
     const attached = selected.length > 0 || saved.length > 0;
@@ -21,6 +22,7 @@ export default function RegistrationDocuments({ files, setFiles, hasGst, onToggl
             <button type="button" className={`gst-switch ${hasGst ? 'is-on' : ''}`} role="switch" aria-checked={hasGst} aria-label="Toggle GST registration" onClick={onToggleGst}><span aria-hidden="true" /></button>
           </div>}
           {kind === 'address' && <small className="reg-doc-help">Upload any one: Electricity Bill, Rent Agreement, or MSME Certificate.</small>}
+          {kind === 'authority' && <small className="reg-doc-help">{authorityProof}. If you need multiple pages, combine them into one PDF.</small>}
           <div className="small muted">{selected.map(file => file.name).join(', ') || saved.map(doc => doc.original_name || 'Uploaded').join(', ') || 'Not selected'}</div>
           {kind === 'gst' && attached && onRemoveGst && <button type="button" className="linkbtn" disabled={!!uploading?.gst} onClick={onRemoveGst}>Remove GST certificate</button>}
         </div>
