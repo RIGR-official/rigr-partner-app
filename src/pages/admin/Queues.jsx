@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EquipmentForm } from '../Equipment.jsx';
+import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
+import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
 import { compressImage } from '../../lib/img.js';
@@ -120,10 +122,14 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   }, [adding, alias]);
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
+  const [hasGst, setHasGst] = useState(false);
+  const requiredDocKinds = requiredStaffVendorDocuments(hasGst);
+  const requiredDocsReady = requiredDocKinds.every(kind => Array.isArray(kycFiles[kind]) ? kycFiles[kind].length > 0 : !!kycFiles[kind]);
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
   const [addStage, setAddStage] = useState('');
   const addingVendor = useRef(false);
+  const draftVendor = useRef(null);
   const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null, rejection_source: null, reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
   const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why, rejection_source: 'admin', reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   const addVendor = async (e) => {
@@ -137,19 +143,27 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address or leave it blank.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
-    if (!availableAliases.some((entry) => entry.id === f.alias_id)) {
+    if (!draftVendor.current && !availableAliases.some((entry) => entry.id === f.alias_id)) {
       setAddErr('Choose an available community name for this user.');
       return;
     }
-    const gstin = f.gstin.trim().toUpperCase();
+    const gstin = hasGst ? f.gstin.trim().toUpperCase() : '';
+    if (hasGst && !gstin) { setAddErr('Enter your GSTIN.'); return; }
     if (gstin) {
       const gErr = validGstin(gstin, pan);
       if (gErr) { setAddErr(gErr); return; }
     }
+    const missingDocs = requiredDocKinds.filter(kind => Array.isArray(kycFiles[kind]) ? !kycFiles[kind].length : !kycFiles[kind]);
+    if (missingDocs.length) {
+      setAddErr(`Upload the required documents: ${missingDocs.map((kind) => KYC_LABEL[kind]).join(', ')}.`);
+      return;
+    }
+    const oversized = Object.values(kycFiles).flat().find((file) => file && file.size > STAFF_VENDOR_DOCUMENT_LIMIT);
+    if (oversized) { setAddErr(`${oversized.name} is over 5 MB. Please choose a smaller file.`); return; }
     addingVendor.current = true;
     setAddStage('Creating vendor…');
     try {
-      const created = await db.callFn('create-vendor', {
+      const registration = {
         business_name: f.business_name.trim(),
         mobile,
         email,
@@ -158,12 +172,18 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         city: f.city,
         alias_id: f.alias_id,
         digest_opt_in: !!f.digest_opt_in,
-      });
-      const selectedDocs = Object.entries(kycFiles).filter(([, file]) => file);
+      };
+      if (draftVendor.current && draftVendor.current.details !== JSON.stringify(registration)) {
+        throw new Error('A draft was already created. Restore its business details to retry the document upload, or edit the saved vendor registration.');
+      }
+      const created = draftVendor.current || await db.callFn('create-vendor', registration);
+      draftVendor.current = { id: created.id, details: JSON.stringify(registration), alias: availableAliases.find(entry => entry.id === f.alias_id)?.alias || draftVendor.current?.alias };
+      const selectedDocs = Object.entries(kycFiles).filter(([kind]) => kind !== 'gst' || hasGst)
+        .flatMap(([kind, files]) => (Array.isArray(files) ? files : files ? [files] : []).map(file => [kind, file]));
       if (selectedDocs.length) setAddStage('Uploading documents…');
-      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file]) => {
-        const path = `${created.id}/${kind}-${Date.now()}-${file.name}`;
-        await db.upload('owner-docs', path, file, { upsert: false });
+      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file], index) => {
+        const path = `${created.id}/${kind}-${Date.now()}-${index}-${file.name}`;
+        await db.upload('owner-docs', path, file, { upsert: false, minimumBytes: 1 });
         return { owner_id: created.id, kind, path, original_name: file.name };
       }));
       const uploadedDocs = docResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
@@ -175,11 +195,14 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         } catch { /* Vendor account creation already succeeded. */ }
       }
       const failedDocs = selectedDocs.length - savedDocs;
-      const message = failedDocs
-        ? `Vendor can sign in with their mobile number and WhatsApp OTP. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
-        : 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
+      if (failedDocs) throw new Error('The vendor is saved as a draft. Some documents could not be saved. Retry to finish registration.');
+      setAddStage('Completing registration…');
+      await db.callFn('create-vendor', { action: 'complete', vendorId: created.id });
+      draftVendor.current = null;
+      const message = 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
       setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
+      setHasGst(false);
       setAdding(false);
       onRegistrationClose?.(message);
       setAddOk(message);
@@ -202,28 +225,30 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
-          <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
+          <input aria-label="GSTIN" placeholder={hasGst ? "GSTIN *" : "GSTIN (not registered)"} required={hasGst} disabled={!hasGst} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
         </div>
         <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-        <select aria-label="Community Name" value={availableAliases.some((entry) => entry.id === f.alias_id) ? f.alias_id : ''} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
+        <select aria-label="Community Name" disabled={!!draftVendor.current} value={draftVendor.current || availableAliases.some((entry) => entry.id === f.alias_id) ? f.alias_id : ''} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
           <option value="">{!alias && !aliasError ? 'Loading usernames…' : 'Choose Your User Name *'}</option>
+          {draftVendor.current && !availableAliases.some(entry => entry.id === f.alias_id) && <option value={f.alias_id}>{draftVendor.current.alias || "Reserved community name"}</option>}
           {availableAliases.map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
         </select>
         {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
-          {Object.entries(KYC_LABEL).map(([k, lbl]) => (
-            <label key={k} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
-              <span>{kycFiles[k] ? `✓ ${kycFiles[k].name}` : lbl}</span>
-              <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setKycFiles((s) => ({ ...s, [k]: e.target.files?.[0] || null }))} />
-              <span className="small muted">Upload</span>
-            </label>
-          ))}
+          <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} hasGst={hasGst} onError={setAddErr}
+            onToggleGst={() => {
+              setHasGst(current => !current);
+              setF(current => ({ ...current, gstin: '' }));
+              setKycFiles(current => ({ ...current, gst: null }));
+              setAddErr('');
+            }} />
+          <p className="small muted">Maximum 5 MB per file.</p>
         </div>
         <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
         </fieldset>
         {addErr && <div className="field-error" role="alert">{addErr}</div>}
-        <button className="btn primary block" disabled={!!addStage || !availableAliases.length}>{addStage || 'Add Vendor'}</button>
+        <button className="btn primary block" disabled={!!addStage || (!draftVendor.current && !availableAliases.length) || !requiredDocsReady}>{addStage || 'Add Vendor'}</button>
       </form>
     </Sheet>, document.body
   );
