@@ -1,5 +1,6 @@
 import { audit, authed, fail, isStaffRole, json, readJson, sbAdmin, throttle } from '../_lib.js';
 import { normMobile, validPan, validGstin } from '../../src/lib/validate.js';
+import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../shared/staffVendorDocuments.js';
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
@@ -13,6 +14,7 @@ export async function POST(req) {
     stage = 'validate registration';
     const body = await readJson(req, 5000);
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Invalid registration details.');
+    if (body.action === 'complete') return await completeVendor(ctx, body.vendorId, body.hasGstCertificate);
     const business_name = String(body.business_name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const mobile = body.mobile ? normMobile(body.mobile) : null;
@@ -23,7 +25,7 @@ export async function POST(req) {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address or leave it blank.');
     if (!mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
     if (!validPan(pan)) return fail(400, 'Enter a valid PAN.');
-    const gstinError = gstin && validGstin(gstin, pan);
+    const gstinError = gstin && validGstin(gstin);
     if (gstinError) return fail(400, gstinError);
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(aliasId)) return fail(400, 'Choose a community username.');
     if (!throttle(`create-vendor:${ctx.user.id}`, 10, 3600e3)) return fail(429, 'Too many registrations. Try again later.');
@@ -93,24 +95,7 @@ export async function POST(req) {
       }
     }
 
-    stage = 'activate vendor profile';
-    const activate = () => sb.from('profiles').update({ status: 'approved' })
-      .eq('id', userId).eq('role', 'vendor').eq('status', 'draft')
-      .select('id,role,status').maybeSingle();
-    let { data: saved, error: activationError } = await activate();
-    if (!saved || activationError) {
-      const { data: current } = await sb.from('profiles').select('id,role,status').eq('id', userId).maybeSingle();
-      saved = current;
-      if (current?.role === 'vendor' && current.status === 'draft') {
-        ({ data: saved, error: activationError } = await activate());
-      }
-    }
-    if (saved?.role !== 'vendor' || saved.status !== 'approved') {
-      console.error('Vendor activation could not be confirmed', { code: activationError?.code, userId });
-      return fail(503, 'The account was saved, but activation could not be confirmed. Check the vendor status before trying again.');
-    }
-    await audit(ctx.user.id, 'add_vendor_direct', userId, { timeoutMs: 1500 });
-    return json({ ok: true, id: userId, email: email || null, role: 'vendor' });
+    return json({ ok: true, id: userId, email: email || null, role: 'vendor', status: 'draft' });
   } catch (e) {
     console.error('Create vendor request failed', { stage, status: e.status, code: e.code, name: e.name });
     const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';
@@ -118,6 +103,55 @@ export async function POST(req) {
       ? `Supabase timed out while trying to ${stage}. Check the Vercel environment variables and Supabase project status.`
       : `Could not ${stage}. Check the create-vendor function logs for this request.`);
   }
+}
+
+function supportedDocument(bytes) {
+  return bytes.subarray(0, 5).toString() === '%PDF-' ||
+    bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+    (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) ||
+    (bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP');
+}
+
+async function completeVendor(ctx, userId, hasGstCertificate) {
+  if (hasGstCertificate !== undefined && typeof hasGstCertificate !== 'boolean') return fail(400, 'Choose a GST certificate option.');
+  if (typeof userId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(userId)) return fail(400, 'Choose a vendor registration.');
+  const sb = sbAdmin();
+  const { data: profile, error: profileError } = await sb.from('profiles').select('id,role,status,created_by').eq('id', userId).maybeSingle();
+  if (profileError) return fail(503, 'Could not load the vendor registration.');
+  if (!profile || profile.created_by !== ctx.user.id || profile.role !== 'vendor') return fail(403, 'This registration cannot be completed by this user.');
+  if (!['draft', 'approved'].includes(profile.status)) return fail(409, 'This registration cannot be completed in its current state.');
+  const { data: documents, error: documentError } = await sb.from('kyc_documents').select('kind,path').eq('owner_id', userId).order('created_at', { ascending: false });
+  if (documentError) return fail(503, 'Could not check the vendor documents.');
+  const accepted = (documents || []).filter(doc => ['pan', 'cheque', 'gst', 'address'].includes(doc.kind) &&
+    doc.path?.startsWith(`${userId}/`) && !doc.path.includes('..'));
+  const required = requiredStaffVendorDocuments(hasGstCertificate ?? accepted.some(doc => doc.kind === 'gst'));
+  for (const kind of required) {
+    if (!accepted.some(doc => doc.kind === kind)) return fail(400, `Upload the required ${kind} document before completing registration.`);
+  }
+  for (const { kind, path } of accepted) {
+    const { data: file, error } = await sb.storage.from('owner-docs').download(path);
+    if (error || !file) return fail(400, `The ${kind} document could not be read. Upload it again.`);
+    if (!file.size || file.size > STAFF_VENDOR_DOCUMENT_LIMIT) return fail(400, 'Documents must be between 1 byte and 1 MB.');
+    if (!supportedDocument(Buffer.from(await file.arrayBuffer()))) return fail(400, 'Choose a PDF, JPG, PNG, or WebP document.');
+  }
+  if (profile.status === 'approved') return json({ ok: true, id: userId, status: 'approved' });
+  const activate = () => sb.from('profiles').update({ status: 'approved' })
+    .eq('id', userId).eq('role', 'vendor').eq('status', 'draft')
+    .select('id,role,status').maybeSingle();
+  let { data: saved, error: activationError } = await activate();
+  if (!saved || activationError) {
+    const { data: current } = await sb.from('profiles').select('id,role,status').eq('id', userId).maybeSingle();
+    saved = current;
+    if (current?.role === 'vendor' && current.status === 'draft') {
+      ({ data: saved, error: activationError } = await activate());
+    }
+  }
+  if (saved?.role !== 'vendor' || saved.status !== 'approved') {
+    console.error('Vendor activation could not be confirmed', { code: activationError?.code, userId });
+    return fail(503, 'The account was saved, but activation could not be confirmed. Check the vendor status before trying again.');
+  }
+  await audit(ctx.user.id, 'add_vendor_direct', userId, { timeoutMs: 1500 });
+  return json({ ok: true, id: userId, role: 'vendor', status: 'approved' });
 }
 
 async function rollback(sb, userId, stage, error, status = 503, message = 'The vendor could not be saved. Try adding the vendor again.') {
