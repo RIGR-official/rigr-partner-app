@@ -1,0 +1,234 @@
+/* Shared vendor registration and sign-in. Staff login has its own layout. */
+.owner-auth {
+  --field-line: #afbdcc;
+  --auth-line: #dbe2e9;
+  --auth-muted: #526276;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--navy);
+}
+
+.owner-auth :is(h1, h2, label, button, [role="alert"], .btn) { text-transform: none; }
+.owner-auth h1 {
+  margin: 0;
+  font-size: clamp(1.55rem, 4vw, 2rem);
+  letter-spacing: -.035em;
+  font-weight: 800;
+}
+.owner-auth :is(.muted, .hint) { color: var(--auth-muted); }
+.owner-auth :is(.owner-login-panel, .reg-card, .auth-card) {
+  background: #fff;
+  border: 1px solid var(--auth-line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px #14294408;
+}
+
+.owner-login {
+  margin: auto;
+  padding: 2rem 1rem calc(1rem + var(--safe-b));
+  width: min(100%, 59rem);
+}
+.owner-login-panel {
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+}
+.owner-login-photo {
+  background: var(--navy) url('/images/community/excavator.jpg') 52% center / cover;
+}
+.owner-login-form {
+  padding: clamp(2rem, 4vw, 3.5rem);
+  min-width: 0;
+}
+.owner-login-title p {
+  margin: .55rem 0 1.65rem;
+  color: var(--auth-muted);
+  font-size: .93rem;
+}
+.owner-login .owner-login-register {
+  border-top: 1px solid var(--auth-line);
+  margin: 1.5rem 0 0;
+  padding-top: 1.25rem;
+  text-align: center;
+  font-size: .94rem;
+  color: var(--auth-muted);
+}
+.owner-login-register a, .owner-auth .reg-check-box a {
+  text-underline-offset: .2em;
+  font-weight: 750;
+}
+.owner-login footer { margin-top: .8rem; text-align: right; }
+.owner-login footer a {
+  display: inline-flex;
+  gap: .4rem;
+  align-items: center;
+  min-height: 44px;
+  font-size: .85rem;
+  font-weight: 650;
+  color: var(--auth-muted);
+  text-decoration: none;
+}
+.owner-login footer a:hover { color: var(--navy); text-decoration: underline; }
+.owner-login .otp-code-heading { flex-wrap: wrap; gap: .12rem .5rem; }
+.owner-login .linkbtn { display: block; margin-inline: auto; min-height: 44px; }
+
+/* The four phases share a single progress indicator and form width. */
+.owner-auth .auth-main, .owner-auth .wrap.nobar {
+  width: min(100%, 41rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2.5rem) 1rem calc(2rem + var(--safe-b));
+}
+.owner-auth .register-start-flow { grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+.owner-auth .register-start-flow > h1 { text-align: center; }
+.owner-auth :is(.auth-card, .reg-card) { padding: clamp(1.1rem, 3.5vw, 2rem); }
+.owner-auth :is(.reg-card h1, .auth-card h2) { font-size: 1.22rem; font-weight: 800; letter-spacing: -.02em; }
+.owner-auth .reg-stepper {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+}
+.owner-auth .reg-pills { gap: 0; }
+.owner-auth .reg-pill {
+  position: relative;
+  flex-direction: column;
+  background: none;
+  font-size: .82rem;
+  color: var(--auth-muted);
+  text-align: center;
+  padding: 0;
+}
+.owner-auth .reg-pill:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: calc(50% + 22px);
+  right: calc(-50% + 22px);
+  height: 2px;
+  background: var(--auth-line);
+}
+.owner-auth .reg-pill.done::after { background: var(--ok); }
+.owner-auth .reg-pill-n {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--field-line);
+  background: #fff;
+  color: var(--auth-muted);
+  font-size: .86rem;
+}
+.owner-auth .reg-pill.on { color: var(--navy); font-weight: 800; }
+.owner-auth .reg-pill.on .reg-pill-n { background: var(--navy); color: #fff; border-color: var(--navy); }
+.owner-auth .reg-pill.done .reg-pill-n { border-color: var(--ok); background: var(--ok); color: #fff; }
+
+.owner-auth label:not(.reg-check-box, .btn) { margin-bottom: .4rem; font-size: .9rem; font-weight: 700; }
+.owner-auth label .muted { font-size: .82rem; font-weight: 500; }
+.owner-auth :is(input:not([type=checkbox], [type=file]), .auth-phone-wrap) {
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--navy);
+  font-size: 1rem;
+  min-width: 0;
+  min-height: 46px;
+}
+.owner-auth input::placeholder { color: #68798c; }
+.owner-auth input:focus, .owner-auth .auth-phone-wrap:focus-within {
+  border-color: var(--navy);
+  box-shadow: 0 0 0 3px #1429441c;
+  outline: none;
+}
+.owner-auth .auth-cc {
+  height: auto;
+  align-self: stretch;
+  gap: .4rem;
+  font-size: .94rem;
+  background: #f4f7fa;
+  border-color: var(--auth-line);
+}
+.owner-auth .auth-phone-wrap input { flex: 1; padding-inline: .7rem; }
+.owner-auth .auth-phone-wrap:has(input[readonly]) input { background: #f4f7fa; color: var(--auth-muted); }
+.owner-auth .register-send-otp { min-height: 38px; border-radius: 6px; background: var(--navy); }
+.owner-auth .hint { margin: .4rem 0 0; font-size: .8rem; }
+.owner-auth .reg-check-box {
+  background: transparent;
+  border: 0;
+  font-size: .86rem;
+  padding: .3rem 0;
+  color: var(--auth-muted);
+  line-height: 1.55;
+}
+.owner-auth .reg-check-visual { border-radius: 5px; }
+.owner-auth [role="alert"] {
+  display: flex;
+  gap: .55rem;
+  padding: .75rem;
+  border-radius: 8px;
+  background: var(--error-bg);
+  color: var(--error);
+  font-size: .88rem;
+  overflow-wrap: anywhere;
+}
+.owner-auth [role="alert"] > svg { flex: none; margin-top: 2px; }
+.owner-auth [role="alert"]:has(button) { display: block; }
+.owner-auth :is(input, button, a) { scroll-margin-block: 5rem 1rem; }
+.owner-auth .reg-doc-card { border: 1px solid var(--auth-line); border-radius: 9px; padding: .8rem; }
+.owner-auth .reg-doc-card.ok { border-color: #a8ceb9; }
+.owner-auth .reg-doc-help, .owner-auth .gst-inline-choice { font-size: .8rem; }
+.owner-auth :is(.btn, .back-btn) {
+  border-width: 1px;
+  border-radius: 8px;
+  box-shadow: none;
+  min-height: 44px;
+}
+.owner-auth :is(.btn.primary, .reg-submit-button) {
+  min-height: 48px;
+  font-weight: 800;
+  color: #1b1a17;
+  background: var(--orange);
+  border-color: var(--orange);
+}
+.owner-auth .register-start-card > .back-btn { display: flex; margin: .5rem auto 0; border: 0; }
+.owner-auth .btn.primary:disabled:not(.registration-otp-verified), .owner-auth .register-send-otp:disabled {
+  color: #536275;
+  background: #e7ecf2;
+  border-color: #e7ecf2;
+  opacity: 1;
+}
+.owner-auth :is(.btn.primary, .reg-submit-button):enabled:hover { background: #ff8b40; border-color: #ff8b40; }
+.owner-auth :is(a, button):focus-visible { outline: 3px solid #2570c4; outline-offset: 2px; }
+.owner-auth .register-send-otp:focus-visible { outline-offset: -3px; outline-color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  .owner-auth-loader { animation: owner-auth-spin .85s linear infinite; }
+  .owner-auth .btn.primary svg { transition: transform .15s ease; }
+  .owner-auth .btn.primary:enabled:hover svg { transform: translateX(3px); }
+}
+@keyframes owner-auth-spin { to { transform: rotate(1turn); } }
+
+@media (max-width: 760px) {
+  .owner-login { max-width: 31rem; }
+  .owner-login-panel { grid-template-columns: minmax(0, 1fr); }
+  .owner-login-photo { height: clamp(7rem, 18vh, 10rem); background-position: 50% 67%; }
+  .owner-login-form { padding: 1.5rem 1.25rem; }
+}
+@media (max-width: 760px) and (max-height: 520px) {
+  .owner-login-photo { display: none; }
+  .owner-login { padding-top: 1rem; }
+}
+@media (max-width: 480px) {
+  .owner-auth .auth-main, .owner-auth .wrap.nobar { padding-inline: .7rem; }
+  .owner-auth .reg-pill { font-size: .74rem; }
+  .owner-auth .reg-card, .owner-auth .auth-card { padding: 1rem; }
+  .owner-auth .auth-cc { padding-inline: .5rem; }
+  .owner-auth .register-send-otp { font-size: .76rem; padding-inline: .5rem; }
+  .owner-auth .auth-phone-wrap input { padding-inline: .45rem; }
+  .owner-auth .reg-doc-card { flex-wrap: wrap; }
+  .owner-auth .reg-doc-details { flex: 1 1 9rem; }
+  .owner-auth .registration-otp-row .btn { padding-inline: .6rem; }
+  .owner-auth .registration-otp-row input { letter-spacing: .2em; }
+}
+@media (max-width: 360px) {
+  .owner-auth .register-start-card .auth-phone-wrap { flex-wrap: wrap; }
+  .owner-auth .register-send-otp { width: calc(100% - .7rem); margin-bottom: .35rem; }
+}

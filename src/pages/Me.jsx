@@ -3,7 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth, usePagedRows } from '../lib/auth.jsx';
 import { enablePush, hasPhonePush } from '../lib/push.js';
-import { getLang, loadInterfaceTranslations, setLang, t, useLang } from '../lib/i18n.js';
+import { Languages, LogOut } from 'lucide-react';
+import { useProfileLanguage } from '../lib/useProfileLanguage.js';
+import { getLang, t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
 
 function notificationTime(value) {
@@ -61,7 +63,7 @@ export default function Me() {
   const [, setToast, toastEl] = useToast();
   const [pushBusy, setPushBusy] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [savingLanguage, setSavingLanguage] = useState(false);
+  const { savingLanguage, changeLanguage } = useProfileLanguage(setToast);
   const [pushEnabledFor, setPushEnabledFor] = useState(null);
   useEffect(() => {
     let active = true;
@@ -120,19 +122,6 @@ export default function Me() {
       setPushBusy(false);
     }
   };
-  const changeLanguage = async (language) => {
-    if (savingLanguage || language === getLang()) return;
-    setSavingLanguage(true);
-    try {
-      const [saved] = await db.from('profiles').update({ lang: language }, { eq: { id: profile.id } });
-      if (saved?.lang !== language) throw new Error('Language preference was not saved.');
-      setLang(saved.lang);
-      if (saved.lang === 'hi') void loadInterfaceTranslations();
-      await refresh();
-    } catch {
-      setToast('Could not save your language preference. Please try again.');
-    } finally { setSavingLanguage(false); }
-  };
   const [confirm, confirmEl] = useConfirm();
   const clearNotifications = async (id) => {
     if (clearing) return;
@@ -173,7 +162,7 @@ export default function Me() {
       </div>
 
       <section className="me-section me-account">
-        <span className="me-label">Account UID</span>
+        <span className="me-label">Account</span>
         <div className="me-account-row">
           <span className="me-avatar">{initials || 'R'}</span>
           <div className="me-account-name"><strong data-no-translate>{displayName}</strong><span data-no-translate>{handle}</span></div>
@@ -183,10 +172,10 @@ export default function Me() {
 
       <section className="me-section me-language">
         <span className="me-label">App Language</span>
-        <div className="me-language-row"><span className="me-language-icon" aria-hidden="true">अ</span><div><strong>Translate Application</strong><small>Switch the entire app between English and Hindi</small></div></div>
+        <div className="me-language-row"><span className="me-language-icon" aria-hidden="true"><Languages size={18} /></span><div><strong>Translate Application</strong><small>Switch the entire app between English and Hindi</small></div></div>
         <div className="me-language-toggle">
-          <button className={getLang() === 'en' ? 'active' : ''} disabled={savingLanguage} onClick={() => changeLanguage('en')}>English</button>
-          <button className={getLang() === 'hi' ? 'active' : ''} disabled={savingLanguage} onClick={() => changeLanguage('hi')}>हिन्दी</button>
+          <button className={getLang() === 'en' ? 'active' : ''} disabled={savingLanguage} aria-pressed={getLang() === 'en'} onClick={() => changeLanguage('en')}>English</button>
+          <button className={getLang() === 'hi' ? 'active' : ''} disabled={savingLanguage} aria-pressed={getLang() === 'hi'} onClick={() => changeLanguage('hi')}>हिन्दी</button>
         </div>
       </section>
 
@@ -239,7 +228,7 @@ export default function Me() {
       </section>
 
       <button className="me-logout" onClick={out}>
-        <svg className="me-logout-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 8l4 4-4 4M8 12h10" /></svg>
+        <LogOut size={17} aria-hidden="true" />
         {t('Log out')}
       </button>
       <p className="me-signed-in">Signed In As {handle}</p>

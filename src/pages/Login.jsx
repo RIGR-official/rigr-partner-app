@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowRight, CircleAlert, LoaderCircle, ShieldCheck, Smartphone } from 'lucide-react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useLang } from '../lib/i18n.js';
 import { useAuth } from '../lib/auth.jsx';
 import { normMobile } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
-import { Brand, DemoFlag } from '../components/ui.jsx';
+import { Brand, DemoFlag, LangSwitch } from '../components/ui.jsx';
 
 export default function Login() {
   useLang();
@@ -19,7 +20,6 @@ export default function Login() {
   const [err, setErr] = useState('');
   const pending = useRef(false);
   const [wait, startCooldown] = useOtpCooldown();
-  const nav = useNavigate();
   const loc = useLocation();
   const notificationReturn = loc.state?.notificationReturn;
   const afterLogin = typeof notificationReturn === 'string' && /^\/app\/(me|parking|equipment|community\/t\/[a-f0-9-]+)\?notification=/i.test(notificationReturn) ? notificationReturn : '/app/equipment';
@@ -53,31 +53,46 @@ export default function Login() {
     pending.current = true; setBusy(true); setErr('');
     try {
       await db.auth.verifyOtp(normMobile(mobile), value, { join: joining });
+      // The profile-based Navigate above handles all destinations, including notification returns.
       await refresh();
-      nav('/login' + (joining ? '?join=1' : ''), { replace: true, state: { notificationReturn } });
     } catch (error) { setErr(error.message || 'Could not verify the code.'); }
     finally { pending.current = false; setBusy(false); }
   };
 
-  return <div className="auth-page">
+  return <div className="owner-auth">
     <DemoFlag />
-    <header className="topbar"><Brand /></header>
-    <main className="staff-signin vendor-signin"><div className="staff-signin-shell">
-      <div className="staff-signin-intro"><h1>{joining ? 'Register' : 'Log In'}</h1><p>{sent ? `WhatsApp code sent to +${normMobile(mobile)}` : 'Verify your mobile number on WhatsApp.'}</p></div>
-      <div className="staff-signin-card stack">
-        {sessionError && <div className="field-error" role="alert"><p>{sessionError}</p><button type="button" className="btn small" onClick={refresh}>Retry session check</button></div>}
-        {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team.</div>}
-        {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Sign in to continue.</div>}
-        <form onSubmit={sent ? verify : send} className="stack staff-signin-otp" noValidate>
-          <div><label htmlFor="vendor-mobile">Mobile Number</label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="vendor-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={mobile} readOnly={sent} disabled={busy} onChange={(event) => setMobile(event.target.value)} required /></div></div>
-          {sent && <div><div className="otp-code-heading"><label htmlFor="vendor-otp">6-digit WhatsApp code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="vendor-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} disabled={busy} onChange={(event) => { const value = event.target.value.replace(/\D/g, '').slice(0, 6); setCode(value); if (value.length === 6) void verify(null, value); }} autoFocus /></div>}
-          {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy || (sent ? code.length !== 6 : wait > 0)}>{busy ? (sent ? 'Verifying…' : 'Sending…') : sent ? 'Verify Code' : wait > 0 ? `Wait ${wait}s` : 'Send Code'}</button>
-          {sent && <><button type="button" className="btn block" disabled={busy || wait > 0} onClick={send}>Resend Code</button><button type="button" className="linkbtn" disabled={busy} onClick={() => { setSent(false); setCode(''); setErr(''); }}>Change mobile number</button></>}
-        </form>
-        <p className="small">New vendor? <Link to="/register">Register</Link></p>
+    <header className="topbar"><Brand /><LangSwitch /></header>
+    <main className="owner-login">
+      <div className="owner-login-panel">
+        <div className="owner-login-photo" aria-hidden="true" />
+        <div className="owner-login-form stack">
+          <div className="owner-login-title">
+            <h1>{joining ? 'Register' : 'Vendor login'}</h1>
+            <p aria-live="polite">{sent ? <>WhatsApp code sent to +{normMobile(mobile)}</> : 'Verify your mobile number on WhatsApp.'}</p>
+          </div>
+          {sessionError && <div className="field-error" role="alert"><p>{sessionError}</p><button type="button" className="btn small" onClick={refresh}>Retry session check</button></div>}
+          {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team.</div>}
+          {loc.state?.applicationResult === 'approved' && <div className="alert-ok" role="status">Your application is approved. Sign in to continue.</div>}
+          <form onSubmit={sent ? verify : send} className="stack" noValidate>
+            <div>
+              <label htmlFor="vendor-mobile">Mobile number</label>
+              <div className="auth-phone-wrap">
+                <span className="auth-cc"><Smartphone size={17} aria-hidden="true" />+91</span>
+                <input id="vendor-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={mobile} readOnly={sent} disabled={busy} onChange={(event) => setMobile(event.target.value)} required />
+              </div>
+            </div>
+            {sent && <div><div className="otp-code-heading"><label htmlFor="vendor-otp">6-digit WhatsApp code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="vendor-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} disabled={busy} onChange={(event) => { const value = event.target.value.replace(/\D/g, '').slice(0, 6); setCode(value); if (value.length === 6) void verify(null, value); }} autoFocus /></div>}
+            {err && <div className="field-error" role="alert"><CircleAlert aria-hidden="true" size={18} />{err}</div>}
+            <button className="btn primary block" disabled={busy || (sent ? code.length !== 6 : wait > 0)}>
+              {busy ? (sent ? 'Verifying…' : 'Sending…') : sent ? 'Verify Code' : wait > 0 ? `Wait ${wait}s` : 'Send Code'}
+              {busy ? <LoaderCircle className="owner-auth-loader" size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+            </button>
+            {sent && <><button type="button" className="btn block" disabled={busy || wait > 0} onClick={send}>Resend Code</button><button type="button" className="linkbtn" disabled={busy} onClick={() => { setSent(false); setCode(''); setErr(''); }}>Change mobile number</button></>}
+          </form>
+          <p className="owner-login-register">New vendor? <Link to="/register">Register</Link></p>
+        </div>
       </div>
-      <footer className="staff-signin-footer vendor-signin-footer"><Link to="/admin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4Z" /><path d="m9 12 2 2 4-4" /></svg> Staff Login</Link></footer>
-    </div></main>
+      <footer><Link to="/admin"><ShieldCheck aria-hidden="true" size={16} />RIGR staff login</Link></footer>
+    </main>
   </div>;
 }

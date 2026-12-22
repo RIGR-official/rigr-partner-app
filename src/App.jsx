@@ -1,9 +1,10 @@
-import { Component, Fragment, lazy, Suspense, useEffect, useState } from 'react';
+import { Component, Fragment, lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
 import { db } from './lib/db.js';
 import { useLang } from './lib/i18n.js';
-import { Brand, DemoFlag, InstallBanner, PolicyFooter, Spinner, TabBar } from './components/ui.jsx';
+import { Brand, DemoFlag, InstallBanner, LangSwitch, PolicyFooter, Spinner, TabBar, useToast } from './components/ui.jsx';
+import { useProfileLanguage } from './lib/useProfileLanguage.js';
 import PhonePushReminder from './components/PhonePushReminder.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
@@ -77,6 +78,8 @@ function Shell() {
   const loc = useLocation();
   const navigate = useNavigate();
   const userId = session?.user?.id;
+  const [, setToast, toast] = useToast();
+  const { savingLanguage, changeLanguage } = useProfileLanguage(setToast);
   const [notificationUser, setNotificationUser] = useState(null);
   useEffect(() => {
     if (loading || !userId || profile?.status !== 'approved') return;
@@ -135,7 +138,9 @@ function Shell() {
             </span>
           )}
         </div>
+        <LangSwitch disabled={savingLanguage} onChange={changeLanguage} />
       </header>
+      {toast}
       <main className={`wrap ${hideTabBar ? 'nobar' : ''} ${loc.pathname === '/app/community' ? 'with-community-notice' : ''}`}>
         <PhonePushReminder key={profile.id} userId={profile.id} />
         <div key={loc.pathname} className="page-flow">
@@ -151,42 +156,13 @@ function Shell() {
   );
 }
 
-function useLiquidScroll(key) {
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return undefined;
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) {
-            e.target.classList.add('in-view');
-            io.unobserve(e.target);
-          }
-        }
-      },
-      { threshold: 0.06, rootMargin: '0px 0px -24px 0px' },
-    );
-    const scan = () => {
-      document.querySelectorAll('.card, .eq-card, .thread, .room, .lp-card, .lp-feature-card, .lp-steps-card, .lp-section-head, .mp-section, .mp-yard-card, .mp-req-card, .adm-mc-card').forEach((el) => {
-        if (!el.classList.contains('in-view')) {
-          el.classList.add('liquid-reveal');
-          io.observe(el);
-        }
-      });
-    };
-    scan();
-    const mo = new MutationObserver(scan);
-    mo.observe(document.body, { childList: true, subtree: true });
-    return () => { io.disconnect(); mo.disconnect(); };
-  }, [key]);
-}
-
 function useTopbarScroll() {
   useEffect(() => {
     let lastY = window.scrollY || document.documentElement.scrollTop || 0;
     const onScroll = () => {
       const y = window.scrollY || document.documentElement.scrollTop || 0;
-      const hidden = y > 8 && y > lastY + 3;
-      const visible = y <= 8 || y < lastY - 3;
+      const hidden = window.innerWidth < 900 && y > 8 && y > lastY + 3;
+      const visible = window.innerWidth >= 900 || y <= 8 || y < lastY - 3;
       if (hidden || visible) document.querySelectorAll('.topbar').forEach((bar) => bar.classList.toggle('topbar-hidden', hidden));
       lastY = y;
     };
@@ -255,7 +231,12 @@ function usePullToRefresh(routeKey) {
 export default function App() {
   const loc = useLocation();
   const reloading = usePullToRefresh(loc.key);
-  useLiquidScroll(loc.pathname);
+  useLayoutEffect(() => {
+    // Deep links and conversations handle their own scroll targets.
+    if (loc.hash || loc.pathname.startsWith('/app/community/')) return;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    document.querySelector('.topbar')?.classList.remove('topbar-hidden');
+  }, [loc.pathname]);
   useTopbarScroll();
   return (
     <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">

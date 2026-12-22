@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CalendarDays, CircleCheck, Clock3, Download, MapPin, ReceiptText } from 'lucide-react';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
@@ -13,6 +14,8 @@ export default function Orders() {
   const { rows: machines } = useRows('equipment', { eq: { owner_id: profile.id } });
   const [, setToast, toastEl] = useToast();
   const [busy, setBusy] = useState('');
+  const [payment, setPayment] = useState('all');
+  const shown = orders?.filter((order) => payment === 'all' || (order.payment_status === 'paid' ? 'paid' : 'pending') === payment);
   const name = (id) => machines?.find((m) => m.id === id)?.make_model || 'Machine';
   const download = async (o) => {
     setBusy(o.id);
@@ -25,22 +28,57 @@ export default function Orders() {
     setBusy('');
   };
   return (
-    <div className="stack">
+    <div className="owner-page stack">
       {toastEl}
-      <h1 className="compact-page-heading">{t('Order History')}</h1>
+      <div className="owner-heading">
+        <h1>{t('Order History')}</h1>
+      </div>
       {!orders ? <Spinner /> : orders.length === 0 ? (
-        <div className="card center"><p><strong>No orders yet.</strong></p><p className="small muted">Orders appear here with payment advice.</p></div>
-      ) : orders.map((o) => (
-        <article key={o.id} className="card stack">
-          <div className="row between"><strong>Order {o.order_no}</strong><strong>{fmtMoney(o.amount)}</strong></div>
-          <div className="small">{name(o.equipment_id)}{o.site_city ? ` · ${o.site_city}` : ''}{o.site_type ? ` · ${o.site_type}` : ''}</div>
-          <div className="small muted">{fmtDate(o.start_date)}{o.end_date ? ` to ${fmtDate(o.end_date)}` : ''}</div>
-          <div className="row wrap-r"><Chip kind={statusKind(o.order_status)}>{ORDER_LABEL[o.order_status]}</Chip><Chip kind={o.payment_status === 'paid' ? 'ok' : 'warn'}>{o.payment_status === 'paid' ? 'Paid' : 'Payment pending'}</Chip></div>
-          {o.payment_status === 'paid' && (o.advice_path
-            ? <button className="btn small" disabled={busy === o.id} onClick={() => download(o)}>{busy === o.id ? '...' : t('Download advice')}</button>
-            : <p className="small muted">Payment advice is being prepared.</p>)}
-        </article>
-      ))}
+        <div className="owner-empty">
+          <ReceiptText size={34} aria-hidden />
+          <h2>No orders yet.</h2>
+          <p>Orders appear here with payment advice.</p>
+        </div>
+      ) : (
+        <>
+          <div className="order-filters" role="group" aria-label={t('Order History')}>
+            {Object.entries({ all: 'All', pending: 'Payment pending', paid: 'Paid' }).map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={payment === key} onClick={() => setPayment(key)}>{t(label)}</button>
+            ))}
+          </div>
+          {!shown.length && <p className="owner-empty" role="status">No matching orders.</p>}
+          {shown.map((o) => {
+            const paid = o.payment_status === 'paid';
+            const PaymentIcon = paid ? CircleCheck : Clock3;
+            return (
+              <article key={o.id} className="owner-order">
+                <div className="row between wrap-r">
+                  <span className="small muted">{t('Order')} <span data-no-translate>{o.order_no}</span></span>
+                  <Chip kind={statusKind(o.order_status)}>{ORDER_LABEL[o.order_status]}</Chip>
+                </div>
+                <div className="row between wrap-r">
+                  <h2>{name(o.equipment_id)}</h2>
+                  <strong className="order-amount">{fmtMoney(o.amount)}</strong>
+                </div>
+                {(o.site_city || o.site_type) && (
+                  <div className="row small muted"><MapPin size={16} aria-hidden />{[o.site_city, o.site_type].filter(Boolean).join(' · ')}</div>
+                )}
+                {(o.start_date || o.end_date) && (
+                  <div className="row small muted"><CalendarDays size={16} aria-hidden />{[o.start_date, o.end_date].filter(Boolean).map(fmtDate).join(' – ')}</div>
+                )}
+                <div className="row between wrap-r order-payment">
+                  <strong className={paid ? 'paid' : ''}><PaymentIcon size={17} aria-hidden />{paid ? t('Paid') : t('Payment pending')}</strong>
+                  {paid && (o.advice_path
+                    ? <button type="button" className="btn small" disabled={!!busy} aria-busy={busy === o.id} onClick={() => download(o)}>
+                        <Download size={16} aria-hidden />{t('Download advice')}
+                      </button>
+                    : <span className="small muted">Payment advice is being prepared.</span>)}
+                </div>
+              </article>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
