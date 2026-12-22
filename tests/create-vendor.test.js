@@ -43,7 +43,8 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
   let documents = [];
   let unreadable = false;
   let invalidFile = false;
-  let oversizedFile = false;
+  let oversizedPath = null;
+  let limitSizedFile = false;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const { pathname } = new URL(input);
     const method = init.method || 'GET';
@@ -79,7 +80,12 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     if (pathname.startsWith('/storage/v1/object/')) {
       if (unreadable) return json({ message: 'Missing file' }, 404);
       if (invalidFile) return new Response('This is not a document');
-      if (oversizedFile) return new Response(Buffer.alloc(5 * 1024 * 1024 + 1));
+      if (oversizedPath && pathname.endsWith(oversizedPath)) return new Response(Buffer.alloc(1024 * 1024 + 1));
+      if (limitSizedFile) {
+        const bytes = Buffer.alloc(1024 * 1024);
+        bytes.write('%PDF-1.7');
+        return new Response(bytes);
+      }
       return new Response(Buffer.from('%PDF-1.7\nTest document'));
     }
     if (pathname === '/rest/v1/profiles' && method === 'POST') {
@@ -124,16 +130,25 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     invalidFile = true;
     assert.equal((await complete()).status, 400, 'unsupported file contents cannot activate an account');
     invalidFile = false;
-    oversizedFile = true;
-    assert.equal((await complete()).status, 400, 'oversized files cannot activate an account');
-    oversizedFile = false;
+    oversizedPath = '/pan.pdf';
+    const oversized = await complete();
+    assert.equal(oversized.status, 400, 'a file one byte above 1 MB cannot activate an account');
+    assert.match(oversized.output.error, /1 MB/);
+    oversizedPath = null;
     profile.created_by = vendorId;
     assert.equal((await complete()).status, 403, 'staff cannot complete another creator’s draft');
     profile.created_by = staffId;
-    profile.gstin = '07AAAPA1234A1Z5';
-    assert.equal((await complete()).status, 400, 'a GST certificate is required with GST');
-    documents.push({ kind: 'gst', path: `${vendorId}/gst.pdf` });
-    assert.equal((await complete()).status, 200);
+    if (staffRole === 'super_admin') {
+      profile.gstin = '07AAAPA1234A1Z5';
+      assert.equal((await complete()).status, 400, 'a GST certificate is required with GST');
+      documents.push({ kind: 'gst', path: `${vendorId}/gst.pdf` });
+      oversizedPath = '/address.pdf';
+      assert.equal((await complete()).status, 400, 'optional address proof still has a 1 MB limit');
+      oversizedPath = null;
+    }
+    limitSizedFile = true;
+    assert.equal((await complete()).status, 200, 'exactly 1 MB is allowed with or without GST');
+    limitSizedFile = false;
     assert.equal(profile.status, 'approved');
     assert.equal((await complete()).status, 200, 'completion can be retried');
     assert.equal(profile.alias_id, aliasId);

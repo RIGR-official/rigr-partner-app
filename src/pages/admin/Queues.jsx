@@ -122,7 +122,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   }, [adding, alias]);
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
-  const [hasGst, setHasGst] = useState(false);
+  const hasGst = Boolean(f.gstin.trim());
   const requiredDocKinds = requiredStaffVendorDocuments(hasGst);
   const requiredDocsReady = requiredDocKinds.every(kind => Array.isArray(kycFiles[kind]) ? kycFiles[kind].length > 0 : !!kycFiles[kind]);
   const [addErr, setAddErr] = useState('');
@@ -147,8 +147,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       setAddErr('Choose an available community name for this user.');
       return;
     }
-    const gstin = hasGst ? f.gstin.trim().toUpperCase() : '';
-    if (hasGst && !gstin) { setAddErr('Enter your GSTIN.'); return; }
+    const gstin = f.gstin.trim().toUpperCase();
     if (gstin) {
       const gErr = validGstin(gstin, pan);
       if (gErr) { setAddErr(gErr); return; }
@@ -158,8 +157,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       setAddErr(`Upload the required documents: ${missingDocs.map((kind) => KYC_LABEL[kind]).join(', ')}.`);
       return;
     }
-    const oversized = Object.values(kycFiles).flat().find((file) => file && file.size > STAFF_VENDOR_DOCUMENT_LIMIT);
-    if (oversized) { setAddErr(`${oversized.name} is over 5 MB. Please choose a smaller file.`); return; }
+    const oversized = Object.entries(kycFiles).filter(([kind]) => kind !== 'gst' || hasGst)
+      .flatMap(([, files]) => files || []).find(file => file.size > STAFF_VENDOR_DOCUMENT_LIMIT);
+    if (oversized) { setAddErr(`${oversized.name} is over 1 MB. Please choose a smaller file.`); return; }
     addingVendor.current = true;
     setAddStage('Creating vendor…');
     try {
@@ -176,6 +176,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       if (draftVendor.current && draftVendor.current.details !== JSON.stringify(registration)) {
         throw new Error('A draft was already created. Restore its business details to retry the document upload, or edit the saved vendor registration.');
       }
+      const retryingDraft = !!draftVendor.current;
       const created = draftVendor.current || await db.callFn('create-vendor', registration);
       draftVendor.current = { id: created.id, details: JSON.stringify(registration), alias: availableAliases.find(entry => entry.id === f.alias_id)?.alias || draftVendor.current?.alias };
       const selectedDocs = Object.entries(kycFiles).filter(([kind]) => kind !== 'gst' || hasGst)
@@ -187,22 +188,20 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         return { owner_id: created.id, kind, path, original_name: file.name };
       }));
       const uploadedDocs = docResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
-      let savedDocs = 0;
-      if (uploadedDocs.length) {
-        try {
-          await db.from('kyc_documents').insert(uploadedDocs);
-          savedDocs = uploadedDocs.length;
-        } catch { /* Vendor account creation already succeeded. */ }
+      if (selectedDocs.length !== uploadedDocs.length) {
+        throw new Error('The vendor is saved as a draft. Some documents could not be saved. Retry to finish registration.');
       }
-      const failedDocs = selectedDocs.length - savedDocs;
-      if (failedDocs) throw new Error('The vendor is saved as a draft. Some documents could not be saved. Retry to finish registration.');
+      const previousDocs = retryingDraft ? await db.from('kyc_documents').select({ eq: { owner_id: created.id } }) : [];
+      await db.from('kyc_documents').insert(uploadedDocs);
+      await Promise.all(previousDocs.map(({ id }) =>
+        db.from('kyc_documents').delete({ eq: { owner_id: created.id, id } })
+      ));
       setAddStage('Completing registration…');
       await db.callFn('create-vendor', { action: 'complete', vendorId: created.id });
       draftVendor.current = null;
       const message = 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
       setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
-      setHasGst(false);
       setAdding(false);
       onRegistrationClose?.(message);
       setAddOk(message);
@@ -225,7 +224,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
-          <input aria-label="GSTIN" placeholder={hasGst ? "GSTIN *" : "GSTIN (not registered)"} required={hasGst} disabled={!hasGst} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
+          <input aria-label="GSTIN (optional)" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => {
+            const gstin = e.target.value.toUpperCase();
+            setF(current => ({ ...current, gstin }));
+            if (!gstin.trim()) setKycFiles(current => ({ ...current, gst: null }));
+          }} maxLength={15} />
         </div>
         <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <select aria-label="Community Name" disabled={!!draftVendor.current} value={draftVendor.current || availableAliases.some((entry) => entry.id === f.alias_id) ? f.alias_id : ''} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
@@ -236,14 +239,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
-          <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} hasGst={hasGst} onError={setAddErr}
-            onToggleGst={() => {
-              setHasGst(current => !current);
-              setF(current => ({ ...current, gstin: '' }));
-              setKycFiles(current => ({ ...current, gst: null }));
-              setAddErr('');
-            }} />
-          <p className="small muted">Maximum 5 MB per file.</p>
+          <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} hasGst={hasGst} onError={setAddErr} />
+          <p className="small muted">Maximum 1 MB per file.</p>
         </div>
         <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
         </fieldset>

@@ -121,12 +121,17 @@ async function completeVendor(ctx, userId) {
   if (!['draft', 'approved'].includes(profile.status)) return fail(409, 'This registration cannot be completed in its current state.');
   const { data: documents, error: documentError } = await sb.from('kyc_documents').select('kind,path').eq('owner_id', userId).order('created_at', { ascending: false });
   if (documentError) return fail(503, 'Could not check the vendor documents.');
-  for (const kind of requiredStaffVendorDocuments(!!profile.gstin?.trim())) {
-    const doc = documents?.find((entry) => entry.kind === kind && entry.path?.startsWith(`${userId}/`) && !entry.path.includes('..'));
-    if (!doc) return fail(400, `Upload the required ${kind} document before completing registration.`);
-    const { data: file, error } = await sb.storage.from('owner-docs').download(doc.path);
+  const hasGstin = Boolean(profile.gstin?.trim());
+  const required = requiredStaffVendorDocuments(hasGstin);
+  const accepted = (documents || []).filter(doc => (required.includes(doc.kind) || doc.kind === 'address') &&
+    doc.path?.startsWith(`${userId}/`) && !doc.path.includes('..'));
+  for (const kind of required) {
+    if (!accepted.some(doc => doc.kind === kind)) return fail(400, `Upload the required ${kind} document before completing registration.`);
+  }
+  for (const { kind, path } of accepted) {
+    const { data: file, error } = await sb.storage.from('owner-docs').download(path);
     if (error || !file) return fail(400, `The ${kind} document could not be read. Upload it again.`);
-    if (!file.size || file.size > STAFF_VENDOR_DOCUMENT_LIMIT) return fail(400, 'Documents must be between 1 byte and 5 MB.');
+    if (!file.size || file.size > STAFF_VENDOR_DOCUMENT_LIMIT) return fail(400, 'Documents must be between 1 byte and 1 MB.');
     if (!supportedDocument(Buffer.from(await file.arrayBuffer()))) return fail(400, 'Choose a PDF, JPG, PNG, or WebP document.');
   }
   if (profile.status === 'approved') return json({ ok: true, id: userId, status: 'approved' });
