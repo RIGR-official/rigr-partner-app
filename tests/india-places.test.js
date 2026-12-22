@@ -57,7 +57,11 @@ test('common words, equipment terms and substrings do not trigger location block
     'Please check engine power', 'JCB ka spare part chahiye', 'Bhai machine kaam nahi kar rahi hai',
     'Thank you sir', 'Tata Hitachi', 'Check the gear box', 'Machine available for monthly rental',
   ]) {
-    assert.equal((await moderate(message)).v, 'allow', message);
+    const result = await moderate(message);
+    if (['My Sany tipper needs service', 'Tata Hitachi'].includes(message)) {
+      assert.equal(result.v, 'block', message);
+      assert.ok(result.types.includes('company_name'), message);
+    } else assert.equal(result.v, 'allow', message);
   }
   assert.equal(hasDirectoryPlace('मेरी मशीन काम नहीं कर रही है'), false);
   assert.equal(hasDirectoryPlace('xchhabianux'), false);

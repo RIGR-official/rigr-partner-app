@@ -95,6 +95,41 @@ function useAuthors() {
 }
 
 // ------------------------------------------------------------------ composer
+function ComposerDock({ children }) {
+  const dockRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    const viewport = window.visualViewport;
+    if (!viewport) return undefined;
+
+    let frame = null;
+    const update = () => {
+      frame = null;
+      // The mobile keyboard can resize and pan the visual viewport without resizing the page.
+      const hiddenBottom = document.documentElement.clientHeight - viewport.height - viewport.offsetTop;
+      dock.style.setProperty('--composer-viewport-bottom', `${Math.max(0, hiddenBottom)}px`);
+    };
+    const scheduleUpdate = () => {
+      if (frame === null) frame = window.requestAnimationFrame(update);
+    };
+
+    update();
+    viewport.addEventListener('resize', scheduleUpdate);
+    viewport.addEventListener('scroll', scheduleUpdate);
+    window.addEventListener('resize', scheduleUpdate);
+    return () => {
+      viewport.removeEventListener('resize', scheduleUpdate);
+      viewport.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  // The page's entrance animation transforms its contents, including fixed descendants.
+  return createPortal(<div ref={dockRef} className="tw-composer-dock">{children}</div>, document.body);
+}
+
 // The server moderates the message before saving or delivering it.
 function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors, selfId, participantIds = null }) {
   useLang();
@@ -200,7 +235,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
           <span className="pull-refresh-spinner" aria-hidden="true" />
           <b>{t('You')}</b>
           {outgoing.replyTo && <span>{t('Replying to')} <b data-no-translate>@{outgoing.replyTo.alias}</b></span>}
-          <span>{t('Sending')}…</span>
+          <span>{t('Checking…')}</span>
         </div>
         <div data-no-translate>
           {outgoing.title && <strong>{outgoing.title}</strong>}
@@ -579,9 +614,9 @@ export function ChannelEntry() {
         {error ? <><span role="alert">{error}</span><button type="button" className="btn small" onClick={() => setAttempt((n) => n + 1)}>Try again</button></> : <><Spinner /><span>Opening chat…</span></>}
       </div>}
       {empty && roomId === 'general' && MACHINE_CHANNELS.includes(title) && (
-        <div className="tw-composer-dock">
+        <ComposerDock>
           <Composer authors={authors} selfId={profile.id} onSend={send} />
-        </div>
+        </ComposerDock>
       )}
     </div>
   );
@@ -694,7 +729,7 @@ function Thread() {
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMoreRef = useRef(null);
   const [open, setOpen] = useState({});
-  const [tr, setTr] = useState({}); // { [id]: { text, shown, busy } }
+  const [tr, setTr] = useState({}); // { [id]: { source, text, shown, busy } }
   const [toast, setToast, toastEl] = useToast();
   const [confirm, confirmEl] = useConfirm();
   const thread = ths?.[0];
@@ -871,7 +906,8 @@ function Thread() {
     setDeletingIds((s) => { const n = new Set(s); n.delete(m.id); return n; });
     setDeletedIds((s) => new Set(s).add(m.id));
     try {
-      await db.from(tbl.messages).delete({ eq: { id: m.id } });
+      const removed = await db.from(getCommunityTables(activeRoomId).messages).delete({ eq: { id: m.id, thread_id: thread.id } });
+      if (!removed?.some((row) => row.id === m.id)) throw new Error('The message could not be deleted. Refresh and try again.');
       // Refill the current page after deletion so the next message takes the
       // removed message's place without forcing the user back to the top.
       await reloadMsgs();
@@ -882,10 +918,15 @@ function Thread() {
     }
   };
   const delThread = async () => {
-    const ok = await confirm('Delete this post?', 'Remove this post and all its replies?', 'Delete');
+    if (!isAdmin && !iAmOP) return;
+    const ok = await confirm('Delete this chat?', 'This permanently deletes the thread and all its messages for everyone.', 'Delete');
     if (!ok) return;
     try {
-      await db.from(tbl.threads).delete({ eq: { id: thread.id } });
+      const removed = await db.from(getCommunityTables(activeRoomId).threads).delete({ eq: { id: thread.id, room_id: activeRoomId } });
+      if (!removed?.some((row) => row.id === thread.id)) {
+        setToast('The chat could not be deleted. Refresh and try again.');
+        return;
+      }
       nav(activeRoomId ? `/app/community/${activeRoomId}` : '/app/community', { replace: true });
     } catch (e) {
       setToast(e.message || 'Could not delete post.');
@@ -911,16 +952,23 @@ function Thread() {
 
   const toggleTranslate = async (id, raw) => {
     const cur = tr[id];
-    if (cur?.text) { setTr((s) => ({ ...s, [id]: { ...cur, shown: !cur.shown } })); return; }
+    if (cur?.source === raw) {
+      if (cur.busy) return;
+      if (cur.text) {
+        setTr((s) => ({ ...s, [id]: { ...cur, shown: !cur.shown } }));
+        return;
+      }
+    }
     const isHindi = /[\u0900-\u097F]/.test(raw);
     const tl = isHindi ? 'en' : 'hi';
-    setTr((s) => ({ ...s, [id]: { busy: true } }));
+    const pending = { source: raw, busy: true };
+    setTr((s) => ({ ...s, [id]: pending }));
     try {
       const res = await db.callFn('translate', { text: raw, targetLang: tl });
-      const out = res?.text || raw;
-      setTr((s) => ({ ...s, [id]: { text: out, shown: true, busy: false } }));
+      if (typeof res?.text !== 'string' || !res.text.trim()) throw new Error('Translation unavailable');
+      setTr((s) => s[id] === pending ? { ...s, [id]: { source: raw, text: res.text, shown: true } } : s);
     } catch {
-      setTr((s) => ({ ...s, [id]: { busy: false } }));
+      setTr((s) => s[id] === pending ? { ...s, [id]: { source: raw, busy: false } } : s);
       setToast('Could not translate right now.');
     }
   };
@@ -929,6 +977,7 @@ function Thread() {
 
   const renderNode = (m, depth = 0) => {
     const a = authors.byId.get(m.author_id);
+    const translation = tr[m.id]?.source === m.body ? tr[m.id] : null;
     const mine = m.author_id === profile.id;
     const maskedSelf = !!a?.is_staff;
     const kids = tree.get(m.id) || [];
@@ -966,7 +1015,9 @@ function Thread() {
                 onCancel={() => { setEditingId(null); setEditErr(''); }}
               />
             ) : (
-              <p className="tw-text" data-no-translate>{tr[m.id]?.shown ? tr[m.id].text : m.body}</p>
+              <p id={`message-text-${m.id}`} className="tw-text" aria-live="polite" data-no-translate>
+                {translation?.shown ? <span className="tw-translated-text">{translation.text}</span> : m.body}
+              </p>
             )}
             <div className="tw-actions">
               <button type="button" className={`linkbtn helpful-vote ${marked ? 'on' : ''} ${vote?.busy && marked ? 'is-voting' : ''}`} disabled={(!marks && !helpfulError) || vote?.busy} onClick={() => helpfulError ? (setToast('Could not load Helpful votes. Please retry.'), reloadMarks()) : markHelpful(m)} aria-pressed={marked} aria-label={`Helpful, ${helpfulCount} votes`}>
@@ -974,8 +1025,11 @@ function Thread() {
                 <span>Helpful</span><span key={`${helpfulCount}`} className="helpful-vote-count" aria-live="polite">{helpfulCount}</span>
               </button>
               {depth < 3 && <button className="linkbtn" onClick={() => setReplyTo({ id: m.id, author_id: m.author_id, alias: a?.alias || 'Member' })}>{t('Reply')}</button>}
-              <button className={`linkbtn ${tr[m.id]?.shown ? 'on' : ''}`} disabled={tr[m.id]?.busy} onClick={() => toggleTranslate(m.id, m.body)}>
-                {tr[m.id]?.busy ? '...' : tr[m.id]?.shown ? 'Show original' : 'Translate'}
+              <button type="button" className={`linkbtn translate-action ${translation?.shown ? 'on' : ''}`}
+                disabled={translation?.busy} aria-busy={!!translation?.busy}
+                aria-controls={`message-text-${m.id}`} onClick={() => toggleTranslate(m.id, m.body)}>
+                {translation?.busy && <span className="pull-refresh-spinner translate-spinner" aria-hidden="true" />}
+                {t(translation?.busy ? 'Translating…' : translation?.shown ? 'Show original' : 'Translate')}
               </button>
               <MoreMenu>
                 {mine && <button type="button" disabled={editBusy} onClick={() => startEdit(m)}>Edit</button>}
@@ -1008,9 +1062,9 @@ function Thread() {
           {activeRoomId !== 'general' && !showThreadCard && <h1 className="thread-heading-title" title={thread.title} data-no-translate>{thread.title}</h1>}
         </div>
         {refreshing && <span className={`pull-refresh-inline is-${refreshing}`} role="status" aria-label="Refreshing chat"><span className="pull-refresh-spinner" aria-hidden="true" /></span>}
-        {isAdmin && (
+        {(isAdmin || iAmOP) && (
           <div className="row" style={{ gap: '.25rem' }}>
-            <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>
+            {isAdmin && <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>}
             <button type="button" onClick={delThread} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: '.8rem', fontWeight: 700, background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', cursor: 'pointer' }}>{t('Delete')}</button>
           </div>
         )}
@@ -1059,7 +1113,7 @@ function Thread() {
           )}
         </div>
       )}
-      <div className="tw-composer-dock">
+      <ComposerDock>
         {muted ? (
           <div className="card small muted center" style={{ margin: 0, padding: '.75rem' }}>
             Replies are muted for this post.
@@ -1067,7 +1121,7 @@ function Thread() {
         ) : (
           <Composer authors={authors} selfId={profile.id} participantIds={participantIds} onSend={send} replyTo={replyTo} onCancel={() => setReplyTo(null)} />
         )}
-      </div>
+      </ComposerDock>
     </div>
   );
 }

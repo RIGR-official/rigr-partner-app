@@ -78,6 +78,21 @@ test('chat edits write only after moderation allows them and preserve the messag
   assert.equal(message.body, 'Original text');
   assert.equal(writes.length, 0);
 
+  const spelledOutAmount = await edit('fourty thousand');
+  assert.equal((await spelledOutAmount.json()).verdict.c, 'rates');
+  assert.equal(writes.length, 0);
+  assert.equal(message.body, 'Original text');
+
+  const phoneticAmount = await edit('thusnd');
+  assert.equal((await phoneticAmount.json()).verdict.c, 'rates');
+  assert.equal(writes.length, 0);
+  assert.equal(message.body, 'Original text');
+
+  const companyEdit = await edit('Tata pvt. ltd.');
+  assert.equal((await companyEdit.json()).verdict.c, 'business');
+  assert.equal(writes.length, 0);
+  assert.equal(message.body, 'Original text');
+
   decision = 'offline';
   assert.equal((await edit('Hydraulic test after a threat')).status, 503);
   assert.equal(writes.length, 0);

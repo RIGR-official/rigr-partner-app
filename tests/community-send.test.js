@@ -9,8 +9,6 @@ const threadId = randomUUID();
 const parentId = randomUUID();
 const messageId = randomUUID();
 const other = randomUUID();
-const count = (n) => new Response(null, { headers: { 'content-range': `*/${n}` } });
-const inserted = () => new Response(null, { status: 201 });
 const unavailable = () => new Response(null, { status: 403 });
 const modelResult = (content) => Response.json({
   choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(content) } }],
@@ -29,59 +27,59 @@ function services(t, options = {}) {
   const unknown = [];
   t.after(() => assert.deepEqual(unknown, []));
   t.mock.method(globalThis, 'fetch', async (input, init) => {
-    const { pathname, searchParams } = new URL(input);
-    const method = init.method;
-    const body = () => JSON.parse(init.body);
+    const { pathname } = new URL(input);
     switch (pathname) {
-      case '/auth/v1/user': return Response.json({ id: user });
-      case '/rest/v1/rpc/rigr_session_deadline': return Response.json('2099-01-01T00:00:00Z');
-      case '/rest/v1/profiles': return Response.json([{ id: user, alias_id: 'set', status: 'approved' }]);
-      case '/rest/v1/post_log':
-        events.push(method === 'HEAD' ? 'limit' : 'record');
-        return method === 'HEAD' ? count(options.limit ?? 0) : inserted();
-      case '/rest/v1/community_general_threads':
-        events.push('thread');
+      case '/auth/v1/user':
+        events.push('auth');
+        return Response.json({ id: user });
+      case '/rest/v1/rpc/rigr_chat_send_context': {
+        events.push('checks');
         await options.threadGate;
-        return Response.json([{ id: threadId, room_id: 'general', author_id: user, status: 'ok', replies_locked: options.locked }]);
-      case '/rest/v1/community_general_messages':
-        if (method === 'POST') {
-          events.push('save');
-          writes.push(body());
-          return Response.json({ ...body(), id: messageId });
+        const { p_input: target } = JSON.parse(init.body);
+        if (options.locked) return Response.json({ error: 'locked' });
+        if (options.limit >= 150) return Response.json({ error: 'quota' });
+        const parent = target.parent ? { author_id: other, status: 'ok', thread_id: threadId, ...options.parent } : null;
+        if (parent && (parent.thread_id !== threadId || parent.status === 'held' && parent.author_id !== user)) {
+          return Response.json({ error: 'parent' });
         }
-        if (searchParams.has('id')) {
-          events.push('parent');
-          return Response.json([{ id: parentId, thread_id: threadId, author_id: other, status: 'ok', ...options.parent }]);
+        if (parent?.parent_id) return Response.json({ error: 'depth' });
+        return Response.json({
+          room: 'general', thread: { id: threadId, author_id: user }, flags: 0,
+          recent: [{ sender: 'other', text: 'Equipment issue' },
+            ...(parent?.body ? [{ sender: parent.author_id === user ? 'current_sender' : 'other', text: parent.body }] : [])],
+          parent_author: parent?.author_id,
+          held: parent?.status === 'held',
+          tagged: !options.blocked && target.names.includes('mechanic') ? [other] : [],
+        });
+      }
+      case '/rest/v1/rpc/rigr_chat_finish_send': {
+        events.push('finish');
+        await options.finishGate;
+        const { p_input: target, p_context: context, p_text: text, p_event: event } = JSON.parse(init.body);
+        if (options.finishError) return Response.json({ error: options.finishError });
+        if (options.changed && events.filter(value => value === 'finish').length === 1 && event.verdict !== 'block') {
+          return Response.json({ error: 'changed', context: { ...context, recent: [{ sender: 'other', text: options.changed }] } });
         }
-        events.push('history');
-        return Response.json([{ author_id: other, body: 'Equipment issue' }]);
-      case '/rest/v1/authors':
-        events.push('authors');
-        return Response.json([{ id: other, alias: 'Mechanic' }]);
-      case '/rest/v1/blocks':
-        events.push('blocks');
-        await options.blockGate;
-        return Response.json(options.blocked ? [{ blocker_id: other }] : []);
-      case '/rest/v1/thread_mutes': return Response.json(options.muted ? [{ user_id: other }] : []);
-      case '/rest/v1/notifications':
-        events.push('notify');
-        notifications.push(body());
-        return Response.json([{ id: randomUUID() }]);
-      case '/rest/v1/notification_outbox':
-        events.push('queue');
-        return inserted();
-      case '/rest/v1/moderation_events':
-        if (method === 'HEAD') { events.push('flags'); return count(0); }
-        events.push('audit');
-        audit.push(body());
-        return options.auditFailure ? unavailable() : inserted();
+        if (options.auditFailure) return unavailable();
+        audit.push(event);
+        if (event.verdict === 'block') return Response.json({ blocked: true });
+        const status = context.held || event.verdict === 'hold' ? 'held' : 'ok';
+        const tagged = [...new Set([context.parent_author !== user && context.parent_author, ...context.tagged].filter(Boolean))];
+        const message = { id: messageId, thread_id: threadId, parent_id: target.parent, body: text, status, tagged };
+        writes.push(message);
+        if (status === 'ok' && !options.muted && !options.blocked && tagged.length) {
+          notifications.push({ message_id: messageId, user_id: other });
+        }
+        return Response.json({ id: messageId, thread_id: threadId, status, message });
+      }
       case '/rest/v1/rpc/increment_usage_counter': return Response.json(true);
       case '/v1/moderations':
         events.push('model');
-        await options.modelGate;
-        return options.offline ? unavailable() : Response.json({ results: [{ flagged: false }] });
+        await (options.dedicatedGate ?? options.modelGate);
+        return options.offline ? unavailable() : Response.json({ results: [{ flagged: !!options.flagged, categories: { harassment: !!options.flagged } }] });
       case '/v1/chat/completions':
         events.push('fallback');
+        if (options.customResponse) return options.customResponse(init.signal);
         await options.modelGate;
         if (options.offline) return unavailable();
         return modelResult({ status: 'SAFE', violation_type: [], severity: 'none', show_warning_button: false, reason: '', warning_message: '', suggestion: '' });
@@ -108,24 +106,25 @@ test('a price answer to an older parent is blocked even when recent messages are
   assert.ok(!events.includes('model'));
 });
 
-test('reply starts independent reads together, then waits for all checks before saving and notifying', async (t) => {
+test('reply waits for the batched checks and moderation before committing or notifying', async (t) => {
   const thread = Promise.withResolvers();
   const model = Promise.withResolvers();
-  const blocks = Promise.withResolvers();
+  const commit = Promise.withResolvers();
   const { send, events, writes, notifications } = services(t, {
-    threadGate: thread.promise, modelGate: model.promise, blockGate: blocks.promise,
+    threadGate: thread.promise, modelGate: model.promise, finishGate: commit.promise,
   });
   const result = send({ text: '@Mechanic is this a hypothetical machine filter example?', parentId, tagged: [randomUUID()] });
   await nextTurn();
-  assert.deepEqual([...events].sort(), ['authors', 'flags', 'history', 'limit', 'parent', 'thread']);
+  assert.deepEqual(events, ['auth', 'checks']);
   thread.resolve();
   await nextTurn();
-  assert.ok(events.includes('fallback') && events.includes('blocks'));
+  assert.ok(events.includes('fallback'));
+  assert.ok(!events.includes('finish'));
   assert.equal(writes.length, 0);
   model.resolve();
   await nextTurn();
   assert.equal(writes.length, 0);
-  blocks.resolve();
+  commit.resolve();
   const response = await (await result).json();
   await nextTurn();
   assert.equal(response.ok, true);
@@ -133,8 +132,7 @@ test('reply starts independent reads together, then waits for all checks before 
   assert.equal(writes.length, 1);
   assert.equal(writes[0].parent_id, parentId);
   assert.deepEqual(writes[0].tagged, [other]);
-  assert.deepEqual(events.filter((e) => ['audit', 'save', 'record', 'notify', 'queue'].includes(e)),
-    ['audit', 'save', 'record', 'notify', 'queue']);
+  assert.equal(events.filter(e => e === 'finish').length, 1);
   assert.equal(notifications[0].message_id, messageId);
   assert.equal((await send()).status, 429);
 });
@@ -165,14 +163,54 @@ test('blocked message is audited and never saved or notified', async (t) => {
 
 test('ordinary equipment messages use the local path and never call OpenAI', async (t) => {
   const { send, events, writes } = services(t);
-  assert.equal((await send({ text: 'Check the hydraulic filter' })).status, 200);
+  const response = await send({ text: 'Check the hydraulic filter' });
+  assert.equal(response.status, 200);
+  const timing = response.headers.get('server-timing');
+  for (const stage of ['auth_user', 'checks', 'moderation', 'save', 'total']) {
+    assert.match(timing, new RegExp(`(?:^|, )${stage};dur=\\d+\\.\\d+`));
+  }
   assert.equal(events.filter((event) => event === 'model' || event === 'fallback').length, 0);
   assert.equal(writes.length, 1);
 });
 
+test('a spelled-out amount is audited and never saved or notified', async t => {
+  const { send, writes, notifications, audit, events } = services(t);
+  const response = await (await send({ text: 'fourty thousand' })).json();
+  assert.equal(response.ok, false);
+  assert.equal(response.verdict.c, 'rates');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
+test('a phonetic price reply to an older generic value question is never saved', async t => {
+  const { send, writes, notifications, audit, events } = services(t, { parent: { body: 'I WAnt to know the value' } });
+  const response = await (await send({ text: '@Mechanic thrty k', parentId })).json();
+  assert.equal(response.ok, false);
+  assert.equal(response.verdict.c, 'rates');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
+test('a disguised company reference is audited before any message or notification is saved', async t => {
+  const { send, audit, writes, notifications, events } = services(t);
+  const result = await (await send({ text: 'Taata pvt. ltd.' })).json();
+  assert.equal(result.ok, false);
+  assert.equal(result.verdict.c, 'business');
+  assert.equal(audit[0].verdict, 'block');
+  assert.equal(writes.length + notifications.length, 0);
+  assert.ok(!events.includes('model') && !events.includes('fallback'));
+});
+
 test('locality in a reply is blocked before message storage, push or AI calls', async t => {
   const { send, events, writes, notifications, audit } = services(t);
-  const result = await (await send({ text: 'Excavator available Adho Majra', parentId })).json();
+  const response = await send({ text: 'Excavator available Adho Majra', parentId });
+  const timing = response.headers.get('server-timing');
+  assert.match(timing, /audit;dur=/);
+  assert.match(timing, /total;dur=/);
+  assert.doesNotMatch(timing, /(?:save|rate_log);dur=/);
+  const result = await response.json();
   assert.equal(result.ok, false);
   assert.equal(result.verdict.c, 'location');
   assert.equal(audit[0].verdict, 'block');
@@ -203,6 +241,47 @@ test('a greeting with additional policy-sensitive content is reviewed', async (t
   assert.ok(events.includes('model') || events.includes('fallback'));
 });
 
+const paragraph = 'Check the hydraulic filter and inspect the return line for trapped air. While the machine is parked, clean the oil cooler fins and see whether the operating temperature stays steady after the engine warms up.';
+
+test('a paragraph waits for the custom verdict and reports both model and database timings', async (t) => {
+  const gate = Promise.withResolvers();
+  const { send, events, writes } = services(t, { customResponse: () => gate.promise });
+  const result = send({ text: paragraph });
+  await nextTurn();
+  assert.ok(events.includes('model') && events.includes('fallback'));
+  assert.equal(writes.length, 0);
+  gate.resolve(modelResult({ status: 'SAFE', violation_type: [], severity: 'none', show_warning_button: false, reason: '', warning_message: '', suggestion: '' }));
+  const response = await result;
+  assert.equal((await response.json()).ok, true);
+  const timing = response.headers.get('server-timing');
+  for (const stage of ['auth_user', 'checks', 'safety_model', 'custom_model', 'safety_quota', 'custom_quota', 'save']) {
+    assert.match(timing, new RegExp(`(?:^|, )${stage};dur=\\d+\\.\\d+`));
+  }
+});
+
+test('a definitive safety block cancels the custom request and never saves the paragraph', { timeout: 1000 }, async (t) => {
+  const dedicatedGate = Promise.withResolvers();
+  const customStarted = Promise.withResolvers();
+  const { send, writes, audit } = services(t, {
+    dedicatedGate: dedicatedGate.promise,
+    flagged: true,
+    customResponse: (signal) => new Promise((_, reject) => {
+      customStarted.resolve(signal);
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  const result = send({ text: `${paragraph.slice(0, -1)}!` });
+  const customSignal = await Promise.race([customStarted.promise, result.then(() => null)]);
+  assert.ok(customSignal && !customSignal.aborted);
+  dedicatedGate.resolve();
+  const response = await (await result).json();
+  assert.equal(response.verdict.v, 'block');
+  assert.equal(response.verdict.c, 'abuse');
+  assert.equal(customSignal.aborted, true);
+  assert.equal(audit.length, 1);
+  assert.equal(writes.length, 0);
+});
+
 test('keyboard gibberish is blocked locally without OpenAI', async (t) => {
   const { send, events, writes } = services(t);
   const response = await (await send({ text: 'asdfgh' })).json();
@@ -230,13 +309,12 @@ test('a reply to your own held message stays under review and sends no notificat
   assert.equal(notifications.length, 0);
 });
 
-test('a machine channel still resolves its thread before loading moderation context', async (t) => {
+test('a machine channel resolves and saves in the same number of calls as a normal thread', async (t) => {
   const { send, events } = services(t);
   const response = await (await send({ threadId: undefined, channel: 'Jcb', text: 'Check the fuel pump' })).json();
   assert.equal(response.threadId, threadId);
   assert.equal(response.message.thread_id, threadId);
-  assert.deepEqual(events.filter((event) => ['thread', 'history', 'model', 'fallback', 'save'].includes(event)),
-    ['thread', 'history', 'save']);
+  assert.deepEqual(events, ['auth', 'checks', 'finish']);
 });
 
 test('blocked mentions are filtered before storing the message', async (t) => {
@@ -257,7 +335,10 @@ test('provider outage fails closed and does not cache the failure', async (t) =>
   const options = { offline: true };
   const { send, events, writes } = services(t, options);
   const text = 'Check for hydraulic leaks after a threat report';
-  assert.equal((await send({ text })).status, 503);
+  const response = await send({ text });
+  assert.equal(response.status, 503);
+  assert.match(response.headers.get('server-timing'), /moderation;dur=/);
+  assert.match(response.headers.get('server-timing'), /custom_model;dur=/);
   assert.ok(events.includes('fallback'));
   assert.equal(writes.length, 0);
   options.offline = false;

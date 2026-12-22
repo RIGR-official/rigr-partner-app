@@ -1,5 +1,6 @@
 import { INDIAN_STATES, INDIAN_DISTRICTS, INDIAN_MAIN_CITIES } from '../shared/indiaGeography.js';
 import { hasDirectoryPlace, isCommonChatWord } from './_placeDirectory.js';
+import { hasPlaceContext, isOrdinaryChatVocabulary } from './_chatVocabulary.js';
 
 const escapeTerm = (term) => String(term)
   .normalize('NFKC')
@@ -20,6 +21,16 @@ const compactGeography = new Set(terms.map((term) => term.toLocaleLowerCase('en-
 const geographyWords = [...new Set(terms
   .flatMap((term) => term.toLocaleLowerCase('en-IN').split(/[^\p{L}\p{N}]+/u))
   .filter((word) => word.length >= 4))];
+// Typo checks only compare words with the same first character and a nearby
+// length. Index those candidates once instead of scanning every place word.
+const typoCandidates = new Map();
+for (const word of geographyWords) {
+  const key = `${word[0]}:${word.length}`;
+  if (!typoCandidates.has(key)) typoCandidates.set(key, []);
+  typoCandidates.get(key).push(word);
+}
+const resultCache = new Map();
+const RESULT_CACHE_LIMIT = 2000;
 
 function withinEditDistance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return false;
@@ -41,14 +52,17 @@ function withinEditDistance(a, b, max) {
 }
 
 function hasMisspelledGeographyWord(value) {
-  const words = value.toLocaleLowerCase('en-IN').match(/[\p{L}]{4,}/gu) || [];
-  return words.some((word) => {
-    if (isCommonChatWord(word)) return false;
+  const words = value.toLocaleLowerCase('en-IN').match(/[\p{L}\p{M}]+/gu) || [];
+  return words.some((word, index) => {
+    if (word.length < 4 || isCommonChatWord(word)) return false;
+    if (isOrdinaryChatVocabulary(word) &&
+      !hasPlaceContext(words.slice(Math.max(0, index - 4), index).join(' '), words.slice(index + 1, index + 4).join(' '))) return false;
     const max = word.length >= 8 ? 2 : 1;
-    return geographyWords.some((candidate) => {
-      if (candidate[0] !== word[0] || Math.abs(candidate.length - word.length) > max) return false;
-      return withinEditDistance(word, candidate, max);
-    });
+    for (let length = word.length - max; length <= word.length + max; length++) {
+      const candidates = typoCandidates.get(`${word[0]}:${length}`) || [];
+      if (candidates.some((candidate) => withinEditDistance(word, candidate, max))) return true;
+    }
+    return false;
   });
 }
 
@@ -60,6 +74,22 @@ export const INDIA_GEOGRAPHY_COUNTS = Object.freeze({
 
 export function hasIndianGeography(text, original = text) {
   const value = String(text || '');
+  // Cache only immutable dictionary decisions, never context-sensitive pricing,
+  // contact or AI verdicts. Keep original spelling in the key for number words.
+  const key = JSON.stringify([value, String(original || '')]);
+  if (resultCache.has(key)) {
+    const hit = resultCache.get(key);
+    resultCache.delete(key);
+    resultCache.set(key, hit);
+    return hit;
+  }
+  const result = checkIndianGeography(value, original);
+  if (resultCache.size >= RESULT_CACHE_LIMIT) resultCache.delete(resultCache.keys().next().value);
+  resultCache.set(key, result);
+  return result;
+}
+
+function checkIndianGeography(value, original) {
   if (geographyPattern.test(value)) return true;
   // Use the original spelling before number-word replacement ("Ek", "Do", etc.).
   if (hasDirectoryPlace(original)) return true;

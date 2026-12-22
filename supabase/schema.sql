@@ -306,7 +306,7 @@ create table if not exists thread_mutes (
 create table if not exists messages (
   id uuid primary key default gen_random_uuid(),
   thread_id uuid not null references threads(id) on delete cascade,
-  parent_id uuid references messages(id) on delete cascade,
+  parent_id uuid references messages(id) on delete set null,
   author_id uuid not null references profiles(id),
   body text not null,
   status text not null default 'ok' check (status in ('ok','held')),
@@ -790,7 +790,10 @@ begin
   end if;
   if is_staff(array['admin','moderator']) or auth.role() = 'service_role' then return new; end if;
   new.thread_id := old.thread_id;
-  new.parent_id := old.parent_id;
+  -- The foreign-key trigger clears the reference when the parent is deleted.
+  if not (pg_trigger_depth() > 1 and current_user not in ('anon', 'authenticated') and new.parent_id is null) then
+    new.parent_id := old.parent_id;
+  end if;
   new.author_id := old.author_id;
   new.status := old.status;
   new.solved := old.solved;
@@ -1354,7 +1357,7 @@ begin
       create table if not exists %I (
         id uuid primary key default gen_random_uuid(),
         thread_id uuid not null references %I(id) on delete cascade,
-        parent_id uuid references %I(id) on delete cascade,
+        parent_id uuid references %I(id) on delete set null,
         author_id uuid not null references profiles(id),
         body text not null,
         status text not null default ''ok'' check (status in (''ok'',''held'')),
