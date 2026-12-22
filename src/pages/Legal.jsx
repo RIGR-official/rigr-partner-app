@@ -58,7 +58,7 @@ export function Privacy() {
       <h2>Why</h2>
       <p>To verify your business, list your machines, run hires and payments, give you support, and keep the community safe.</p>
       <h2>Who sees it</h2>
-      <p>Other owners see only your community name. Authorised RIGR staff can review your private documents. When automated document extraction is enabled, uploaded documents are also sent to OpenAI to read their fields. PAN and GST verification providers may receive the identifiers needed for verification. Automated extraction does not by itself approve your identity or documents. Message text is checked by an automated system to keep the community safe; it is sent without your real name.</p>
+      <p>Other owners see only your community name. Authorised RIGR staff can review your private documents. When automated registration checks are enabled, RIGR sends uploaded registration documents to OpenAI to read their fields and check document quality. RIGR sends the GSTIN to GSTINAPI when checking a GST registration, including when the GSTIN is read from a certificate. RIGR compares PAN and bank details using the documents you provide. A first application that passes these checks can be approved automatically. If you resubmit after a rejection, RIGR staff review the application. Message text is checked by an automated system to keep the community safe; it is sent without your real name.</p>
       <h2>Voice typing</h2>
       <p>Voice typing uses your phone's own speech recognition. RIGR does not record or store audio.</p>
       <h2>Your choices</h2>

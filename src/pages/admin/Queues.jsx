@@ -171,14 +171,10 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   }, [adding, alias]);
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
-  const [hasGst, setHasGst] = useState(false);
-  const requiredDocKinds = requiredRegistrationDocuments(hasGst);
-  const requiredDocsReady = requiredDocKinds.every(kind => Array.isArray(kycFiles[kind]) ? kycFiles[kind].length > 0 : !!kycFiles[kind]);
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
   const [addStage, setAddStage] = useState('');
   const addingVendor = useRef(false);
-  const draftVendor = useRef(null);
   const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null, rejection_source: null, reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
   const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why, rejection_source: 'admin', reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   const addVendor = async (e) => {
@@ -192,27 +188,19 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAddErr('Enter a valid email address or leave it blank.'); return; }
     const pan = f.pan.trim().toUpperCase();
     if (!validPan(pan)) { setAddErr('Enter a valid PAN (e.g. ABCDE1234F).'); return; }
-    if (!draftVendor.current && !availableAliases.some((entry) => entry.id === f.alias_id)) {
+    if (!availableAliases.some((entry) => entry.id === f.alias_id)) {
       setAddErr('Choose an available community name for this user.');
       return;
     }
-    const gstin = hasGst ? f.gstin.trim().toUpperCase() : '';
-    if (hasGst && !gstin) { setAddErr('Enter your GSTIN.'); return; }
+    const gstin = f.gstin.trim().toUpperCase();
     if (gstin) {
       const gErr = validGstin(gstin, pan);
       if (gErr) { setAddErr(gErr); return; }
     }
-    const missingDocs = requiredDocKinds.filter(kind => Array.isArray(kycFiles[kind]) ? !kycFiles[kind].length : !kycFiles[kind]);
-    if (missingDocs.length) {
-      setAddErr(`Upload the required documents: ${missingDocs.map((kind) => KYC_LABEL[kind]).join(', ')}.`);
-      return;
-    }
-    const oversized = Object.values(kycFiles).flat().find((file) => file && file.size > 5 * 1024 * 1024);
-    if (oversized) { setAddErr(`${oversized.name} is over 5 MB. Please choose a smaller file.`); return; }
     addingVendor.current = true;
     setAddStage('Creating vendor…');
     try {
-      const registration = {
+      const created = await db.callFn('create-vendor', {
         business_name: f.business_name.trim(),
         mobile,
         email,
@@ -221,17 +209,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         city: f.city,
         alias_id: f.alias_id,
         digest_opt_in: !!f.digest_opt_in,
-      };
-      if (draftVendor.current && draftVendor.current.details !== JSON.stringify(registration)) {
-        throw new Error('A draft was already created. Restore its business details to retry the document upload, or edit the saved vendor registration.');
-      }
-      const created = draftVendor.current || await db.callFn('create-vendor', registration);
-      draftVendor.current = { id: created.id, details: JSON.stringify(registration) };
-      const selectedDocs = Object.entries(kycFiles).filter(([kind]) => kind !== 'gst' || hasGst)
-        .flatMap(([kind, files]) => (Array.isArray(files) ? files : files ? [files] : []).map(file => [kind, file]));
+      });
+      const selectedDocs = Object.entries(kycFiles).filter(([, file]) => file);
       if (selectedDocs.length) setAddStage('Uploading documents…');
-      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file], index) => {
-        const path = `${created.id}/${kind}-${Date.now()}-${index}-${file.name}`;
+      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file]) => {
+        const path = `${created.id}/${kind}-${Date.now()}-${file.name}`;
         await db.upload('owner-docs', path, file, { upsert: false });
         return { owner_id: created.id, kind, path, original_name: file.name };
       }));
@@ -244,14 +226,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         } catch { /* Vendor account creation already succeeded. */ }
       }
       const failedDocs = selectedDocs.length - savedDocs;
-      if (failedDocs) throw new Error('The vendor is saved as a draft. Some documents could not be saved. Retry to finish registration.');
-      setAddStage('Completing registration…');
-      await db.callFn('create-vendor', { action: 'complete', vendorId: created.id });
-      draftVendor.current = null;
-      const message = 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
+      const message = failedDocs
+        ? `Vendor can sign in with their mobile number and WhatsApp OTP. ${failedDocs} document${failedDocs === 1 ? '' : 's'} could not be saved.`
+        : 'Vendor added. They can sign in with their mobile number and WhatsApp OTP.';
       setF({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
       setKycFiles({});
-      setHasGst(false);
       setAdding(false);
       onRegistrationClose?.(message);
       setAddOk(message);
@@ -274,7 +253,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
-          <input aria-label="GSTIN" placeholder={hasGst ? "GSTIN *" : "GSTIN (not registered)"} required={hasGst} disabled={!hasGst} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
+          <input aria-label="GSTIN" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
         </div>
         <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <select aria-label="Community Name" value={availableAliases.some((entry) => entry.id === f.alias_id) ? f.alias_id : ''} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
@@ -284,19 +263,18 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
-          <RegistrationDocuments files={kycFiles} setFiles={setKycFiles} hasGst={hasGst} onError={setAddErr}
-            onToggleGst={() => {
-              setHasGst(current => !current);
-              setF(current => ({ ...current, gstin: '' }));
-              setKycFiles(current => ({ ...current, gst: null }));
-              setAddErr('');
-            }} />
-          <p className="small muted">Maximum 5 MB per file.</p>
+          {Object.entries(KYC_LABEL).map(([k, lbl]) => (
+            <label key={k} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
+              <span>{kycFiles[k] ? `✓ ${kycFiles[k].name}` : lbl}</span>
+              <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setKycFiles((s) => ({ ...s, [k]: e.target.files?.[0] || null }))} />
+              <span className="small muted">Upload</span>
+            </label>
+          ))}
         </div>
         <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
         </fieldset>
         {addErr && <div className="field-error" role="alert">{addErr}</div>}
-        <button className="btn primary block" disabled={!!addStage || (!draftVendor.current && !availableAliases.length) || !requiredDocsReady}>{addStage || 'Add Vendor'}</button>
+        <button className="btn primary block" disabled={!!addStage || !availableAliases.length}>{addStage || 'Add Vendor'}</button>
       </form>
     </Sheet>, document.body
   );
@@ -324,7 +302,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
             <DocumentExtractionChecks ownerId={p.id} documents={mine} />
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < (hasGstin ? 4 : 3)} onClick={() => approve(p)}>Approve</button>
+            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst')).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => approve(p)}>Approve</button>
               <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
               <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>
           </article>
