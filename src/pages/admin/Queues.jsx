@@ -123,8 +123,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [f, setF] = useState({ business_name: '', mobile: '', email: '', pan: '', gstin: '', city: CITIES[0], alias_id: '', digest_opt_in: true });
   const [kycFiles, setKycFiles] = useState({});
   const [showGstCertificate, setShowGstCertificate] = useState(false);
-  const hasGst = Boolean(f.gstin.trim());
-  const requiredDocKinds = requiredStaffVendorDocuments(hasGst);
+  const requiredDocKinds = requiredStaffVendorDocuments(Boolean(kycFiles.gst));
   const requiredDocsReady = requiredDocKinds.every(kind => Array.isArray(kycFiles[kind]) ? kycFiles[kind].length > 0 : !!kycFiles[kind]);
   const [addErr, setAddErr] = useState('');
   const [addOk, setAddOk] = useState('');
@@ -150,7 +149,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
     }
     const gstin = f.gstin.trim().toUpperCase();
     if (gstin) {
-      const gErr = validGstin(gstin, pan);
+      const gErr = validGstin(gstin);
       if (gErr) { setAddErr(gErr); return; }
     }
     const missingDocs = requiredDocKinds.filter(kind => Array.isArray(kycFiles[kind]) ? !kycFiles[kind].length : !kycFiles[kind]);
@@ -158,8 +157,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       setAddErr(`Upload the required documents: ${missingDocs.map((kind) => KYC_LABEL[kind]).join(', ')}.`);
       return;
     }
-    const oversized = Object.entries(kycFiles).filter(([kind]) => kind !== 'gst' || hasGst)
-      .flatMap(([, files]) => files || []).find(file => file.size > STAFF_VENDOR_DOCUMENT_LIMIT);
+    const oversized = Object.values(kycFiles).flatMap(files => files || []).find(file => file.size > STAFF_VENDOR_DOCUMENT_LIMIT);
     if (oversized) { setAddErr(`${oversized.name} is over 1 MB. Please choose a smaller file.`); return; }
     addingVendor.current = true;
     setAddStage('Creating vendor…');
@@ -180,8 +178,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       const retryingDraft = !!draftVendor.current;
       const created = draftVendor.current || await db.callFn('create-vendor', registration);
       draftVendor.current = { id: created.id, details: JSON.stringify(registration), alias: availableAliases.find(entry => entry.id === f.alias_id)?.alias || draftVendor.current?.alias };
-      const selectedDocs = Object.entries(kycFiles).filter(([kind]) => kind !== 'gst' || hasGst)
-        .flatMap(([kind, files]) => (Array.isArray(files) ? files : files ? [files] : []).map(file => [kind, file]));
+      const selectedDocs = Object.entries(kycFiles).flatMap(([kind, files]) => (Array.isArray(files) ? files : files ? [files] : []).map(file => [kind, file]));
       if (selectedDocs.length) setAddStage('Uploading documents…');
       const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file], index) => {
         const path = `${created.id}/${kind}-${Date.now()}-${index}-${file.name}`;
@@ -226,12 +223,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         <input aria-label="Mobile number" type="tel" inputMode="numeric" placeholder="Mobile number *" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} required />
         <div className="grid2">
           <input aria-label="PAN" placeholder="PAN (e.g. ABCDE1234F) *" value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} required />
-          <input aria-label="GSTIN (optional)" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => {
-            const gstin = e.target.value.toUpperCase();
-            setF(current => ({ ...current, gstin }));
-            if (!hasGst && gstin.trim()) setShowGstCertificate(true);
-            if (!gstin.trim()) setKycFiles(current => ({ ...current, gst: null }));
-          }} maxLength={15} />
+          <input aria-label="GSTIN (optional)" placeholder="GSTIN (optional)" value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} />
         </div>
         <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
         <select aria-label="Community Name" disabled={!!draftVendor.current} value={draftVendor.current || availableAliases.some((entry) => entry.id === f.alias_id) ? f.alias_id : ''} onChange={(e) => setF({ ...f, alias_id: e.target.value })} required>
@@ -242,7 +234,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
           <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
-          <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} hasGst={hasGst} onError={setAddErr}
+          <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} onError={setAddErr}
             showGstCertificate={showGstCertificate} onToggleGstCertificate={() => setShowGstCertificate(open => !open)} />
           <p className="small muted">Maximum 1 MB per file.</p>
         </div>

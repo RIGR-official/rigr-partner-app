@@ -25,7 +25,7 @@ export async function POST(req) {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Enter a valid email address or leave it blank.');
     if (!mobile) return fail(400, 'Enter a valid 10-digit Indian mobile number.');
     if (!validPan(pan)) return fail(400, 'Enter a valid PAN.');
-    const gstinError = gstin && validGstin(gstin, pan);
+    const gstinError = gstin && validGstin(gstin);
     if (gstinError) return fail(400, gstinError);
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(aliasId)) return fail(400, 'Choose a community username.');
     if (!throttle(`create-vendor:${ctx.user.id}`, 10, 3600e3)) return fail(429, 'Too many registrations. Try again later.');
@@ -115,16 +115,15 @@ function supportedDocument(bytes) {
 async function completeVendor(ctx, userId) {
   if (typeof userId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(userId)) return fail(400, 'Choose a vendor registration.');
   const sb = sbAdmin();
-  const { data: profile, error: profileError } = await sb.from('profiles').select('id,role,status,gstin,created_by').eq('id', userId).maybeSingle();
+  const { data: profile, error: profileError } = await sb.from('profiles').select('id,role,status,created_by').eq('id', userId).maybeSingle();
   if (profileError) return fail(503, 'Could not load the vendor registration.');
   if (!profile || profile.created_by !== ctx.user.id || profile.role !== 'vendor') return fail(403, 'This registration cannot be completed by this user.');
   if (!['draft', 'approved'].includes(profile.status)) return fail(409, 'This registration cannot be completed in its current state.');
   const { data: documents, error: documentError } = await sb.from('kyc_documents').select('kind,path').eq('owner_id', userId).order('created_at', { ascending: false });
   if (documentError) return fail(503, 'Could not check the vendor documents.');
-  const hasGstin = Boolean(profile.gstin?.trim());
-  const required = requiredStaffVendorDocuments(hasGstin);
-  const accepted = (documents || []).filter(doc => (required.includes(doc.kind) || doc.kind === 'address') &&
+  const accepted = (documents || []).filter(doc => ['pan', 'cheque', 'gst', 'address'].includes(doc.kind) &&
     doc.path?.startsWith(`${userId}/`) && !doc.path.includes('..'));
+  const required = requiredStaffVendorDocuments(accepted.some(doc => doc.kind === 'gst'));
   for (const kind of required) {
     if (!accepted.some(doc => doc.kind === kind)) return fail(400, `Upload the required ${kind} document before completing registration.`);
   }

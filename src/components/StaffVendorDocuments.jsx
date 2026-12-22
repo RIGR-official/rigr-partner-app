@@ -7,8 +7,8 @@ const documents = [
   ['address', 'Business address proof'],
 ];
 
-export default function StaffVendorDocuments({ files, setFiles, hasGst, showGstCertificate, onToggleGstCertificate, onError }) {
-  const required = requiredStaffVendorDocuments(hasGst);
+export default function StaffVendorDocuments({ files, setFiles, showGstCertificate, onToggleGstCertificate, onError }) {
+  const required = requiredStaffVendorDocuments(Boolean(files.gst));
   return documents.map(([kind, label]) => {
     const selected = Array.isArray(files[kind]) ? files[kind] : files[kind] ? [files[kind]] : [];
     const action = selected.length ? 'Replace' : 'Upload';
@@ -24,12 +24,13 @@ export default function StaffVendorDocuments({ files, setFiles, hasGst, showGstC
               <span aria-hidden="true" />
             </button>
           </div>}
-          {isGst && showGstCertificate && !hasGst && <small className="reg-doc-help">Enter a GSTIN to attach its certificate.</small>}
-          {isGst && !showGstCertificate && hasGst && !selected.length && <small className="reg-doc-help">A certificate is required for this GSTIN.</small>}
+          {isGst && <small className="reg-doc-help">Attach a GST certificate or provide business address proof.</small>}
           {kind === 'address' && <small className="reg-doc-help">Upload an electricity bill, rent agreement, or MSME certificate.</small>}
           <div className="small muted">{selected.map(file => file.name).join(', ') || 'Not selected'}</div>
+          {isGst && selected.length > 0 && <button type="button" className="linkbtn"
+            onClick={() => setFiles(current => ({ ...current, gst: null }))}>Remove certificate</button>}
         </div>
-        {isGst && (!showGstCertificate || !hasGst) ? null : <label className="btn small reg-doc-upload">
+        {isGst && !showGstCertificate ? null : <label className="btn small reg-doc-upload">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
           {action}
           <input className="sr" type="file" multiple={kind === 'address'} accept="image/jpeg,image/png,image/webp,application/pdf" aria-label={`${action} ${label}`} aria-required={required.includes(kind)} onChange={(event) => {

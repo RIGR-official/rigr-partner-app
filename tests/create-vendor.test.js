@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import handler from '../api/[...route].js';
+import { gstChecksum } from '../src/lib/validate.js';
 
 const staffId = 'a0000000-0000-0000-0000-000000000001';
 const vendorId = 'a0000000-0000-0000-0000-000000000002';
@@ -113,8 +114,11 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
   for (const staffRole of ['admin', 'super_admin']) {
     role = staffRole;
     registration.email = staffRole === 'admin' ? 'vendor@example.com' : '';
-    const result = await submit({ parsed: staffRole === 'super_admin' });
+    const gstBase = '07AAAPA1234A1Z';
+    const storedGstin = staffRole === 'admin' ? gstBase + gstChecksum(gstBase + '0') : '';
+    const result = await submit({ parsed: staffRole === 'super_admin', payload: { ...registration, gstin: storedGstin } });
     assert.equal(result.status, 200);
+    assert.equal(profile.gstin || '', storedGstin);
     assert.equal(result.output.id, vendorId);
     assert.equal(profile.status, 'draft');
     const complete = () => submit({ payload: { action: 'complete', vendorId } });
@@ -122,7 +126,7 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     assert.equal((await complete()).status, 400);
     assert.equal(profile.status, 'draft');
     documents = ['pan', 'cheque'].map(kind => ({ kind, path: `${vendorId}/${kind}.pdf` }));
-    assert.equal((await complete()).status, 400, 'address proof is required without GST');
+    assert.equal((await complete()).status, 400, 'address proof is required without a certificate, even when GSTIN is stored');
     documents.push({ kind: 'address', path: `${vendorId}/address.pdf` });
     unreadable = true;
     assert.equal((await complete()).status, 400, 'stored document records require actual readable files');
@@ -139,15 +143,14 @@ test('verified Admin and Super Admin create OTP vendors with optional email and 
     assert.equal((await complete()).status, 403, 'staff cannot complete another creator’s draft');
     profile.created_by = staffId;
     if (staffRole === 'super_admin') {
-      profile.gstin = '07AAAPA1234A1Z5';
-      assert.equal((await complete()).status, 400, 'a GST certificate is required with GST');
       documents.push({ kind: 'gst', path: `${vendorId}/gst.pdf` });
       oversizedPath = '/address.pdf';
       assert.equal((await complete()).status, 400, 'optional address proof still has a 1 MB limit');
       oversizedPath = null;
+      documents = documents.filter(doc => doc.kind !== 'address');
     }
     limitSizedFile = true;
-    assert.equal((await complete()).status, 200, 'exactly 1 MB is allowed with or without GST');
+    assert.equal((await complete()).status, 200, 'exactly 1 MB is allowed for GSTIN with address proof or a certificate without GSTIN');
     limitSizedFile = false;
     assert.equal(profile.status, 'approved');
     assert.equal((await complete()).status, 200, 'completion can be retried');
