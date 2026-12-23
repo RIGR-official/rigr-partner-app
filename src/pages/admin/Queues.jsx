@@ -13,8 +13,74 @@ import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LA
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 import { t, useLang } from '../../lib/i18n.js';
+import { createRegistrationDocumentUpload, requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
+import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendorBusinessKyc.js';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
+
+function DocumentExtractionChecks({ ownerId, documents, onChecked, onViewed }) {
+  const [results, setResults] = useState(null);
+  const [verification, setVerification] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = async () => {
+    setBusy(true); setError(''); onChecked(undefined);
+    try {
+      const [extraction, attempts] = await Promise.allSettled([
+        db.from('kyc_document_extractions').select({ eq: { owner_id: ownerId } }),
+        db.from('vendor_review_attempts').select({ columns: 'id,owner_id,submitted_at,verification_report', eq: { owner_id: ownerId }, order: ['submitted_at', false], limit: 1 }),
+      ]);
+      const rows = extraction.status === 'fulfilled' ? extraction.value : [];
+      const pan = rows.find(row => documents.some(doc => doc.kind === 'pan' && doc.id === row.document_id && doc.path === row.source_path));
+      if (pan && attempts.status === 'fulfilled' && attempts.value[0]?.verification_report?.panRead) {
+        const [second] = await db.from('vendor_pan_reads').select({ eq: { owner_id: ownerId, model: pan.model, content_hash: pan.content_hash } });
+        if (second) pan.second = second;
+      }
+      setResults(rows);
+      if (attempts.status === 'fulfilled') onChecked(attempts.value[0]?.id || null);
+      if (attempts.status === 'fulfilled' && attempts.value[0]) onViewed();
+      setVerification(attempts.status === 'fulfilled' ? attempts.value[0]?.verification_report : null);
+      if (extraction.status === 'rejected' || attempts.status === 'rejected') setError('Some checks are unavailable. Review the original documents manually.');
+    }
+    catch { setError('Could not load verification evidence. Retry before deciding.'); }
+    finally { setBusy(false); }
+  };
+  return <div className="stack small">
+    <button type="button" className="btn small" disabled={busy} onClick={load}>{busy ? 'Loading checks…' : 'Verification checks'}</button>
+    {error && <p role="status">{error}</p>}
+    {verification && <div className="card">
+      <strong>{verification.flow === 'gst' ? 'GST application' : 'Non-GST application'}</strong>
+      {verification.reasonCodes?.map(code => <p key={code}><strong>{code.toLowerCase().replaceAll('_', ' ')}</strong></p>)}
+      {verification.panRead && <p>Additional PAN read · {verification.panRead.replaceAll('_', ' ')}</p>}
+      {Object.entries(verification.comparisons || {}).map(([key, value]) =>
+        <p key={key}>{key.replaceAll('_', ' ')} · {value.replaceAll('_', ' ')}</p>)}
+      {verification.previous_issue && <p>Previous correction requested. {verification.previous_issue}</p>}
+      {verification.current_issue && <p>Current review issue. {verification.current_issue}</p>}
+      {Object.entries(verification.checks || {}).map(([key, status]) =>
+        <p key={key}>{key.replaceAll('_', ' ')} · {status.replaceAll('_', ' ')}</p>)}
+    </div>}
+    {results && <>
+      <p className="muted">Extracted text is advisory. It does not verify identity or document authenticity. PAN-holder and trade names may differ.</p>
+      {documents.map(doc => {
+        const result = results.find(row => row.document_id === doc.id && row.source_path === doc.path);
+        return <div key={doc.id} className="card">
+          <strong>{KYC_LABEL[doc.kind] || doc.kind}</strong>
+          {!result ? <p>Not extracted or document replaced — manual review required.</p> : <>
+            <p>{result.extracted.readable ? 'Text extracted' : 'Unreadable'} · Manual review required</p>
+            <p>Extraction · {result.model} {result.cache_hit ? '(cached)' : ''}</p>
+            {result.second?.holder_name && <p>Additional PAN reading · {result.second.holder_name}</p>}
+            {result.extracted.holder_name && <p>Document holder: {result.extracted.holder_name}</p>}
+            {result.extracted.business_name && <p>Business/trade name: {result.extracted.business_name}</p>}
+            {result.extracted.pan && <p>PAN: {result.extracted.pan}</p>}
+            {result.extracted.gstin && <p>GSTIN: {result.extracted.gstin}</p>}
+            {result.extracted.account_number && <p>Bank account ending: {result.extracted.account_number.slice(-4)}</p>}
+            <p>At extraction: {result.checks.issues.length ? result.checks.issues.map(issue => issue.replaceAll('_', ' ')).join('; ') : 'No field differences found'}. Recheck if registration details changed.</p>
+          </>}
+        </div>;
+      })}
+    </>}
+  </div>;
+}
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
 const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
 const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
@@ -101,6 +167,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [availableAliases, setAvailableAliases] = useState([]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [rej, setRej] = useState({});
+  const [inspected, setInspected] = useState({});
+  const deciding = useRef(new Set());
+  const [confirmAuthority, authorityConfirmation] = useConfirm();
   const [adding, setAdding] = useState(registrationOnly);
   useEffect(() => {
     if (!adding) {
@@ -130,8 +199,34 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [addStage, setAddStage] = useState('');
   const addingVendor = useRef(false);
   const draftVendor = useRef(null);
-  const approve = async (p) => { await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null, rejection_source: null, reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'approve_owner', p.id); notify(p.id, 'Your RIGR account is approved. Welcome!'); };
-  const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why, rejection_source: 'admin', reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
+  const finish = async (p, approve) => {
+    const reason = (rej[p.id] || '').trim();
+    if (deciding.current.has(p.id) || (!approve && !reason)) return;
+    deciding.current.add(p.id);
+    try {
+      if (approve && p.business_type && requiresRepresentativeProof(p.business_type, p.representative_role)) {
+        if (!await confirmAuthority('Confirm signing authority', 'Confirm that the uploaded proof authorizes this applicant to act for the business.', 'Continue')) return;
+      }
+      if (db.mode !== 'demo' && !p.created_by && p.business_type && inspected[p.id] !== null) {
+        const attempt = inspected[p.id];
+        if (!attempt) return alertError('Open verification checks before deciding.');
+        if (approve && !await confirmAuthority('Verify originals', 'Confirm that you checked the original documents, PAN and GST linkage, account ownership and resolved all flagged or missing checks.', 'Approve vendor')) return;
+        await db.rpc('finish_vendor_review', { p_owner: p.id, p_attempt: attempt, p_approve: approve,
+          p_note: reason || 'Original documents and required links verified by staff.' });
+      } else {
+        const [saved] = await db.from('profiles').update({
+          status: approve ? 'approved' : 'rejected', role: approve && p.role === 'owner' ? 'vendor' : p.role,
+          reject_reason: approve ? null : reason, rejection_source: approve ? null : 'admin',
+          reviewed_by: me.id, reviewed_at: new Date().toISOString(),
+        }, { eq: { id: p.id, status: 'pending' } });
+        if (!saved) return reload();
+      }
+      await audit(me, approve ? 'approve_owner' : 'reject_owner', p.id);
+      notify(p.id, approve ? 'Your RIGR account is approved. Welcome!' : 'Your RIGR account needs changes. Please open the app.');
+      reload();
+    } catch (error) { alertError(error.message); }
+    finally { deciding.current.delete(p.id); }
+  };
   const addVendor = async (e) => {
     e.preventDefault();
     if (addingVendor.current) return;
@@ -180,9 +275,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       draftVendor.current = { id: created.id, details: JSON.stringify(registration), alias: availableAliases.find(entry => entry.id === f.alias_id)?.alias || draftVendor.current?.alias };
       const selectedDocs = Object.entries(kycFiles).filter(([, file]) => !!file);
       if (selectedDocs.length) setAddStage('Uploading documents…');
-      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file], index) => {
-        const path = `${created.id}/${kind}-${Date.now()}-${index}-${file.name}`;
-        await db.upload('owner-docs', path, file, { upsert: false, minimumBytes: 1 });
+      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file]) => {
+        const { path, contentType } = await createRegistrationDocumentUpload(created.id, kind, file);
+        await db.upload('owner-docs', path, file, { upsert: false, minimumBytes: 1, contentType });
         return { owner_id: created.id, kind, path, original_name: file.name };
       }));
       const uploadedDocs = docResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
@@ -251,7 +346,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   if (registrationOnly) return registrationSheet;
   if (!rows && !ownersError) return <Spinner />;
   return (
-    <div className="stack">{dlg}
+    <div className="stack">{dlg}{authorityConfirmation}
       <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
         <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>{t('Owner approvals')}</h1>
         {['admin', 'super_admin'].includes(me.role) && (
@@ -266,14 +361,20 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         const hasGstin = Boolean(String(p.gstin || '').trim());
         const g = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
         const mine = (docs || []).filter((d) => d.owner_id === p.id);
+        const businessType = businessKyc[p.business_type];
+        const authorityRequired = !!businessType && requiresRepresentativeProof(p.business_type, p.representative_role);
+        const authority = mine.find(doc => doc.kind === 'authority');
         return (
           <article data-notification-ref={p.id} key={p.id} className="card stack">
             <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || mine.length < (hasGstin ? 4 : 3)} onClick={() => approve(p)}>Approve</button>
-              <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
-              <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>
+            {businessType && <p className="small">{businessType.label} · {p.representative_name} · {p.representative_role === 'principal' ? businessType.role : 'Authorized representative'}</p>}
+            {authorityRequired && <div className="row wrap-r small"><button type="button" className="btn small" disabled={!authority} onClick={() => openDoc('owner-docs', authority.path)}>Signing authority proof</button><span>{businessType.proof}</span></div>}
+            <DocumentExtractionChecks key={p.registration_attempts} onViewed={() => audit(me, 'view_verification_checks', p.id)} onChecked={id => setInspected(old => ({ ...old, [p.id]: id }))} ownerId={p.id} documents={mine.filter(doc => doc.kind !== 'authority')} />
+            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => finish(p, true)}>Approve</button>
+              <input aria-label="Reason" maxLength={500} placeholder="Review note or reason for correction" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
+              <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>Send back</button></div>
           </article>
         );
       })}
@@ -1240,8 +1341,8 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
       const selected = Object.entries(files).filter(([, file]) => file);
       for (const [kind, file] of selected) {
         setBusy(`Saving ${KYC_LABEL[kind]}…`);
-        const path = `${profile.id}/${kind}-${Date.now()}-${file.name}`;
-        await db.upload('owner-docs', path, file, { upsert: false });
+        const { path, contentType } = await createRegistrationDocumentUpload(profile.id, kind, file);
+        await db.upload('owner-docs', path, file, { upsert: false, contentType });
         const existing = documents.find((doc) => doc.kind === kind);
         const record = { owner_id: profile.id, kind, path, original_name: file.name };
         if (existing) await db.from('kyc_documents').update(record, { eq: { id: existing.id, owner_id: profile.id } });

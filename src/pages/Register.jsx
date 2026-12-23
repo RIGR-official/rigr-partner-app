@@ -1,17 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
-import { normMobile } from '../lib/validate.js';
+import { normMobile, validGstin, validPan } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
+import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
+import { createRegistrationDocumentUpload, MAX_REGISTRATION_DOCUMENT_BYTES, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
+import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../../shared/vendorBusinessKyc.js';
+
+import { canRequestNameReview, registrationNotice } from '../../shared/registrationReview.js';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
 ];
 const ALIAS_DISPLAY_LIMIT = 5;
+
+function BusinessKycFields({ values, update, prefix }) {
+  const type = businessKyc[values.business_type];
+  return <>
+    <div><label htmlFor={`${prefix}-business-type`}>Business type</label>
+      <select id={`${prefix}-business-type`} value={values.business_type} onChange={update('business_type')} required>
+        <option value="">Select business type</option>
+        {Object.entries(businessKyc).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
+      </select>
+    </div>
+    {type && <>
+      <div><label htmlFor={`${prefix}-representative-role`}>Your role in the business</label>
+        <select id={`${prefix}-representative-role`} value={values.representative_role} onChange={update('representative_role')} required>
+          <option value="">Select your role</option>
+          <option value="principal">{type.role}</option>
+          <option value="authorized">Authorized representative</option>
+        </select>
+      </div>
+      <div><label htmlFor={`${prefix}-representative-name`}>Applicant’s full name</label>
+        <input id={`${prefix}-representative-name`} autoComplete="name" maxLength={150} value={values.representative_name} onChange={update('representative_name')} required />
+        <p className="hint">{values.business_type === 'proprietor' && values.representative_role === 'principal'
+          ? 'Enter your full name as printed on your PAN card.'
+          : 'Enter your own name. Provide the ' + type.panLabel + ' for this business.'}</p>
+      </div>
+    </>}
+  </>;
+}
 
 async function updateProfileChecked(id, patch) {
   const rows = await db.from('profiles').update(patch, { eq: { id } });
@@ -58,7 +90,7 @@ export default function Register() {
   if (!submittingApplication && profile?.status === 'approved') {
     return <Navigate to="/app/equipment" replace />;
   }
-  return <LocalVendorRegistration initialSession={session} initialProfile={completedBusinessProfile || profile} initialAlias={alias} initialStep={completedBusinessProfile ? 2 : 1} nav={nav} onSubmitting={setSubmittingApplication} />;
+  return <LocalVendorRegistration initialSession={session} initialProfile={profile?.status === 'rejected' ? profile : completedBusinessProfile || profile} initialAlias={alias} initialStep={completedBusinessProfile ? 2 : 1} nav={nav} onSubmitting={setSubmittingApplication} />;
 }
 
 function EmailVendorRegistrationStart({ refresh }) {
@@ -110,12 +142,49 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [step, setStep] = useState(initialStep);
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
+    business_type: initialProfile?.business_type || '', representative_name: initialProfile?.representative_name || '',
+    representative_role: initialProfile?.representative_role || '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
     email: initialProfile?.email || '',
     digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
-    gst_choice: initialProfile?.gstin ? 'have' : 'none',
   }));
-  const [files, setFiles] = useState({});
+  const [savedDocuments, setSavedDocuments] = useState([]);
+  const [wantsGstCertificate, setWantsGstCertificate] = useState(false);
+  const [uploading, setUploading] = useState({});
+  const uploadsInProgress = useRef(new Set());
+  const extractionJobs = useRef(new Map());
+  const gstPreparation = useRef(Promise.resolve());
+  const { refresh: refreshProfile } = useAuth();
+  const [checks, setChecks] = useState({});
+  const [retry, setRetry] = useState(null);
+  const [decision, setDecision] = useState(null);
+  const current = initialProfile?.status === 'rejected' ? initialProfile : decision || initialProfile;
+  const correction = current?.status === 'rejected';
+  const requestNameReview = canRequestNameReview(current);
+  const notice = registrationNotice(current, retry, !!decision && step === 4);
+  const ownerId = initialSession?.user?.id;
+  useEffect(() => {
+    if (!ownerId) return;
+    let active = true;
+    db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] })
+      .then(docs => { if (active) setSavedDocuments(docs); })
+      .catch(() => { if (active) setError('Could not load your saved documents. Refresh before replacing them.'); });
+    return () => { active = false; };
+  }, [ownerId]);
+  useEffect(() => {
+    if (!ownerId || correction || db.mode === 'demo') return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const [job] = await db.from('vendor_verification_retries').select({ columns: 'owner_id,attempts', eq: { owner_id: ownerId } });
+        if (active && retry && !job) await refreshProfile?.(false);
+        if (active) setRetry(job || null);
+      } catch { /* Existing status remains visible while offline. */ }
+    };
+    void poll();
+    const timer = retry && retry.attempts < 4 ? setInterval(poll, 30000) : null;
+    return () => { active = false; clearInterval(timer); };
+  }, [ownerId, correction, retry?.attempts, refreshProfile]);
   const [alias, setAlias] = useState(initialAlias || '');
   const [aliasSearch, setAliasSearch] = useState('');
   const [aliasOffers, setAliasOffers] = useState([]);
@@ -171,74 +240,138 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       setError(err.message || 'Could not reserve your username. Please retry.');
     } finally { setBusy(false); }
   };
-  const [createdSession, setCreatedSession] = useState(initialSession || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
-  const setField = (key) => (event) => setF((current) => ({ ...current, [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value }));
-  const nextFromBusiness = (event) => {
+  const setField = key => event => {
+    const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+    setF(current => ({ ...current, [key]: value }));
+  };
+  const saveDetails = () => updateProfileChecked(ownerId, {
+    business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.replace(/\s/g, '').toUpperCase(),
+    business_type: f.business_type, representative_name: f.representative_name.trim(), representative_role: f.representative_role,
+    email: f.email.trim().toLowerCase() || null, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), digest_opt_in: f.digest_opt_in,
+  });
+  const prepareGst = () => {
+    if (!correction) gstPreparation.current = db.callFn('verify-kyc', { prepare: true }).catch(() => {});
+  };
+  useEffect(() => {
+    if (step === 2 && !correction && f.gstin.trim()) prepareGst();
+  }, [step, correction, f.gstin]); // eslint-disable-line react-hooks/exhaustive-deps
+  const startExtraction = doc => {
+    if (doc.kind === 'authority') return Promise.resolve({ ok: true, skipped: true });
+    if (extractionJobs.current.has(doc.path)) return extractionJobs.current.get(doc.path);
+    const mark = state => setChecks(previous => ({ ...previous, [doc.path]: state }));
+    mark('Processing…');
+    const job = db.callFn('extract-kyc', { documentId: doc.id }).then(result => {
+      mark(result.status === 'needs_replacement' ? 'Needs replacement' : result.status === 'saved' ? 'Saved' : 'Ready for verification');
+      if (doc.kind === 'gst' && !f.gstin.trim()) prepareGst();
+      return { ok: true };
+    }).catch(error => {
+      mark(error.message || 'Document reading failed. Please retry.');
+      return { ok: false, error };
+    });
+    extractionJobs.current.set(doc.path, job);
+    return job;
+  };
+  const uploadDocuments = async (kind, selected) => {
+    if (!ownerId || uploadsInProgress.current.has(kind)) return;
+    uploadsInProgress.current.add(kind);
+    setUploading(current => ({ ...current, [kind]: true }));
+    try {
+      const existing = await db.from('kyc_documents').select({ eq: { owner_id: ownerId, kind }, order: ['created_at', false] });
+      for (const [index, file] of selected.entries()) {
+        const upload = await createRegistrationDocumentUpload(ownerId, kind, file);
+        const path = await db.upload('owner-docs', upload.path, file, { upsert: false, minimumBytes: 1, contentType: upload.contentType });
+        const record = { owner_id: ownerId, kind, path, original_name: file.name };
+        const [saved] = existing[index]
+          ? await db.from('kyc_documents').update(record, { eq: { id: existing[index].id, owner_id: ownerId } })
+          : await db.from('kyc_documents').insert(record);
+        if (!saved?.id) throw new Error('Could not save the document upload.');
+        setSavedDocuments(current => [...current.filter(doc => doc.id !== saved.id), saved]);
+        void startExtraction(saved);
+      }
+      const obsolete = existing.slice(selected.length);
+      await Promise.all(obsolete.map(doc => db.from('kyc_documents').delete({ eq: { id: doc.id, owner_id: ownerId } })));
+      if (obsolete.length) setSavedDocuments(current => current.filter(doc => !obsolete.some(old => old.id === doc.id)));
+    } catch (err) { setError(err.message || 'Could not save the document upload.'); }
+    finally {
+      uploadsInProgress.current.delete(kind);
+      setUploading(current => ({ ...current, [kind]: false }));
+    }
+  };
+  const removeGstCertificate = async () => {
+    if (uploadsInProgress.current.has('gst')) return;
+    uploadsInProgress.current.add('gst');
+    setUploading(current => ({ ...current, gst: true }));
+    try {
+      await db.from('kyc_documents').delete({ eq: { owner_id: ownerId, kind: 'gst' } });
+      setSavedDocuments(current => current.filter(doc => doc.kind !== 'gst'));
+      setWantsGstCertificate(false);
+    } catch (err) { setError(err.message || 'Could not remove the GST certificate.'); }
+    finally {
+      uploadsInProgress.current.delete('gst');
+      setUploading(current => ({ ...current, gst: false }));
+    }
+  };
+  const nextFromBusiness = async (event) => {
     event.preventDefault();
     setError('');
     if (!f.business_name.trim()) return setError('Enter your business name.');
+    if (!validPan(f.pan.trim())) return setError('Enter a valid PAN.');
+    if (f.gstin.trim()) {
+      const gstError = validGstin(f.gstin, f.pan);
+      if (gstError) return setError(gstError);
+    }
+    const businessError = checkBusinessKyc(f);
+    if (businessError) return setError(businessError);
     if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address or leave it blank.');
     if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
     if (!normMobile(f.mobile)) return setError('Enter a valid 10-digit Indian mobile number.');
-    setStep(2);
+    if (busy) return;
+    setBusy(true);
+    try {
+      await saveDetails();
+      setStep(2);
+    } catch (err) { setError(err.message || 'Could not save your business details.'); }
+    finally { setBusy(false); }
   };
   const submitApplication = async () => {
-    if (!confirmedAlias) { setError('Confirm your community username before submitting.'); setStep(3); return; }
-    const contactMobile = normMobile(f.mobile);
-    if (!contactMobile) {
-      setStep(1);
-      setError('Enter a valid 10-digit Indian mobile number.');
-      return;
-    }
-    if (!initialProfile && !f.consent) {
-      setStep(1);
-      setError('Please agree to the privacy policy and usage terms.');
-      return;
-    }
+    if (busy || uploadsInProgress.current.size) return;
+    const businessError = checkBusinessKyc(f);
+    if (businessError) { setError(businessError); setStep(1); return; }
+    if (!confirmedAlias && !initialProfile?.alias_id) { setError('Confirm your community username before submitting.'); setStep(3); return; }
     setBusy(true); setError(''); onSubmitting(true);
-    let activeSession = createdSession;
     try {
-      setProgress('Creating your account…');
-      if (!activeSession?.user?.id) throw new Error('Verify your mobile number on WhatsApp before continuing.');
-      const ownerId = activeSession.user.id;
-      setProgress('Saving business details…');
-      await updateProfileChecked(ownerId, {
-        business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gst_choice === 'have' ? f.gstin.trim().toUpperCase() : '',
-        email: f.email.trim().toLowerCase() || null, mobile: contactMobile, contact_mobile: contactMobile, digest_opt_in: f.digest_opt_in,
-      });
-      setProgress('Uploading your documents…');
-      const existingDocs = await db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] });
-      const uploadKinds = DOCS.filter(([kind]) => kind !== 'gst' || f.gst_choice === 'have')
-        .filter(([kind]) => kind !== 'address' || f.gst_choice === 'none' || files[kind]);
-      const uploadItems = uploadKinds.flatMap(([kind]) => {
-        const selected = kind === 'address' ? (Array.isArray(files[kind]) ? files[kind] : files[kind] ? [files[kind]] : []) : files[kind] ? [files[kind]] : [];
-        return selected.map((file, index) => ({ kind, file, index }));
-      });
-      const uploads = await Promise.allSettled(uploadItems.map(async ({ kind, file, index }) => {
-        if (!file) throw new Error(`Add your ${kind.toUpperCase()} document before submitting.`);
-        if (file.size > 5 * 1024 * 1024) throw new Error(`${file.name} is over 5 MB. Please choose a smaller file.`);
-        const path = await db.upload('owner-docs', `${ownerId}/${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
-        const existingDoc = existingDocs.filter((doc) => doc.kind === kind)[index];
-        const record = { owner_id: ownerId, kind, path, original_name: file.name };
-        const rows = existingDoc
-          ? await db.from('kyc_documents').update(record, { eq: { id: existingDoc.id, owner_id: ownerId } })
-          : await db.from('kyc_documents').insert(record);
-        if (!rows?.length) throw new Error(`Could not save the ${kind.toUpperCase()} document record.`);
-      }));
-      const failedUpload = uploads.find((upload) => upload.status === 'rejected');
-      if (failedUpload) throw failedUpload.reason;
-      setProgress('Sending your application for Admin review…');
-      const result = await db.callFn('verify-kyc', {});
-      if (result.approved || result.pending) {
-        nav('/registration-submitted', { replace: true, state: { approved: !!result.approved } });
-      } else {
-        setError(result.reason || 'Your application needs changes. Update your details and submit again.');
+      await saveDetails();
+      if (!correction) {
+        setProgress('Checking your documents…');
+        const documents = await db.from('kyc_documents').select({ eq: { owner_id: ownerId } });
+        for (let index = 0; index < documents.length; index += 2) {
+          const group = documents.slice(index, index + 2);
+          const results = await Promise.all(group.map(startExtraction));
+          for (const [i, result] of results.entries()) {
+            if (result?.ok === false && (group[i].kind !== 'cheque' || result.error.status === 429)) {
+              extractionJobs.current.delete(group[i].path);
+              const label = [...DOCS, ['authority','Signing authority proof']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
+              throw new Error(label + ': ' + result.error.message);
+            }
+          }
+        }
+        await gstPreparation.current;
       }
-    } catch (submitError) {
-      const message = submitError.message || 'Could not submit your application. Please try again.';
+      setProgress(correction ? 'Sending your application to staff…' : 'Checking your registration…');
+      const result = await db.callFn('verify-kyc', requestNameReview ? { requestNameReview: true } : {});
+      setRetry(result.exhausted ? { attempts: 4 } : result.retry ? { attempts: 0 } : null);
+      if (result.approved || result.pending) {
+        nav('/registration-submitted', { replace: true, state: { approved: !!result.approved, pending: !!result.pending, nameReview: result.nameReview } });
+      } else if (result.rejected) {
+        setDecision({ ...f, status: 'rejected', rejection_source: 'ai', reject_reason: result.reason, reviewed_at: new Date().toISOString() });
+      } else if (!result.retry && !result.exhausted) {
+        setError('Could not check your registration. Please try again.');
+      }
+    } catch (err) {
+      const message = err.message || 'Could not submit your application. Please try again.';
       setError(message);
       if (/community name.*available|username.*available/i.test(message)) setStep(3);
     } finally { setBusy(false); setProgress(''); onSubmitting(false); }
@@ -247,56 +380,44 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const visibleAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
     .filter((item) => item.toLowerCase().includes(aliasQuery))
     .slice(0, ALIAS_DISPLAY_LIMIT);
-  const requiredDocKinds = f.gst_choice === 'have' ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
-  const hasFile = (kind) => kind === 'address' ? (Array.isArray(files[kind]) ? files[kind].length > 0 : !!files[kind]) : !!files[kind];
-  const requiredDocsReady = requiredDocKinds.every(hasFile);
+  const hasFile = kind => savedDocuments.some(doc => doc.kind === kind);
+  const hasGst = Boolean(f.gstin.trim() || hasFile('gst') || wantsGstCertificate);
+  const toggleGst = () => {
+    setError('');
+    if (f.gstin.trim()) { setError('To continue without GST, clear the GSTIN in Business details.'); return; }
+    if (hasFile('gst')) { setError('To continue without GST, remove the uploaded GST certificate.'); return; }
+    setWantsGstCertificate(current => !current);
+  };
+  const businessType = businessKyc[f.business_type];
+  const authorityRequired = requiresRepresentativeProof(f.business_type, f.representative_role);
+  const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired).every(hasFile) && !Object.values(uploading).some(Boolean);
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
       <main className="wrap nobar stack">
         <RegistrationStepper current={step} />
-        {(error || initialProfile?.reject_reason) && <div className="alert-error" role="alert">{error || initialProfile.reject_reason}</div>}
+        {notice && !busy && <div className="alert-warn" role="status"><strong>{notice.title}</strong><p>{notice.text}</p></div>}
+        {error && <div className="alert-error" role="alert">{error}</div>}
         {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness}>
           <h1>Business and account details</h1>
           <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
-          <div className="grid2"><div><label htmlFor="local-reg-pan">PAN</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
+          <BusinessKycFields values={f} update={setField} prefix="local-reg" />
+          <div className="grid2"><div><label htmlFor="local-reg-pan">{businessType?.panLabel || 'PAN'}</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
           <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
           <div><label htmlFor="local-reg-email">Contact email <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Sign in using your registered mobile number and WhatsApp OTP.</p></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
           {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
-          <button className="btn primary block" disabled={!initialProfile && !f.consent}>Next Page</button>
+          <button className="btn primary block" disabled={busy || (!initialProfile && !f.consent)}>Next Page</button>
         </form>}
         {step === 2 && (
           <section className="reg-card stack page-slide">
-            <h1>Business documents</h1>
-            <p className="muted">Add one file for each item. Files stay on this page until you submit the final application.</p>
-            {DOCS.map(([kind, label]) => {
-              const file = files[kind];
-              const action = file ? 'Replace' : 'Upload';
-              const required = requiredDocKinds.includes(kind);
-              return (
-                <div key={kind} className={`reg-doc-card ${file ? 'ok' : ''} ${kind === 'gst' ? 'gst-doc-card' : ''}`}>
-                  <div className="reg-doc-details">
-                    <strong>{label} {required ? <span className="required-mark">*</span> : <span className="optional-mark">(Optional)</span>}</strong>
-                    {kind === 'gst' && <div className="gst-inline-choice">
-                      <span>{f.gst_choice === 'have' ? 'I Have GST' : 'I Don’t Have GST'}</span>
-                      <button type="button" className={`gst-switch ${f.gst_choice === 'have' ? 'is-on' : ''}`} role="switch" aria-checked={f.gst_choice === 'have'} aria-label="Toggle GST registration" onClick={() => setF((current) => ({ ...current, gst_choice: current.gst_choice === 'have' ? 'none' : 'have' }))}><span aria-hidden="true" /></button>
-                    </div>}
-                    {kind === 'address' && <small className="reg-doc-help">Upload any one: Electricity Bill, Rent Agreement, or MSME Certificate.</small>}
-                    <div className="small muted">{kind === 'address' && Array.isArray(files[kind]) ? (files[kind].map((item) => item.name).join(', ') || 'Not selected') : file?.name || 'Not selected'}</div>
-                  </div>
-                  {kind === 'gst' && f.gst_choice === 'none' ? <span className="gst-not-registered">Not registered</span> : <label className="btn small reg-doc-upload">
-                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M4 12v4h12v-4" /></svg>
-                      {action}
-                      <input className="sr" type="file" multiple={kind === 'address'} accept="image/*,application/pdf" aria-label={`${action} ${label}`} onChange={(event) => {
-                        const selected = [...(event.currentTarget.files || [])];
-                        if (selected.length) setFiles((current) => ({ ...current, [kind]: kind === 'address' ? selected.slice(0, 3) : selected[0] }));
-                        event.currentTarget.value = '';
-                      }} />
-                    </label>}
-                </div>
-              );
-            })}
+            <h1>Business Documents</h1>
+            <p>Add one file for each item. Maximum 1 MB per file.</p>
+            <RegistrationDocuments checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
+              authorityProof={authorityRequired ? businessType?.proof : undefined}
+              onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
+              onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />
+            <p className="small muted">RIGR uses automated checks to read your documents. See the <Link to="/privacy" target="_blank">Privacy policy</Link>.</p>
             <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!requiredDocsReady} onClick={() => setStep(3)}>Next Page</button></div>
           </section>
         )}
@@ -310,7 +431,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           </>}
           <div className="row"><BackBtn disabled={busy} onClick={() => setStep(2)} /><button type="button" className="btn primary grow" disabled={busy || aliasLoading || (!confirmedAlias && !alias)} onClick={confirmAlias}>{busy ? 'Confirming…' : confirmedAlias ? 'Continue' : 'Confirm Username'}</button></div>
         </section>}
-        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p className="small muted">{DOCS.filter(([kind]) => files[kind]).length} documents selected</p></div><p>Your application and documents will be reviewed manually by the Admin or Super Admin team. You can use the app after approval.</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy} onClick={submitApplication}><span>{busy ? 'Sending for review…' : 'Submit'}</span></button></div></section>}
+        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p>{f.representative_name} · {f.representative_role === 'principal' ? businessType?.role : 'Authorized representative'}</p>
+          <p>PAN ••••{f.pan.slice(-4)} {f.gstin && ' · GSTIN ••••' + f.gstin.slice(-4)}</p>
+          <button type="button" className="linkbtn" disabled={busy} onClick={() => setStep(1)}>Edit details</button>
+          <p>{[...DOCS, ['authority', 'Signing authority']].filter(([kind]) => hasFile(kind) && (kind !== 'authority' || authorityRequired)).map(([, label]) => label).join(', ')}</p>
+          <button type="button" className="linkbtn" disabled={busy} onClick={() => setStep(2)}>Review documents</button></div><p>{correction ? 'A resubmitted application is reviewed by RIGR staff.' : 'You will get a decision after your application is checked.'}</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy || !requiredDocsReady} onClick={submitApplication}><span>{busy ? 'Checking application…' : requestNameReview ? 'Request staff review' : correction ? 'Resubmit for review' : retry ? 'Retry verification' : 'Submit'}</span></button></div></section>}
       </main>
     </div>
   );
@@ -337,7 +462,8 @@ function ProvisionEmailSignup({ session, refresh }) {
 }
 
 function RegistrationStart({ refresh, onFinishing, onComplete }) {
-  const [details, setDetails] = useState({ business_name: '', pan: '', gstin: '', mobile: '', email: '' });
+  const [details, setDetails] = useState({ business_name: '', pan: '', gstin: '', mobile: '', email: '',
+    business_type: '', representative_name: '', representative_role: '' });
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [verifiedId, setVerifiedId] = useState('');
@@ -374,6 +500,11 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     const email = details.email.trim().toLowerCase();
     if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
     if (email && !/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address or leave it blank.'); return; }
+    if (!validPan(details.pan.trim())) { setError('Enter a valid PAN.'); return; }
+    const businessError = checkBusinessKyc(details);
+    if (businessError) { setError(businessError); return; }
+    const gstError = details.gstin.trim() && validGstin(details.gstin, details.pan);
+    if (gstError) { setError(gstError); return; }
     if (!consent) { setError('Please agree to the privacy policy and usage terms.'); return; }
     if (!verifiedId) { setError('Verify your WhatsApp OTP before continuing.'); return; }
     setBusy(true); setFinishingRegistration(true); onFinishing(true);
@@ -381,6 +512,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
       const id = verifiedId;
       const savedProfile = await updateProfileChecked(id, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
+        business_type: details.business_type, representative_role: details.representative_role, representative_name: details.representative_name.trim(),
         gstin: details.gstin.trim().toUpperCase(), email: email || null, digest_opt_in: true,
         registration_consent_at: new Date().toISOString(),
       }, { eq: { id } });
@@ -434,7 +566,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
     <h2 style={{ margin: 0 }}>Business details</h2>
     <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
-    <div className="grid2"><div><label htmlFor="register-pan">PAN</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
+    <BusinessKycFields values={details} update={updateDetail} prefix="register" />
+    <div className="grid2"><div><label htmlFor="register-pan">{businessKyc[details.business_type]?.panLabel || 'PAN'}</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
     <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
     {sent && <div><label htmlFor="register-otp">WhatsApp OTP</label><div className="registration-otp-row"><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy || !!verifiedId} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} /><button type="button" className={`btn primary ${verifiedId ? 'registration-otp-verified' : ''}`} disabled={busy || !!verifiedId || code.length !== 6} onClick={verifyMobile}>{verifiedId ? '✓ Verified' : busy ? 'Verifying…' : 'Verify OTP'}</button></div></div>}
     {verifiedId && <div className="alert-ok small" role="status">Mobile number verified.</div>}
@@ -557,7 +690,8 @@ function Documents({ profile, docs, reload, back, next }) {
     setBusy(kind); setErr('');
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error('File is over 5 MB. Upload a smaller photo or PDF.');
-      const path = await db.upload('owner-docs', `${profile.id}/${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
+      const upload = await createRegistrationDocumentUpload(profile.id, kind, file);
+      const path = await db.upload('owner-docs', upload.path, file, { upsert: false, contentType: upload.contentType });
       const record = { owner_id: profile.id, kind, path, original_name: file.name };
       const existing = docs?.find((doc) => doc.kind === kind);
       const [saved] = existing

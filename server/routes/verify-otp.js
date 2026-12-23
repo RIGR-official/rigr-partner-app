@@ -1,5 +1,6 @@
 import { fail, hmac, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
 import { authRateLimited, reserveAuthAttempt } from '../_authAttempts.js';
+import { recheckPendingAddress } from '../_vendorVerification.js';
 import { normMobile } from '../../src/lib/validate.js';
 
 export async function POST(req) {
@@ -24,7 +25,7 @@ export async function POST(req) {
     if (verification !== 'verified') return fail(400, 'Wrong or expired code.');
 
     const email = `${mobile}@phone.rigr.invalid`;
-    let { data: profile, error: profileError } = await sb.from('profiles').select('id, role, status').eq('mobile', mobile).maybeSingle();
+    let { data: profile, error: profileError } = await sb.from('profiles').select('*').eq('mobile', mobile).maybeSingle();
     if (profileError) return fail(503, 'Could not load your account. Please try again.');
     // WhatsApp OTP is also a valid first factor for staff accounts. Admin and
     // super-admin pages still require AAL2/MFA, so this does not bypass staff
@@ -32,6 +33,7 @@ export async function POST(req) {
     if (profile && !['owner', 'vendor', 'admin', 'super_admin'].includes(profile.role)) {
       return fail(403, 'This number cannot sign in this way.');
     }
+    if (profile?.status === 'pending') profile = await recheckPendingAddress(sb, profile);
     if (profile?.status === 'pending') return fail(403, 'Your application is under process. You can log in after it is approved.');
     if (profile?.status === 'suspended') return fail(403, 'Your account is on hold. Please contact RIGR.');
     if (!profile) {

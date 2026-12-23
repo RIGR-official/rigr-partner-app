@@ -33,10 +33,10 @@ test('teaser: public, and never returns more than category and total', async () 
 });
 
 test('every Vercel API route imports and exposes the expected Web handler', async () => {
-  const routes = ['create-admin', 'doc-url', 'edit-message', 'machine-doc-check', 'moderate', 'notify', 'photo-check', 'post', 'send-otp', 'translate', 'verify-kyc', 'verify-otp'];
+  const routes = ['create-admin', 'doc-url', 'edit-message', 'extract-kyc', 'moderate', 'notify', 'post', 'send-otp', 'translate', 'verify-kyc', 'verify-otp'];
   for (const route of routes) {
     const { default: routeMap } = await import('../server/routes/index.js');
-    assert.equal(typeof routeMap[route].POST, 'function', route);
+    assert.equal(typeof routeMap[route]?.POST, 'function', route);
   }
   for (const route of ['teaser', 'digest', 'health-alert']) {
     const { default: routeMap } = await import('../server/routes/index.js');

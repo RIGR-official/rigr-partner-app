@@ -1,9 +1,36 @@
 // Delivers queued phone notifications without slowing down chat sends.
 import { cronAuthorized, notificationPath, pushTo, sbAdmin } from '../_lib.js';
+import { submitVendorVerification } from '../_vendorVerification.js';
+
+async function retryVendorVerification(sb) {
+  const { error: cleanupError } = await sb.from('vendor_gst_prechecks').delete().lt('expires_at', new Date().toISOString());
+  if (cleanupError) console.error('GST precheck cleanup failed', { code: cleanupError.code });
+  const { data: jobs, error } = await sb.rpc('claim_vendor_verification_retries', { p_limit: 2 });
+  if (error) {
+    console.error('Vendor verification retry claim failed', { code: error.code });
+    return;
+  }
+  await Promise.allSettled((jobs || []).map(async job => {
+    try {
+      const { data: profile, error: loadError } = await sb.from('profiles').select('*').eq('id', job.owner_id).maybeSingle();
+      if (loadError) throw loadError;
+      if (!profile) return;
+      const result = await submitVendorVerification(sb, profile, job);
+      if (['changed', 'incomplete', 'pending', 'approved', 'suspended', 'unchanged', 'invalid_file_size'].includes(result.mode)) {
+        const { error: clearError } = await sb.from('vendor_verification_retries').delete()
+          .eq('owner_id', job.owner_id).eq('retry_at', job.retry_at);
+        if (clearError) throw clearError;
+      }
+    } catch (error) {
+      console.error('Vendor verification retry failed', { status: error.status, code: error.code });
+    }
+  }));
+}
 
 export async function GET(req) {
   if (!cronAuthorized(req)) return new Response('forbidden', { status: 403 });
   const sb = sbAdmin();
+  await retryVendorVerification(sb);
   const { data: jobs, error } = await sb.rpc('claim_notification_outbox', { p_limit: 50 });
   if (error) {
     console.error('Notification outbox claim failed', { code: error.code });
