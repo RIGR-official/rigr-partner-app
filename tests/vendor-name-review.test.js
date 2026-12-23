@@ -1,3 +1,5 @@
+// Policy tests use placeholder bytes; real rendering is covered in kyc-preprocessing.test.js.
+process.env.KYC_PREPROCESSING_ENABLED = 'false';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkVendorRegistration, submitVendorVerification } from '../server/_vendorVerification.js';
@@ -134,13 +136,13 @@ test('A15 invalid originals and visual issues', async () => {
 });
 test('cancelled cheques pass while independent changes and obscured bank fields still fail', async t => {
   process.env.OPENAI_API_KEY = 'fixture';
-  assert.match(kycExtractionVersion('cheque'), /registration-bank-v7$/);
+  assert.match(kycExtractionVersion('cheque'), /registration-bank-v9$/);
   assert.match(kycExtractionVersion('pan'), /registration-pan-v4$/);
   let marking, issues, details;
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     const request = JSON.parse(options.body);
     assert.ok(request.text.format.schema.required.includes('bank_marking'));
-    assert.match(request.instructions, /CANCEL, CANCELLED or CANCELED/);
+    assert.match(request.instructions, /CANCEL, CANCELLED, CANCELED/);
     const value = { ...fields.cheque, readable: true, uncertain_fields: [], visual_issues: issues,
       bank_marking: marking, pan: null, gstin: null, business_name: null, address: null, pincode: null,
       date_of_birth: null, ...details };

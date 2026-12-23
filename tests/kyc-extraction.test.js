@@ -1,3 +1,5 @@
+// Policy tests use placeholder bytes; real rendering is covered in kyc-preprocessing.test.js.
+process.env.KYC_PREPROCESSING_ENABLED = 'false';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -72,7 +74,7 @@ test('bank PDFs and images receive layout-specific guidance without an expected 
     assert.match(request.instructions, /branch-details block/);
     assert.match(request.instructions, /Do not infer the IFSC/);
     assert.match(request.instructions, /Use embedded text/);
-    assert.deepEqual(request.input[0].content[0], { type: 'input_text', text: 'Upload category: cheque. Extract only the supplied document.' });
+    assert.deepEqual(request.input[0].content[0], { type: 'input_text', text: 'Upload category: cheque. Extract only the supplied document. Pages are supplied in their original order.' });
   }
   const focused = requests.filter(body => body.text.format.name === 'kyc_ifsc');
   assert.deepEqual(focused.map(request => request.input[0].content[1].type), ['input_file', 'input_image']);
@@ -338,4 +340,38 @@ test('retired digital-verification flag is excluded from extraction schema and i
     return output(extracted);
   });
   assert.deepEqual((await extractKycDocument(pdf, 'pan')).visual_issues, []);
+});
+
+
+test('IFSC retry covers missing, empty, malformed and uncertain values and clears only resolved uncertainty', async t => {
+  process.env.OPENAI_API_KEY = 'private-test-key';
+  for (const first of [{ifsc:null},{ifsc:''},{ifsc:'TEST00123'},{ifsc:'TEST0001234',uncertain_fields:['ifsc']}]) {
+    let rereads=0;
+    const mock=t.mock.method(globalThis,'fetch',async(_,options)=>{
+      const request=JSON.parse(options.body);
+      if(request.text.format.name==='kyc_ifsc'){rereads++;assert.ok(!request.instructions.includes('TEST0001234'));return output({ifsc:'TEST0001234',uncertain:false});}
+      return output({...extracted,document_type:'bank',pan:null,account_number:'0000123456',...first});
+    });
+    const result=await extractKycDocument(pdf,'cheque');
+    assert.equal(rereads,1);assert.equal(result.ifsc,'TEST0001234');assert.ok(!result.uncertain_fields.includes('ifsc'));mock.mock.restore();
+  }
+});
+
+test('IFSC retry preserves uncertainty when two plausible readings disagree',async t=>{
+ process.env.OPENAI_API_KEY='private-test-key';let rereads=0;
+ t.mock.method(globalThis,'fetch',async(_,options)=>JSON.parse(options.body).text.format.name==='kyc_ifsc'?(rereads++,output({ifsc:'TEST0005678',uncertain:false})):output({...extracted,document_type:'bank',ifsc:'TEST0001234',uncertain_fields:['ifsc']}));
+ const result=await extractKycDocument(pdf,'cheque');assert.equal(rereads,1);assert.equal(result.ifsc,null);assert.ok(result.uncertain_fields.includes('ifsc'));
+});
+
+test('IFSC retry service failure remains retryable rather than a saved document rejection',async t=>{
+ process.env.OPENAI_API_KEY='private-test-key';
+ t.mock.method(globalThis,'fetch',async(_,options)=>JSON.parse(options.body).text.format.name==='kyc_ifsc'?new Response('outage',{status:503}):output({...extracted,document_type:'bank',ifsc:null,uncertain_fields:['ifsc']}));
+ await assert.rejects(extractKycDocument(pdf,'cheque'),e=>e.status===503&&e.code==='EXTRACTION_PROVIDER_UNAVAILABLE');
+});
+
+test('already certain IFSC and unsafe bank documents do not trigger focused IFSC reading',async t=>{
+ process.env.OPENAI_API_KEY='private-test-key';
+ for(const first of [{ifsc:'TEST0001234'}, {ifsc:null,visual_issues:['visible_tampering']}, {ifsc:null,readable:false}]){
+ const mock=t.mock.method(globalThis,'fetch',async(_,options)=>{assert.equal(JSON.parse(options.body).text.format.name,'kyc_fields');return output({...extracted,document_type:'bank',...first});});
+ await extractKycDocument(pdf,'cheque');mock.mock.restore();}
 });

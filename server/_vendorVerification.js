@@ -73,7 +73,7 @@ function documentIssues(kind, doc, deferPanHolder = false) {
       reasons.push('The account number on the bank proof is missing, unreadable or invalid.');
     }
     if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(identifier(exposedField(doc, 'ifsc')))) {
-      reasons.push('The IFSC on the bank proof is missing, unreadable or invalid.');
+      reasons.push('We couldn’t confidently read the IFSC. Upload a clearer bank proof showing it.');
     }
   } else if ((!doc.readable && !reasons.length) || (doc.readable && rule.fields.some(field => !exposedField(doc, field)))) {
     reasons.push(`Required details on the ${rule.label} are unreadable or missing.`);
@@ -369,20 +369,22 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
       .map(doc => [doc.id, kycExtractionVersion(doc.kind)]));
     const { data, error } = versions.size
       ? await sb.from('kyc_document_extractions').select('document_id,source_path,extracted,model,content_hash,cache_hit,read_count')
-        .eq('owner_id', profile.id).in('model', [...new Set(versions.values()), env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v4', env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v5', env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v6'])
+        .eq('owner_id', profile.id)
       : { data: [] };
     if (error && profile.status === 'draft') throw Object.assign(new Error('Could not load document checks. Please try again.'), { status: 503 });
     extractions = (data || []).filter(row => versions.get(row.document_id) === row.model);
-    const bankRefresh = documents.filter(doc => doc.kind === 'cheque' && !currentExtraction(doc, extractions) &&
-      (recheckRejected || profile.status === 'draft'));
-    for (const doc of bankRefresh) {
+    const required = new Set(requiredRegistrationDocuments(!!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst')));
+    const documentRefresh = documents.filter(doc => required.has(doc.kind) && Object.hasOwn(rules, doc.kind) && !currentExtraction(doc, extractions) &&
+      ((profile.status === 'draft' && (doc.kind === 'cheque' || (data || []).some(row => row.document_id === doc.id && row.source_path === doc.path))) ||
+        (doc.kind === 'cheque' && recheckRejected)));
+    for (const doc of documentRefresh) {
       try {
         if (!kycExtractionEnabled()) throw Object.assign(new Error('Document reading is disabled. Please contact support.'), { status: 503, code: 'EXTRACTION_DISABLED' });
         extractions.push(await getOrExtractKycDocument(sb, doc, profile));
       } catch (error) {
-        if (profile.status !== 'rejected') throw Object.assign(new Error('Bank proof: ' + (error.status ? error.message : 'Document reading failed. Please retry.')), {
-          status: error.status || 503, code: error.code || 'BANK_EXTRACTION_FAILED',
-          documentKind: 'cheque', retryAfter: error.retryAfter,
+        if (profile.status !== 'rejected') throw Object.assign(new Error(rules[doc.kind].label[0].toUpperCase() + rules[doc.kind].label.slice(1) + ': ' + (error.status ? error.message : 'Document reading failed. Please retry.')), {
+          status: error.status || 503, code: error.code || 'DOCUMENT_EXTRACTION_FAILED',
+          documentKind: doc.kind, retryAfter: error.retryAfter,
         });
       }
     }
