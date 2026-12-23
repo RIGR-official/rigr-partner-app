@@ -15,6 +15,7 @@
   --warn-bg: #fff8e6;
   --sans: "Saira", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif;
   --tab-h: 62px;
+  --topbar-height: calc(46px + env(safe-area-inset-top, 0px));
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
 
@@ -166,7 +167,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: calc(46px + env(safe-area-inset-top, 0px));
+  height: var(--topbar-height);
   padding: 0 .65rem;
   padding-top: env(safe-area-inset-top, 0px);
   transition: transform .24s ease;
@@ -175,6 +176,9 @@ textarea {
 .topbar-hidden {
   transform: translateY(-100%);
 }
+
+.shell { --visible-topbar-height: var(--topbar-height); }
+.shell:has(> .topbar.topbar-hidden) { --visible-topbar-height: env(safe-area-inset-top, 0px); }
 
 .topbar a,
 .topbar button {
@@ -4929,7 +4933,10 @@ label.row:has(input[type=checkbox]:not([role])) {
 .me-page :is(button, a):focus-visible { outline: 3px solid #f47920; outline-offset: 3px; }
 @media (max-width: 899px) {
   .shell:has(.me-page) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  .shell:has(.me-page) > .topbar { flex-shrink: 0; transition: transform .24s ease, margin-bottom .24s ease; }
+  .shell:has(.me-page) > .topbar.topbar-hidden { margin-bottom: calc(env(safe-area-inset-top, 0px) - var(--topbar-height)); }
   .shell:has(.me-page) > main.wrap { flex: 1; min-height: 0; width: 100%; margin-bottom: calc(var(--tab-h) + var(--safe-b) + 1rem); padding-bottom: 1rem; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: none; }
+  .shell:has(.me-page) > main.wrap { overflow-anchor: none; }
   .shell:has(.me-page) > main.wrap::-webkit-scrollbar { display: none; }
 }
 @media (min-width: 900px) {
@@ -4957,7 +4964,7 @@ label.row:has(input[type=checkbox]:not([role])) {
 .legal-toolbar .back-btn { min-height: 40px; padding: .5rem .75rem; font-size: .8125rem; }
 .legal-toolbar > span { color: #59677b; font-size: .8125rem; font-weight: 600; line-height: 1.4; }
 .legal-toolbar > svg { width: 18px; height: 18px; color: #637797; }
-.shell .legal-toolbar { top: calc(46px + env(safe-area-inset-top, 0px)); }
+.shell .legal-toolbar { top: var(--visible-topbar-height); transition: top .24s ease; }
 .legal-document { padding: 1.5rem; border: 1px solid #dce1e8; border-radius: 20px; background: #fff; box-shadow: 0 4px 20px rgb(26 43 74 / 4%); }
 .legal-intro { display: flex; align-items: center; gap: .875rem; margin-bottom: 1.25rem; }
 .legal-intro > div { min-width: 0; }
@@ -4988,6 +4995,9 @@ label.row:has(input[type=checkbox]:not([role])) {
 }
 @media (min-width: 900px) {
   .shell > main.wrap:has(.legal-page) { max-width: 48rem; margin-left: max(200px, calc((100% + 200px - 48rem) / 2)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .topbar, .shell:has(.me-page) > .topbar, .shell .legal-toolbar { transition: none; }
 }
 
 /* Membership Benefits reference layout */
