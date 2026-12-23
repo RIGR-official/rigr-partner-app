@@ -50,7 +50,10 @@ test('an uncertain PAN holder name without corroboration still reports the field
   const uncertain = rows.map(row => row.document_id === 'pan' ? {
     ...row, extracted: { ...row.extracted, holder_name: 'Other Owner', uncertain_fields: ['holder_name'] },
   } : row);
-  const result = await checkVendorRegistration(gstProfile, docs, uncertain, { gstLookup });
+  const corroborated = await checkVendorRegistration(gstProfile, docs, uncertain, { gstLookup });
+  assert.equal(corroborated.decision, 'manual');
+  assert.deepEqual(corroborated.report.reasonCodes, ['PAN_NAME_CONFLICT']);
+  const result = await checkVendorRegistration({ ...gstProfile, representative_name: 'Another Person' }, docs, uncertain, { gstLookup });
   assert.equal(result.decision, 'reject');
   assert.deepEqual(result.reasons, ['The holder name on the PAN card is unreadable, missing or uncertain.']);
 });
@@ -74,17 +77,17 @@ test('the observed sole-proprietor evidence goes to staff on first submission an
   assert.equal(first.report.reviewReason, 'document_evidence');
   assert.equal(first.report.checks.pan_document, 'staff_review_required');
   assert.equal(first.report.checks.bank_holder, 'sole_proprietor_title');
-  assert.equal(first.report.checks.gst_address, 'staff_review_required');
+  assert.equal(first.report.checks.gst_address, 'not_required');
   const rejected = { ...gstProfile, status: 'rejected', reject_reason: combinedRejection };
   const retry = await checkVendorRegistration(rejected, docs, redacted, options);
   assert.equal(retry.decision, 'manual');
   assert.equal(retry.gstin, gstin);
   assert.equal(retry.report.recheckedRejection, true);
   const changedPlot = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 13 Market Road New Delhi' }) };
-  assert.equal((await checkVendorRegistration(rejected, docs, redacted, changedPlot)).report.recheckedRejection, undefined);
-  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPlot)).decision, 'reject');
+  assert.equal((await checkVendorRegistration(rejected, docs, redacted, changedPlot)).report.recheckedRejection, true);
+  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPlot)).decision, 'manual');
   const changedPin = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 12 Market Road New Delhi 110002' }) };
-  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPin)).decision, 'reject');
+  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPin)).decision, 'manual');
 });
 
 test('combined bank titles require the exact verified names and an explicit proprietor label', async () => {
@@ -101,15 +104,15 @@ test('combined bank titles require the exact verified names and an explicit prop
   }
 });
 
-test('GST certificates accept common address abbreviations and reject changed premises', async () => {
+test('GST registry address differences do not block verified identifiers and names', async () => {
   const saved = 'Plot No. 12 / 3, M.G. Rd., Galaxy Bldg, 2nd Flr, Sec-15, Delhi, PIN Code: 110001, India';
   for (const [registry, decision] of [
     ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'approve'],
-    ['Plot 12/4 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'reject'],
-    ['Plot 12-3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'reject'],
-    ['Plot 12/3 M G Road Galaxy Building 3rd Floor Sector 15 Delhi 110001', 'reject'],
-    ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 51 Delhi 110001', 'reject'],
-    ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110002', 'reject'],
+    ['Plot 12/4 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'approve'],
+    ['Plot 12-3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110001', 'approve'],
+    ['Plot 12/3 M G Road Galaxy Building 3rd Floor Sector 15 Delhi 110001', 'approve'],
+    ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 51 Delhi 110001', 'approve'],
+    ['Plot 12/3 M G Road Galaxy Building 2nd Floor Sector 15 Delhi 110002', 'approve'],
   ]) {
     const formatted = rows.map(row => row.document_id === 'gst' ? { ...row, extracted: { ...row.extracted, address: saved } } : row);
     const result = await checkVendorRegistration(gstProfile, docs, formatted, {

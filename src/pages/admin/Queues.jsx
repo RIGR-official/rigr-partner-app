@@ -18,22 +18,31 @@ import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendor
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 
-function DocumentExtractionChecks({ ownerId, documents }) {
+function DocumentExtractionChecks({ ownerId, documents, onChecked, onViewed }) {
   const [results, setResults] = useState(null);
   const [verification, setVerification] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const load = async () => {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); onChecked(undefined);
     try {
       const [extraction, attempts] = await Promise.allSettled([
         db.from('kyc_document_extractions').select({ eq: { owner_id: ownerId } }),
         db.from('vendor_review_attempts').select({ columns: 'id,owner_id,submitted_at,verification_report', eq: { owner_id: ownerId }, order: ['submitted_at', false], limit: 1 }),
       ]);
-      setResults(extraction.status === 'fulfilled' ? extraction.value : null);
+      const rows = extraction.status === 'fulfilled' ? extraction.value : [];
+      const pan = rows.find(row => documents.some(doc => doc.kind === 'pan' && doc.id === row.document_id && doc.path === row.source_path));
+      if (pan && attempts.status === 'fulfilled' && attempts.value[0]?.verification_report?.panRead) {
+        const [second] = await db.from('vendor_pan_reads').select({ eq: { owner_id: ownerId, model: pan.model, content_hash: pan.content_hash } });
+        if (second) pan.second = second;
+      }
+      setResults(rows);
+      if (attempts.status === 'fulfilled') onChecked(attempts.value[0]?.id || null);
+      if (attempts.status === 'fulfilled' && attempts.value[0]) onViewed();
       setVerification(attempts.status === 'fulfilled' ? attempts.value[0]?.verification_report : null);
       if (extraction.status === 'rejected' || attempts.status === 'rejected') setError('Some checks are unavailable. Review the original documents manually.');
     }
+    catch { setError('Could not load verification evidence. Retry before deciding.'); }
     finally { setBusy(false); }
   };
   return <div className="stack small">
@@ -41,6 +50,10 @@ function DocumentExtractionChecks({ ownerId, documents }) {
     {error && <p role="status">{error}</p>}
     {verification && <div className="card">
       <strong>{verification.flow === 'gst' ? 'GST application' : 'Non-GST application'}</strong>
+      {verification.reasonCodes?.map(code => <p key={code}><strong>{code.toLowerCase().replaceAll('_', ' ')}</strong></p>)}
+      {verification.panRead && <p>Additional PAN read · {verification.panRead.replaceAll('_', ' ')}</p>}
+      {Object.entries(verification.comparisons || {}).map(([key, value]) =>
+        <p key={key}>{key.replaceAll('_', ' ')} · {value.replaceAll('_', ' ')}</p>)}
       {verification.previous_issue && <p>Previous correction requested. {verification.previous_issue}</p>}
       {verification.current_issue && <p>Current review issue. {verification.current_issue}</p>}
       {Object.entries(verification.checks || {}).map(([key, status]) =>
@@ -54,6 +67,8 @@ function DocumentExtractionChecks({ ownerId, documents }) {
           <strong>{KYC_LABEL[doc.kind] || doc.kind}</strong>
           {!result ? <p>Not extracted or document replaced — manual review required.</p> : <>
             <p>{result.extracted.readable ? 'Text extracted' : 'Unreadable'} · Manual review required</p>
+            <p>Extraction · {result.model} {result.cache_hit ? '(cached)' : ''}</p>
+            {result.second?.holder_name && <p>Additional PAN reading · {result.second.holder_name}</p>}
             {result.extracted.holder_name && <p>Document holder: {result.extracted.holder_name}</p>}
             {result.extracted.business_name && <p>Business/trade name: {result.extracted.business_name}</p>}
             {result.extracted.pan && <p>PAN: {result.extracted.pan}</p>}
@@ -152,6 +167,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [availableAliases, setAvailableAliases] = useState([]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [rej, setRej] = useState({});
+  const [inspected, setInspected] = useState({});
+  const deciding = useRef(new Set());
   const [confirmAuthority, authorityConfirmation] = useConfirm();
   const [adding, setAdding] = useState(registrationOnly);
   useEffect(() => {
@@ -182,16 +199,34 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const [addStage, setAddStage] = useState('');
   const addingVendor = useRef(false);
   const draftVendor = useRef(null);
-  const approve = async (p) => {
-    if (p.business_type && requiresRepresentativeProof(p.business_type, p.representative_role)) {
-      const confirmed = await confirmAuthority('Confirm signing authority', `Confirm that you have reviewed the uploaded proof and verified that ${p.representative_name} can act for ${p.business_name}.`, 'Approve vendor');
-      if (!confirmed) return;
-    }
-    await db.from('profiles').update({ status: 'approved', role: p.role && p.role !== 'owner' ? p.role : 'vendor', reject_reason: null, rejection_source: null, reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } });
-    await audit(me, 'approve_owner', p.id);
-    notify(p.id, 'Your RIGR account is approved. Welcome!');
+  const finish = async (p, approve) => {
+    const reason = (rej[p.id] || '').trim();
+    if (deciding.current.has(p.id) || (!approve && !reason)) return;
+    deciding.current.add(p.id);
+    try {
+      if (approve && p.business_type && requiresRepresentativeProof(p.business_type, p.representative_role)) {
+        if (!await confirmAuthority('Confirm signing authority', 'Confirm that the uploaded proof authorizes this applicant to act for the business.', 'Continue')) return;
+      }
+      if (db.mode !== 'demo' && !p.created_by && p.business_type && inspected[p.id] !== null) {
+        const attempt = inspected[p.id];
+        if (!attempt) return alertError('Open verification checks before deciding.');
+        if (approve && !await confirmAuthority('Verify originals', 'Confirm that you checked the original documents, PAN and GST linkage, account ownership and resolved all flagged or missing checks.', 'Approve vendor')) return;
+        await db.rpc('finish_vendor_review', { p_owner: p.id, p_attempt: attempt, p_approve: approve,
+          p_note: reason || 'Original documents and required links verified by staff.' });
+      } else {
+        const [saved] = await db.from('profiles').update({
+          status: approve ? 'approved' : 'rejected', role: approve && p.role === 'owner' ? 'vendor' : p.role,
+          reject_reason: approve ? null : reason, rejection_source: approve ? null : 'admin',
+          reviewed_by: me.id, reviewed_at: new Date().toISOString(),
+        }, { eq: { id: p.id, status: 'pending' } });
+        if (!saved) return reload();
+      }
+      await audit(me, approve ? 'approve_owner' : 'reject_owner', p.id);
+      notify(p.id, approve ? 'Your RIGR account is approved. Welcome!' : 'Your RIGR account needs changes. Please open the app.');
+      reload();
+    } catch (error) { alertError(error.message); }
+    finally { deciding.current.delete(p.id); }
   };
-  const reject = async (p) => { const why = (rej[p.id] || '').trim(); if (!why) return; await db.from('profiles').update({ status: 'rejected', reject_reason: why, rejection_source: 'admin', reviewed_by: me.id, reviewed_at: new Date().toISOString() }, { eq: { id: p.id } }); await audit(me, 'reject_owner', p.id); notify(p.id, 'Your RIGR account needs changes. Please open the app.'); };
   const addVendor = async (e) => {
     e.preventDefault();
     if (addingVendor.current) return;
@@ -336,10 +371,10 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
             <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
             {businessType && <p className="small">{businessType.label} · {p.representative_name} · {p.representative_role === 'principal' ? businessType.role : 'Authorized representative'}</p>}
             {authorityRequired && <div className="row wrap-r small"><button type="button" className="btn small" disabled={!authority} onClick={() => openDoc('owner-docs', authority.path)}>Signing authority proof</button><span>{businessType.proof}</span></div>}
-            <DocumentExtractionChecks ownerId={p.id} documents={mine.filter(doc => doc.kind !== 'authority')} />
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => approve(p)}>Approve</button>
-              <input aria-label="Reason" placeholder="Reason if sending back" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
-              <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => reject(p)}>Send back</button></div>
+            <DocumentExtractionChecks key={p.registration_attempts} onViewed={() => audit(me, 'view_verification_checks', p.id)} onChecked={id => setInspected(old => ({ ...old, [p.id]: id }))} ownerId={p.id} documents={mine.filter(doc => doc.kind !== 'authority')} />
+            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => finish(p, true)}>Approve</button>
+              <input aria-label="Reason" maxLength={500} placeholder="Review note or reason for correction" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
+              <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>Send back</button></div>
           </article>
         );
       })}

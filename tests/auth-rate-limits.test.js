@@ -31,8 +31,9 @@ test('registration has an hourly limit and OTP sends use a separate 30-second co
     if (pathname === '/rest/v1/rpc/rigr_session_deadline') return Response.json('2099-01-01T00:00:00Z');
     if (pathname === '/rest/v1/profiles') return Response.json([{
       id: ownerId, role: 'owner', status: 'rejected', pan: 'AAAPR5055K',
-      business_type: 'proprietor', representative_role: 'principal', representative_name: 'Example Applicant',
+      business_name: 'Example Services', business_type: 'proprietor', representative_role: 'principal', representative_name: 'Example Applicant',
     }]);
+    if (pathname === '/rest/v1/kyc_document_extractions') return Response.json([]);
     if (pathname === '/rest/v1/kyc_documents') return Response.json(['pan','cheque','address'].map(kind => ({ id: kind, kind, path: kind })));
     if (pathname === '/rest/v1/rpc/decide_vendor_registration') {
       assert.equal(body.p_owner, ownerId);

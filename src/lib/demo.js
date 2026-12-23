@@ -511,7 +511,10 @@ export const demo = {
       save(d); emit('profiles'); emit('admin_users');
       return { ok: true, id, email, role };
     }
+    if (name === 'extract-kyc') return { status: 'saved' };
     if (name === 'verify-kyc') {
+      if (body?.statusOnly) return { status: d.profiles.find(x => x.id === me)?.status, reviewReasons: ['Our team needs to review your documents before approval.'] };
+      if (body?.prepare) return { started: true };
       const p = d.profiles.find((x) => x.id === me);
       const docs = (d.kyc_documents || []).filter((x) => x.owner_id === me);
       if (!p || !p.business_name?.trim() || docs.length === 0) throw new Error('Please provide valid business details and upload your documents.');

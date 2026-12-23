@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { POST } from '../server/routes/verify-kyc.js';
+import { gstChecksum } from '../src/lib/validate.js';
+import { kycExtractionVersion } from '../server/_kycExtraction.js';
 import { registrationSnapshot } from '../server/_vendorVerification.js';
 
-test('vendor verification records one correction and routes the same application to staff on retry', { skip: !process.env.RIGR_PGLITE_MODULE }, async () => {
-  const { PGlite } = await import(pathToFileURL(process.env.RIGR_PGLITE_MODULE).href);
+test('vendor verification records one correction and routes the same application to staff on retry', async t => {
+  const { PGlite } = await import(process.env.RIGR_PGLITE_MODULE ? pathToFileURL(process.env.RIGR_PGLITE_MODULE).href : '@electric-sql/pglite');
   const db = new PGlite();
   try {
     await db.exec(`create schema auth;
@@ -198,5 +201,131 @@ test('vendor verification records one correction and routes the same application
     assert.equal((await decide(bankRejected, bankSnapshot, 'manual', [], companyGst, bankRecheck)).mode, 'changed');
     assert.equal((await decide(bankRejected, bankSnapshot, 'manual', [], staleBank.gstin, bankRecheck)).mode, 'manual');
     assert.equal((await db.query('select status from profiles where id=$1', [staleBank.profile.id])).rows[0].status, 'pending');
+    await db.exec(await readFile(new URL('../supabase/migrations/20261219140000_kyc_document_extraction.sql', import.meta.url), 'utf8'));
+    const migration = await readFile(new URL('../supabase/migrations/20261222140000_vendor_name_review.sql', import.meta.url), 'utf8');
+    await db.exec(migration);
+    await db.exec(migration);
+    // Exercise the HTTP handler, real comparison rules, and real decision RPC together.
+    // Only the Supabase transport and external registry are simulated.
+    await t.test('R3 A24 A25 A30 A32 API to SQL and stale extraction guard', async t => {
+      const item = await proprietor('919100000044','AAAPR5071K');
+      const { id, pan } = item.profile;
+      const gstin = item.gstin.slice(0,14) + gstChecksum(item.gstin);
+      await db.query('update profiles set gstin=null where id=$1',[id]);
+      const fields = {
+        pan: { document_type: 'pan', pan, holder_name: 'Owner Test' },
+        gst: { document_type: 'gst', gstin, address: '12 Test Road' },
+        cheque: { document_type: 'bank', holder_name: 'Business SOL PROP Test Owner', account_number: '0011223344', ifsc: 'TEST0001234' },
+      };
+      for (const doc of item.docs) {
+        const insert = path => db.query('insert into kyc_document_extractions(document_id,owner_id,source_path,content_hash,model,extracted,checks) values($1,$2,$3,$4,$5,$6,$7)',
+          [doc.id, id, path, 'fixture', kycExtractionVersion(doc.kind),
+            { ...fields[doc.kind], readable: true, visual_issues: [], uncertain_fields: [] }, {}]);
+        await assert.rejects(insert(doc.path + '-stale'),/Document changed/);
+        await insert(doc.path);
+      }
+      Object.assign(process.env, { SUPABASE_URL: 'https://fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fake',
+        GSTINAPI_KEY: 'fixture', KYC_PAN_REREAD: 'false', KYC_NAME_ROUTING: 'true' });
+      let lookups = 0, commits = 0;
+      t.mock.method(globalThis, 'fetch', async (url, options) => {
+        const { pathname, hostname, searchParams } = new URL(url);
+        if (pathname === '/auth/v1/user') return Response.json({ id });
+        if (pathname.endsWith('/rigr_session_deadline')) return Response.json('2099-01-01T00:00:00Z');
+        if (pathname.endsWith('/profiles')) return Response.json((await db.query('select * from profiles where id=$1',[id])).rows);
+        if (pathname.endsWith('/kyc_documents')) return Response.json(item.docs);
+        if (pathname.endsWith('/kyc_document_extractions')) return Response.json((await db.query('select * from kyc_document_extractions where owner_id=$1',[id])).rows);
+        if (pathname.endsWith('/vendor_gst_prechecks')) {
+          if (options.method === 'GET') {
+            assert.match(searchParams.get('expires_at'),/^gt[.]/);
+            return Response.json([{ result: { status: 'active' } }]);
+          }
+          return Response.json([]);
+        }
+        if (hostname === 'www.gstinapi.in') {
+          lookups++;
+          return Response.json({ success: true, data: { gstin, legal_name: 'Test Owner', trade_name: 'Business', status: 'Active', address: '12 Test Road' } });
+        }
+        if (pathname.endsWith('/decide_vendor_registration')) {
+          commits++;
+          const body = JSON.parse(options.body);
+          assert.equal(body.p_owner,id);
+          assert.deepEqual(body.p_report.reasonCodes,['PAN_NAME_CONFLICT']);
+          return Response.json(await decide(item.profile, body.p_snapshot, body.p_decision, body.p_reasons, body.p_gstin, body.p_report));
+        }
+        throw new Error('Unexpected request to ' + pathname);
+      });
+      const claims = Buffer.from(JSON.stringify({ sub: id, session_id: id })).toString('base64url');
+      const call = () => POST(new Request('https://fixture.invalid/api/verify-kyc', { method:'POST',
+        headers: { authorization: 'Bearer e30.' + claims + '.signature' }, body: JSON.stringify({ decision: 'approve' }) }));
+      assert.deepEqual(await (await call()).json(), { approved: false, pending: true, review: 'manual', nameReview: true });
+      assert.equal((await (await call()).json()).pending, true);
+      assert.equal(lookups, 1);
+      assert.equal(commits, 1);
+      assert.deepEqual((await db.query('select status,gstin from profiles where id=$1',[id])).rows[0], { status: 'pending', gstin });
+      assert.equal((await db.query('select * from notifications where user_id=$1',[id])).rows.length, 0);
+    });
+    await db.exec(await readFile(new URL('../supabase/migrations/20261222141000_bank_account_uncertainty_review.sql', import.meta.url), 'utf8'));
+    const uncertainBank = await proprietor('919100000055','AAAPR5085K');
+    const accountReport = { schemaVersion: 2, reviewReason: 'document_evidence',
+      reasonCodes: ['BANK_ACCOUNT_UNCERTAIN'], checks: { gst: 'active', cheque_document: 'staff_review_required' } };
+    assert.equal((await decide(uncertainBank.profile,uncertainBank.snapshot,'approve',[],uncertainBank.gstin,accountReport)).mode,'changed');
+    assert.equal((await decide(uncertainBank.profile,uncertainBank.snapshot,'manual',[],uncertainBank.gstin,accountReport)).mode,'manual');
+    await db.exec(await readFile(new URL('../supabase/migrations/20261222143000_gst_registry_without_address_gate.sql', import.meta.url), 'utf8'));
+    const addressOnly = await proprietor('919100000056','AAAPR5086K');
+    const held = { schemaVersion: 2, reviewReason: 'document_evidence', reasonCodes: ['ADDRESS_REVIEW'],
+      checks: { gst: 'active', gst_address: 'staff_review_required' } };
+    assert.equal((await decide(addressOnly.profile,addressOnly.snapshot,'manual',[],addressOnly.gstin,held)).mode,'manual');
+    const pendingAddress = {...addressOnly.profile,status:'pending'};
+    const pendingSnapshot = registrationSnapshot(pendingAddress,addressOnly.docs);
+    const addressAttempt = (await db.query('select id from vendor_review_attempts where owner_id=$1',[pendingAddress.id])).rows[0].id;
+    const verified = { schemaVersion:2, policyVersion:'names-v3-gst-registry', recheckedAddressAttempt:addressAttempt, reasonCodes:[],
+      checks: { gst:'active',gst_address:'not_required',pan_document:'readable',gst_document:'readable',cheque_document:'readable' } };
+    assert.equal((await decide(pendingAddress,pendingSnapshot,'approve',[],addressOnly.gstin,{})).mode,'pending');
+    assert.equal((await decide(pendingAddress,pendingSnapshot,'approve',[],addressOnly.gstin,{...verified,recheckedAddressAttempt:pendingAddress.id})).mode,'pending');
+    assert.equal((await decide(pendingAddress,pendingSnapshot,'approve',[],addressOnly.gstin,verified)).mode,'approved');
+    assert.equal((await decide(pendingAddress,pendingSnapshot,'approve',[],addressOnly.gstin,verified)).mode,'approved');
+    assert.equal((await db.query("select * from notifications where user_id=$1 and kind='registration_approved'",[pendingAddress.id])).rows.length,1);
+    const nameReport = { schemaVersion: 2, reviewReason: 'document_evidence', checks: { gst: 'active' }, reasonCodes: ['PAN_NAME_CONFLICT'] };
+    const case1 = await proprietor('919100000013', 'AAAPR5059K');
+    assert.equal((await decide(case1.profile, case1.snapshot, 'approve', [], case1.gstin, nameReport)).mode, 'changed');
+    const race = await Promise.all([1, 2].map(() => decide(case1.profile, case1.snapshot, 'manual', [], case1.gstin, nameReport)));
+    assert.deepEqual(race.map(r => r.mode).sort(), ['manual','pending'], 'A30 concurrent decisions');
+    assert.equal((await db.query('select * from vendor_review_attempts where owner_id=$1',[case1.profile.id])).rows.length, 1);
+    assert.equal((await db.query('select * from notifications where user_id=$1',[case1.profile.id])).rows.length, 0);
+    const pair = ['The applicant name differs from the proprietor’s PAN name.', 'The PAN holder name differs from the GST legal name.'];
+    for (const [index, errors] of [pair, [...pair, legacyReasons[2]], [...pair,'Independent issue.'], ['Unrecognized reason.']].entries()) {
+      const item = await proprietor('91910000002' + index, 'AAAPR506' + index + 'K');
+      await decide(item.profile, item.snapshot, 'reject', errors);
+      const saved = { ...item.profile, status: 'rejected' };
+      const snapshot = registrationSnapshot(saved, item.docs);
+      assert.equal((await decide(saved, snapshot, 'manual')).mode, 'unchanged');
+      const request = () => decide(saved, snapshot, 'manual', [], null, { requestNameReview: true });
+      assert.equal((await request()).mode, index < 2 ? 'manual' : 'unchanged', 'A27/A28 exact automated rejection only');
+      if (index < 2) assert.equal((await request()).mode, 'pending');
+    }
+    const worker = await proprietor('919100000030', 'AAAPR5070K');
+    await decide(worker.profile, worker.snapshot, 'retry');
+    await db.query("update vendor_verification_retries set attempts=4,retry_at=now() where owner_id=$1",[worker.profile.id]);
+    assert.equal((await decide(worker.profile, worker.snapshot, 'retry')).mode, 'exhausted');
+    assert.equal((await db.query("select * from claim_vendor_verification_retries(10) where owner_id=$1",[worker.profile.id])).rows.length,0);
+    const duplicate = await proprietor('919100000031', 'AAAPR5059K');
+    assert.equal((await decide(duplicate.profile, duplicate.snapshot, 'manual', [], duplicate.gstin, nameReport)).mode, 'rejected', 'A14 duplicate');
+    const owner = case1.profile.id;
+    const attempt = (await db.query('select id from vendor_review_attempts where owner_id=$1',[owner])).rows[0].id;
+    const finish = id => db.query("select finish_vendor_review($1,$2,false,'Review the original card')",[owner,id]);
+    await assert.rejects(finish(attempt), /Staff access required/);
+    await db.query("select set_config('test.uid',$1,false)",[worker.profile.id]);
+    await db.exec('create or replace function public.is_staff(text[]) returns boolean language sql as $$ select true $$');
+    const pending = (await db.query("select owner_id,id from vendor_review_attempts where verification_report->'reasonCodes' ? 'LEGACY_NAME_REVIEW' limit 1")).rows[0];
+    await db.query("select finish_vendor_review($1,$2,true,'Originals checked')", [pending.owner_id,pending.id]);
+    assert.equal((await db.query('select status from profiles where id=$1',[pending.owner_id])).rows[0].status,'approved');
+    await assert.rejects(finish(owner), /Refresh the review/);
+    await db.query("update profiles set representative_name='Other' where id=$1",[owner]);
+    await assert.rejects(finish(attempt), /Application changed/);
+    await db.query("update profiles set representative_name='Test Owner' where id=$1",[owner]);
+    await finish(attempt);
+    await assert.rejects(finish(attempt), /no longer pending/);
+    assert.equal((await decide(case1.profile, { ...case1.snapshot, status: 'rejected' }, 'manual', [], null,
+      { requestNameReview: true })).mode, 'unchanged', 'A28 staff correction is final for unchanged inputs');
   } finally { await db.close(); }
 });

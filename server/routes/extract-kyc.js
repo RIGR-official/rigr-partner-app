@@ -17,8 +17,9 @@ export async function POST(req) {
     if (error) return fail(503, 'Could not load the uploaded document.');
     if (!doc || !doc.path.startsWith(`${ctx.user.id}/`) || doc.path.includes('..')) return fail(404, 'Document not found.');
     if (doc.kind === 'authority') return fail(400, 'RIGR staff review signing authority documents.');
-    await getOrExtractKycDocument(sb, doc, ctx.profile);
-    return json({ enabled: true, status: 'processed' });
+    const { extracted } = await getOrExtractKycDocument(sb, doc, ctx.profile);
+    const replacement = !extracted.readable || extracted.visual_issues.length > 0;
+    return json({ enabled: true, status: replacement ? 'needs_replacement' : 'processed' });
   } catch (error) {
     return fail(error.status || 503, error.status ? error.message : 'Document extraction is temporarily unavailable.');
   }

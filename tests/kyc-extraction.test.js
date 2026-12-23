@@ -12,7 +12,7 @@ const extracted = {
   date_of_birth: null, uncertain_fields: [], visual_issues: [],
 };
 const pdf = Buffer.from('%PDF-1.7\nfixture');
-const output = value => Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(value) }] }] });
+const output = value => Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(value.document_type === 'pan' && !Object.hasOwn(value, 'pan_holder_lines') ? { ...value, pan_holder_lines: [value.holder_name], pan_holder_certain: true } : value) }] }] });
 
 test('PAN holder and trade name are separate; matching numbers never imply verified identity', () => {
   const result = crossCheckDocument(extracted, 'pan', { pan, business_name: 'Different Trade Name' });
@@ -257,7 +257,7 @@ test('resubmission refreshes a stale bank PDF and sends the recovered evidence t
       const entries = docs.map(doc => ({
         document_id: doc.id,
         source_path: doc.path,
-        model: kycExtractionVersion(),
+        model: doc.kind === 'cheque' ? 'gpt-5.4-mini:registration-bank-v5' : kycExtractionVersion(doc.kind),
         extracted: doc.kind === 'cheque' ? staleBank : doc.kind === 'pan' ? extracted
           : { ...extracted, document_type: 'electricity_bill', pan: null, address: '12 Test Road' },
       }));
@@ -289,4 +289,31 @@ test('resubmission refreshes a stale bank PDF and sends the recovered evidence t
   assert.equal(providerCalls, 2);
   assert.equal(saved.model, kycExtractionVersion('cheque'));
   assert.equal(saved.extracted.ifsc, 'TEST0001234');
+});
+
+
+test('PAN holder block excludes parent block and preserves full wrapped holder names', async t => {
+  process.env.OPENAI_API_KEY = 'fixture';
+  let lines, certain;
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const request = JSON.parse(options.body);
+    assert.match(request.instructions, /older unlabelled personal PAN/);
+    assert.match(request.instructions, /next separate name block/);
+    assert.match(request.instructions, /Never take just the first word/);
+    assert.ok(request.text.format.schema.required.includes('pan_holder_lines'));
+    return output({ ...extracted, holder_name: 'Test Owner Parent Person',
+      uncertain_fields: ['holder_name'], pan_holder_lines: lines, pan_holder_certain: certain });
+  });
+  for (const item of [
+    { lines: ['Test Owner'], certain: true, expected: 'Test Owner', uncertain: false },
+    { lines: ['Test Kumar', 'Owner'], certain: true, expected: 'Test Kumar Owner', uncertain: false },
+    { lines: [], certain: false, expected: null, uncertain: true },
+  ]) {
+    lines = item.lines; certain = item.certain;
+    const result = await extractKycDocument(pdf, 'pan');
+    assert.equal(result.holder_name, item.expected);
+    assert.equal(result.uncertain_fields.includes('holder_name'), item.uncertain);
+    assert.ok(!JSON.stringify(result).includes('Parent Person'));
+    assert.equal(Object.hasOwn(result,'pan_holder_lines'),false);
+  }
 });
