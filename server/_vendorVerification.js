@@ -139,8 +139,10 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   const reviewed = documents.filter(doc => Object.hasOwn(rules, doc.kind) && !(hasGst && doc.kind === 'address')).map(doc => ({
     kind: doc.kind, extraction: currentExtraction(doc, extractions),
   }));
-  const unchecked = reviewed.some(doc => !Array.isArray(doc.extraction?.visual_issues));
-  if (unchecked) return { decision: 'document_checks_unavailable', report };
+  const unchecked = reviewed.filter(doc => !Array.isArray(doc.extraction?.visual_issues));
+  if (unchecked.length) return { decision: 'document_checks_unavailable', report,
+    reason: 'Document checks are temporarily unavailable for ' + unchecked.map(doc => rules[doc.kind].label).join(', ') +
+      '. No completed extraction is saved for the current upload. Retry the document check. Your uploads are saved.' };
   const reasons = [];
   const first = kind => reviewed.find(doc => doc.kind === kind)?.extraction;
   const pan = identifier(profile.pan);
@@ -367,12 +369,16 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
     if (error && profile.status === 'draft') throw Object.assign(new Error('Could not load document checks. Please try again.'), { status: 503 });
     extractions = (data || []).filter(row => versions.get(row.document_id) === row.model);
     const bankRefresh = documents.filter(doc => doc.kind === 'cheque' && !currentExtraction(doc, extractions) &&
-      (recheckRejected || (profile.status === 'draft' && currentExtraction(doc, data || []))));
+      (recheckRejected || profile.status === 'draft'));
     for (const doc of bankRefresh) {
       try {
-        if (kycExtractionEnabled()) extractions.push(await getOrExtractKycDocument(sb, doc, profile));
+        if (!kycExtractionEnabled()) throw Object.assign(new Error('Document reading is disabled. Please contact support.'), { status: 503, code: 'EXTRACTION_DISABLED' });
+        extractions.push(await getOrExtractKycDocument(sb, doc, profile));
       } catch (error) {
-        if (profile.status !== 'rejected') throw error;
+        if (profile.status !== 'rejected') throw Object.assign(new Error('Bank proof: ' + (error.status ? error.message : 'Document reading failed. Please retry.')), {
+          status: error.status || 503, code: error.code || 'BANK_EXTRACTION_FAILED',
+          documentKind: 'cheque', retryAfter: error.retryAfter,
+        });
       }
     }
   }

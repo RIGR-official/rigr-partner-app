@@ -49,6 +49,10 @@ Apply 20261222141000_bank_account_uncertainty_review.sql before running this bac
 - Compare synthetic cases R1–R6 with the historical outcomes in the [PRD](vendor-registration-name-verification-prd.md). For shadow checks call checkVendorRegistration with isolated fixtures and a supplied registry lookup. It performs no writes. Avoid replaying production submissions through the committing API.
 - Before expansion, check staff queue capacity and compare per-policy outcome counts, repeat rejections, staff decisions, review age and second-read counts in restricted verification reports. Investigate any disputed auto-approval, repeated notification or stale decision before expanding. Keep raw evidence out of logs. Do not remove tables or previous attempts when pausing.
 
+## Extraction recovery and errors
+
+Upload cards retain the safe extraction error message. Provider request limits, authentication errors, timeouts, unavailable services and invalid responses have distinct codes. Raw provider bodies, document text and credentials are excluded from responses and logs. A failed bank upload check is retried once by the final submission endpoint if its extraction is missing or stale. Requests for the same owner, document, path and version share one in-process extraction job. Cached results avoid subsequent model calls. Quota failures preserve HTTP 429, and provider Retry-After is forwarded when available. Other failed document checks stop submission with their specific error. No automatic retry loop runs in the browser.
+
 ## Regression checks
 
 Run npm test and npm run test:registration-ui. The latter uses installed Edge by default. Set RIGR_BROWSER to a Playwright channel such as chrome for another installed browser. The browser harness blocks external requests. The vendor database test uses the installed PGlite package automatically. The other optional database suites use RIGR_PGLITE_MODULE pointing to node_modules/@electric-sql/pglite/dist/index.js as an absolute path.

@@ -46,6 +46,12 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
           : kind === 'result-pending' ? { status: 'pending', reviewReasons: ['We could not confidently read every account-number digit. Our team will check the bank proof.'] }
           : { status: kind === 'legacy' || kind === 'conflict' ? 'pending' : 'approved',
               reviewReasons: ['Our team will check the name on your PAN against your other documents.'] };
+        if (name === 'extract-kyc' && ((kind === 'pan-failure' && args.documentId === 'pan') ||
+            (['bank-recovery','bank-limit'].includes(kind) && args.documentId === 'cheque'))) {
+          throw Object.assign(new Error(kind === 'pan-failure' ? 'Document reading timed out.' :
+            kind === 'bank-limit' ? 'Too many document checks. Please retry later.' : 'Document-reading service unavailable.'),
+            { status: kind === 'bank-limit' ? 429 : 503 });
+        }
         if (name === 'extract-kyc') return { status: 'processed' };
         if (name === 'verify-kyc' && !args.prepare) {
           if (kind === 'conflict' || rejected) return { pending: true, nameReview: !rejected };
@@ -74,7 +80,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
     await page.route('**/*', route => route.request().isNavigationRequest()
       ? route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }) : route.abort());
     const button = name => page.getByRole('button', { name, exact: true });
-    for (const kind of ['legacy','retry','conflict','clean','staff','result-pending','result-rejected','result-approved','company','llp','partnership']) {
+    for (const kind of ['legacy','retry','conflict','clean','staff','result-pending','result-rejected','result-approved','company','llp','partnership','bank-recovery','pan-failure','bank-limit']) {
       await page.goto('http://fixture.invalid/' + kind + '#' + kind);
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
       if (kind.startsWith('result-')) {
@@ -107,6 +113,12 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       await button('Continue').click();
       await page.getByText(/Test Owner · (Proprietor|Director|Designated partner|Partner)/).waitFor();
       await button(kind === 'legacy' ? 'Request staff review' : kind === 'retry' ? 'Retry verification' : 'Submit').click();
+      if (['pan-failure','bank-limit'].includes(kind)) {
+        await page.getByRole('alert').filter({ hasText: kind === 'pan-failure' ? 'Document reading timed out.' : 'Too many document checks.' }).waitFor();
+        const calls = await page.evaluate(() => window.calls);
+        assert.equal(calls.filter(([name,args]) => name === 'verify-kyc' && !args.prepare && !args.statusOnly).length,0);
+        continue;
+      }
       await page.getByText(kind === 'legacy' ? /submitted successfully/ : kind === 'conflict' ? /check the name on your PAN/ : 'Registration approved').waitFor();
       const calls = await page.evaluate(() => window.calls);
       assert.equal(calls.filter(([name]) => name === 'extract-kyc').length, kind === 'legacy' ? 0 : ['company','llp','partnership'].includes(kind) ? 4 : 3);

@@ -100,7 +100,7 @@ const bankSchema = {
   },
 };
 
-const fail = message => Object.assign(new Error(message), { status: 503 });
+const fail = (message, code = 'EXTRACTION_FAILED') => Object.assign(new Error(message), { status: 503, code });
 export const kycExtractionEnabled = () => env('KYC_EXTRACTION_ENABLED') === 'true';
 export const extractionHash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const failedKycDocument = issue => ({
@@ -138,17 +138,25 @@ async function requestExtraction(key, content, kind, instructions, format) {
         text: { format: { type: 'json_schema', strict: true, ...format } },
       }),
     });
-    if (!response.ok) throw fail('Document extraction is temporarily unavailable. Please retry.');
+    if (!response.ok) {
+      if (response.status === 429) throw Object.assign(fail('The document-reading service has reached its request limit. Please retry later.', 'EXTRACTION_PROVIDER_LIMIT'),
+        { status: 429, retryAfter: Math.min(3600, Math.max(1, Number(response.headers.get('retry-after')) || 60)) });
+      if ([401,403].includes(response.status)) throw fail('The document-reading service could not authenticate. Please contact support.', 'EXTRACTION_PROVIDER_AUTH');
+      if (response.status === 400) throw fail('The document-reading service could not process this document request. Please contact support.', 'EXTRACTION_PROVIDER_REQUEST');
+      throw fail('The document-reading service is unavailable. Please retry shortly.', 'EXTRACTION_PROVIDER_UNAVAILABLE');
+    }
     const result = await response.json();
-    if (result.status !== 'completed') throw fail('Document extraction did not complete. Please retry.');
+    if (result.status !== 'completed') throw fail('Document reading did not complete. Please retry.', 'EXTRACTION_INCOMPLETE');
     const contents = (result.output || []).flatMap(item => item.content || []);
-    if (contents.some(item => item.type === 'refusal')) throw fail('This document needs manual review.');
+    if (contents.some(item => item.type === 'refusal')) throw fail('The document-reading service could not read this file. Please provide another clear copy.', 'EXTRACTION_REFUSED');
     const text = contents.filter(item => item.type === 'output_text').map(item => item.text).join('');
     return JSON.parse(text);
   } catch (error) {
     // Provider bodies, OCR fields and document bytes must never reach logs.
     if (error.status) throw error;
-    throw fail('Document extraction is temporarily unavailable. Please retry.');
+    if (['TimeoutError','AbortError'].includes(error.name)) throw fail('Document reading timed out. Please retry.', 'EXTRACTION_TIMEOUT');
+    if (error instanceof SyntaxError) throw fail('The document-reading service returned an incomplete or invalid response. Please retry.', 'EXTRACTION_INVALID_RESPONSE');
+    throw fail('Could not connect to the document-reading service. Please retry.', 'EXTRACTION_CONNECTION');
   }
 }
 

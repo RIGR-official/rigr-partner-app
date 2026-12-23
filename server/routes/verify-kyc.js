@@ -36,7 +36,7 @@ export async function POST(req) {
     if (!throttle(`registration-review:${user.id}`, 5, 3600e3)) return fail(429, 'Too many review submissions. Please try again later.');
 
     const result = await submitVendorVerification(sbAdmin(), profile, null, requestNameReview === true);
-    if (result.mode === 'document_checks_unavailable') return fail(503, 'Document checks are temporarily unavailable. Your uploads are saved.');
+    if (result.mode === 'document_checks_unavailable') return fail(503, result.reason || 'Document checks are temporarily unavailable. Your uploads are saved.');
     if (result.mode === 'invalid_file_size') return fail(400, 'A saved document is missing or exceeds 1 MB.');
     if (result.mode === 'unchanged') return fail(409, requestNameReview
       ? 'We could not reopen this decision. Check your details or contact support for help.'
@@ -57,6 +57,8 @@ export async function POST(req) {
     return fail(403, 'This application cannot be submitted right now.');
   } catch (error) {
     console.error('Registration verification failed', { status: error.status, code: error.code });
-    return fail(error.status || 500, error.status ? error.message : 'Could not submit your application. Please try again.');
+    return json({ error: error.status ? error.message : 'Could not submit your application. Please try again.',
+      code: error.code, document_kind: error.documentKind, retry_after: error.retryAfter },
+      error.status || 500, error.retryAfter ? { 'retry-after': String(error.retryAfter) } : {});
   }
 }

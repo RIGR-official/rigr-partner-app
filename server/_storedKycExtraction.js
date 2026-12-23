@@ -1,9 +1,21 @@
 import { MAX_REGISTRATION_DOCUMENT_BYTES } from '../shared/registrationDocuments.js';
 import { crossCheckDocument, documentMime, extractKycDocument, extractionHash, readPanName, failedKycDocument, kycExtractionVersion } from './_kycExtraction.js';
 
-const failure = (status, message) => Object.assign(new Error(message), { status });
+const failure = (status, message, code = 'EXTRACTION_STORAGE') => Object.assign(new Error(message), { status, code });
 
-export async function getOrExtractKycDocument(sb, doc, profile) {
+const runningExtractions = new Map();
+export function getOrExtractKycDocument(sb, doc, profile) {
+  const key = JSON.stringify([profile.id, doc?.id, doc?.path, kycExtractionVersion(doc?.kind)]);
+  if (runningExtractions.has(key)) return runningExtractions.get(key);
+  const job = extractStoredKycDocument(sb, doc, profile).catch(error => {
+    console.error('KYC extraction failed', { kind: doc?.kind, status: error.status, code: error.code || 'EXTRACTION_STORAGE' });
+    throw error;
+  }).finally(() => runningExtractions.delete(key));
+  runningExtractions.set(key, job);
+  return job;
+}
+
+async function extractStoredKycDocument(sb, doc, profile) {
   const owner = profile.id;
   if (!doc?.path.startsWith(owner + '/') || doc.path.includes('..')) throw failure(404, 'Document not found.');
   const { data: file, error: downloadError } = await sb.storage.from('owner-docs').download(doc.path);
@@ -23,7 +35,7 @@ export async function getOrExtractKycDocument(sb, doc, profile) {
   if (!extracted) {
     const { data: reserved, error: reserveError } = await sb.rpc('reserve_kyc_extraction', { p_owner: owner, p_document: doc.id });
     if (reserveError) throw failure(503, 'Could not check the document extraction limit.');
-    if (!reserved) throw failure(429, 'Too many document checks. Please try again later.');
+    if (!reserved) throw failure(429, 'Too many document checks. Please try again later.', 'EXTRACTION_ACCOUNT_LIMIT');
     extracted = await extractKycDocument(bytes, doc.kind);
   }
   const { data: current, error: changed } = await sb.from('kyc_documents')

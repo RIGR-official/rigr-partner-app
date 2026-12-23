@@ -265,7 +265,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     const job = db.callFn('extract-kyc', { documentId: doc.id }).then(result => {
       mark(result.status === 'needs_replacement' ? 'Needs replacement' : result.status === 'saved' ? 'Saved' : 'Ready for verification');
       if (doc.kind === 'gst' && !f.gstin.trim()) prepareGst();
-    }).catch(() => { mark('Check temporarily unavailable'); extractionJobs.current.delete(doc.path); });
+      return { ok: true };
+    }).catch(error => {
+      mark(error.message || 'Document reading failed. Please retry.');
+      return { ok: false, error };
+    });
     extractionJobs.current.set(doc.path, job);
     return job;
   };
@@ -342,7 +346,15 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         setProgress('Checking your documents…');
         const documents = await db.from('kyc_documents').select({ eq: { owner_id: ownerId } });
         for (let index = 0; index < documents.length; index += 2) {
-          await Promise.all(documents.slice(index, index + 2).map(startExtraction));
+          const group = documents.slice(index, index + 2);
+          const results = await Promise.all(group.map(startExtraction));
+          for (const [i, result] of results.entries()) {
+            if (result?.ok === false && (group[i].kind !== 'cheque' || result.error.status === 429)) {
+              extractionJobs.current.delete(group[i].path);
+              const label = [...DOCS, ['authority','Signing authority proof']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
+              throw new Error(label + ': ' + result.error.message);
+            }
+          }
         }
         await gstPreparation.current;
       }
