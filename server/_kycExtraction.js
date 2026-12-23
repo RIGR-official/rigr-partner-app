@@ -4,7 +4,7 @@ import { MAX_REGISTRATION_DOCUMENT_BYTES } from '../shared/registrationDocuments
 
 const fields = ['pan', 'gstin', 'holder_name', 'business_name', 'account_number', 'ifsc', 'address', 'pincode', 'date_of_birth'];
 const types = ['pan', 'gst', 'bank', 'rent_agreement', 'electricity_bill', 'msme', 'authorization', 'other', 'unreadable'];
-const visualIssues = ['unreadable', 'missing_or_extra_page', 'covered_fields', 'visible_tampering', 'sample_document', 'unverified_digital_original', 'file_too_large', 'unsupported_file'];
+const visualIssues = ['unreadable', 'missing_or_extra_page', 'covered_fields', 'visible_tampering', 'sample_document', 'file_too_large', 'unsupported_file'];
 export const kycExtractionVersion = kind => `${env('OPENAI_KYC_MODEL', 'gpt-5.4-mini')}:${kind === 'cheque' ? 'registration-bank-v7' : kind === 'pan' ? 'registration-pan-v4' : kind === 'authority' ? 'registration-authority-v1' : 'registration-v3'}`;
 const extractionInstructions = `
 You extract evidence from Indian business documents for RIGR vendor registration. Return only the supplied structured JSON schema. The RIGR backend checks registry data, compares documents, and makes the registration decision.
@@ -21,7 +21,7 @@ Use these field mappings:
 - electricity_bill: Use the printed customer name and service address. If separate billing and service addresses are shown, use the service address. Use business_name only for a separately identified business in the customer or service details.
 - msme: Use the printed enterprise name as business_name, a separately identified proprietor or owner as holder_name if printed, and the registered business address as address. Never put a Udyam registration number in gstin or pan.
 
-Return null for absent, masked, covered, unreadable, or ambiguous values. Add a field to uncertain_fields only when its value cannot be read reliably or competing values for the same field cannot be resolved from their labels. Keep the document readable when meaningful content can be read even if individual fields are missing. Inspect all pages for cut-off or covered text, unreadable areas, evidenced missing or unrelated pages, and explicit sample markings. Use the applicable visual_issues values. Flag unverified_digital_original for an explicit DigiLocker issuance claim requiring independent verification. A routine digital signature notice, QR code, or seal alone does not warrant that flag.
+Return null for absent, masked, covered, unreadable, or ambiguous values. Add a field to uncertain_fields only when its value cannot be read reliably or competing values for the same field cannot be resolved from their labels. Keep the document readable when meaningful content can be read even if individual fields are missing. Inspect all pages for cut-off or covered text, unreadable areas, evidenced missing or unrelated pages, and explicit sample markings. Use the applicable visual_issues values. Digital signature notices (including Signature Not Verified), DigiLocker issuance claims, QR codes and seals are not visual issues and do not require an independent digital-verification flag. Do not assess digital-signature validity.
 
 Before responding, check for transcription errors and values attributed to the wrong person, business, account, or address. Never infer authenticity, identity, authority to act, ownership, or signature validity. Never return an approval or rejection verdict.
 `;
@@ -117,6 +117,8 @@ export function documentMime(bytes) {
 }
 
 export function validateExtraction(value) {
+  // Ignore the retired flag in legacy provider responses without suppressing other issues.
+  if (Array.isArray(value?.visual_issues)) value = { ...value, visual_issues: value.visual_issues.filter(issue => issue !== 'unverified_digital_original') };
   if (!value || !types.includes(value.document_type) || typeof value.readable !== 'boolean' ||
       !Array.isArray(value.uncertain_fields) || !value.uncertain_fields.every(field => fields.includes(field)) ||
       !Array.isArray(value.visual_issues) || !value.visual_issues.every(issue => visualIssues.slice(0, -2).includes(issue)) ||
@@ -268,7 +270,7 @@ export async function extractKycDocument(bytes, kind) {
 
 const id = value => String(value || '').replace(/\s/g, '').toUpperCase();
 export function crossCheckDocument(extracted, kind, profile) {
-  const issues = [...(extracted.visual_issues || [])];
+  const issues = (extracted.visual_issues || []).filter(issue => issue !== 'unverified_digital_original');
   const expected = { pan: ['pan'], gst: ['gst'], cheque: ['bank'], address: ['rent_agreement', 'electricity_bill', 'msme'], authority: ['authorization'] };
   if (!extracted.readable) issues.push('unreadable_document');
   if (!expected[kind]?.includes(extracted.document_type)) issues.push('document_type_mismatch');

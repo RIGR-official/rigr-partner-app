@@ -238,3 +238,18 @@ test('provider outages and stale document results neither approve nor permanentl
   const replacement = docs.map(doc => doc.kind === 'cheque' ? { ...doc, path: 'fixture/new-cheque' } : doc);
   assert.equal((await checkVendorRegistration(gstProfile, replacement, rows, { gstLookup })).decision, 'document_checks_unavailable');
 });
+
+
+test('retired digital-verification flag in saved GST evidence does not block an otherwise valid registration', async () => {
+  const legacy = rows.map(row => row.document_id === 'gst' ? { ...row, extracted: { ...row.extracted, visual_issues: ['unverified_digital_original'] } } : row);
+  let lookups = 0;
+  const result = await checkVendorRegistration(gstProfile, docs, legacy, { gstLookup: async profile => { lookups++; return gstLookup(profile); } });
+  assert.equal(result.decision, 'approve');
+  assert.equal(lookups, 1);
+  assert.deepEqual(legacy.find(row => row.document_id === 'gst').extracted.visual_issues, ['unverified_digital_original']);
+  const tampered = legacy.map(row => row.document_id === 'gst' ? { ...row, extracted: { ...row.extracted, visual_issues: ['unverified_digital_original', 'visible_tampering'] } } : row);
+  const blocked = await checkVendorRegistration(gstProfile, docs, tampered, { gstLookup });
+  assert.equal(blocked.decision, 'reject');
+  assert.match(blocked.reasons.join(' '), /alteration/);
+  assert.doesNotMatch(blocked.reasons.join(' '), /independent digital/);
+});
