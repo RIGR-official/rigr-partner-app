@@ -335,7 +335,7 @@ async function cachedGstLookup(sb, profile, options) {
   if (data?.result?.status === 'active' && typeof data.result.legalName === 'string' && exactNameKey(data.result.legalName)) return data.result;
   const result = await verifyRegistrationGst(profile, options);
   await sb.from('vendor_gst_prechecks').upsert({ owner_id: profile.id, gstin, pan, result,
-    expires_at: new Date(Date.now() + 10 * 60_000).toISOString() });
+    expires_at: new Date(Date.now() + 24 * 60 * 60_000).toISOString() });
   return result;
 }
 

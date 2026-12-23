@@ -373,5 +373,11 @@ test('vendor verification records one correction and routes the same application
         assert.deepEqual(saved,{representative_name:'Test Applicant',business_type:type},'profile edit guards remain enforced');
       }
     }
+    await db.exec(await readFile(new URL('../supabase/migrations/20261223130000_retain_gst_precheck_cache.sql', import.meta.url), 'utf8'));
+    const retained=await draft('919300000091',false);
+    const {rows:[retainedProfile]}=await db.query("update profiles set business_type='proprietor',representative_role='principal',representative_name='Test Owner',pan='AAAPR5191K' where id=$1 returning *",[retained.profile.id]);
+    await db.query("insert into vendor_gst_prechecks(owner_id,gstin,pan,result,expires_at) values($1,'07AAAPR5191K1Z0','AAAPR5191K',$2,now()+interval '24 hours')",[retainedProfile.id,{status:'active',legalName:'Test Owner'}]);
+    await decide(retainedProfile,registrationSnapshot(retainedProfile,retained.docs),'reject',['Example correction.']);
+    assert.equal((await db.query('select * from vendor_gst_prechecks where owner_id=$1',[retainedProfile.id])).rows.length,1,'final decisions retain the cached response');
   } finally { await db.close(); }
 });
