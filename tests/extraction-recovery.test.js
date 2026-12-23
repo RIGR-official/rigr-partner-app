@@ -1,3 +1,5 @@
+// Policy tests use placeholder bytes; real rendering is covered in kyc-preprocessing.test.js.
+process.env.KYC_PREPROCESSING_ENABLED = 'false';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

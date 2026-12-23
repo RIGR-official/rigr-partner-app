@@ -1,3 +1,5 @@
+// Policy tests use placeholder bytes; real rendering is covered in kyc-preprocessing.test.js.
+process.env.KYC_PREPROCESSING_ENABLED = 'false';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkVendorRegistration, submitVendorVerification } from '../server/_vendorVerification.js';
@@ -140,7 +142,7 @@ test('cancelled cheques pass while independent changes and obscured bank fields 
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     const request = JSON.parse(options.body);
     assert.ok(request.text.format.schema.required.includes('bank_marking'));
-    assert.match(request.instructions, /CANCEL, CANCELLED or CANCELED/);
+    assert.match(request.instructions, /CANCEL, CANCELLED, CANCELED/);
     const value = { ...fields.cheque, readable: true, uncertain_fields: [], visual_issues: issues,
       bank_marking: marking, pan: null, gstin: null, business_name: null, address: null, pincode: null,
       date_of_birth: null, ...details };

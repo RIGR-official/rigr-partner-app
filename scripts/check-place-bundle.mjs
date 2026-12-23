@@ -6,7 +6,8 @@ import { hasDirectoryPlace } from '../server/_placeDirectory.js';
 // Exercise a real lookup so a missing server asset fails the build.
 if (!hasDirectoryPlace('Adho Majra')) throw new Error('India place directory lookup failed');
 const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
-if (config.functions?.['api/*.js']?.includeFiles !== 'server/data/india-places.bin') {
+const included = config.functions?.['api/*.js']?.includeFiles;
+if (!(Array.isArray(included) ? included : [included]).includes('server/data/india-places.bin')) {
   throw new Error('Include the India place directory in the Vercel API function');
 }
 

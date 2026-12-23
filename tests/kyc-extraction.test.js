@@ -1,3 +1,5 @@
+// Policy tests use placeholder bytes; real rendering is covered in kyc-preprocessing.test.js.
+process.env.KYC_PREPROCESSING_ENABLED = 'false';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -72,7 +74,7 @@ test('bank PDFs and images receive layout-specific guidance without an expected 
     assert.match(request.instructions, /branch-details block/);
     assert.match(request.instructions, /Do not infer the IFSC/);
     assert.match(request.instructions, /Use embedded text/);
-    assert.deepEqual(request.input[0].content[0], { type: 'input_text', text: 'Upload category: cheque. Extract only the supplied document.' });
+    assert.deepEqual(request.input[0].content[0], { type: 'input_text', text: 'Upload category: cheque. Extract only the supplied document. Pages are supplied in their original order.' });
   }
   const focused = requests.filter(body => body.text.format.name === 'kyc_ifsc');
   assert.deepEqual(focused.map(request => request.input[0].content[1].type), ['input_file', 'input_image']);
