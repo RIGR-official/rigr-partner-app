@@ -136,7 +136,7 @@ test('A15 invalid originals and visual issues', async () => {
 });
 test('cancelled cheques pass while independent changes and obscured bank fields still fail', async t => {
   process.env.OPENAI_API_KEY = 'fixture';
-  assert.match(kycExtractionVersion('cheque'), /registration-bank-v9$/);
+  assert.match(kycExtractionVersion('cheque'), /registration-bank-v10$/);
   assert.match(kycExtractionVersion('pan'), /registration-pan-v4$/);
   let marking, issues, details;
   t.mock.method(globalThis, 'fetch', async (_, options) => {

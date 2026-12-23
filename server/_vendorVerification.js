@@ -59,7 +59,16 @@ function exposedField(doc, field) {
 
 function documentIssues(kind, doc, deferPanHolder = false) {
   const rule = rules[kind];
-  const reasons = doc.visual_issues.flatMap(issue => visualReasons[issue] ? [`The ${rule.label} ${visualReasons[issue]}.`] : []);
+  const reasons = doc.visual_issues.flatMap(issue => {
+    if (kind === 'cheque' && issue === 'covered_fields' && doc.bank_visibility?.unconfirmed_fields?.length) {
+      const labels = { holder_name: 'account holder’s name', account_number: 'account number', ifsc: 'IFSC' };
+      return doc.bank_visibility.unconfirmed_fields.filter(field => Object.hasOwn(labels, field)).map(field =>
+        ['covered', 'cut_off'].includes(doc.bank_visibility.fields[field])
+          ? `The ${labels[field]} on the bank proof is covered or cut off.`
+          : `We couldn’t confidently read the ${labels[field]} from the bank proof. Upload a clear copy showing it.`);
+    }
+    return visualReasons[issue] ? [`The ${rule.label} ${visualReasons[issue]}.`] : [];
+  });
   if (doc.readable && !rule.types.includes(doc.document_type)) {
     reasons.push(typeLabels[doc.document_type]
       ? `The ${rule.label} upload looks like ${typeLabels[doc.document_type]}.`

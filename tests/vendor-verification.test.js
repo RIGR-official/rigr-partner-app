@@ -24,6 +24,17 @@ const gstLookup = async profile => {
   return { status: 'active', legalName: 'Test Owner', tradeName: 'Example Services', address: '12 Test Road' };
 };
 
+test('bank visibility failures identify the affected required field', async () => {
+  for (const state of ['covered', 'cut_off', 'different', 'uncertain']) {
+    const evidence = rows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted,
+      visual_issues: ['covered_fields'], bank_visibility: { fields: { ifsc: state }, unconfirmed_fields: ['ifsc'] } } } : row);
+    const result = await checkVendorRegistration(gstProfile, docs, evidence, { gstLookup });
+    assert.equal(result.decision, 'reject');
+    assert.ok(result.reasons.some(reason => reason.includes('IFSC')));
+    assert.equal(result.reasons.some(reason => reason.includes('covered or cut off')), ['covered', 'cut_off'].includes(state));
+  }
+});
+
 test('first GST submission approves with a typed or certificate-derived GSTIN', async () => {
   for (const profile of [gstProfile, nonGstProfile]) {
     const result = await checkVendorRegistration(profile, docs, rows, { gstLookup });
