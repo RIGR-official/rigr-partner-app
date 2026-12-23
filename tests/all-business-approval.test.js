@@ -15,7 +15,7 @@ for (const type of ['proprietor','company','llp','partnership']) {
       const fields={
         pan:{document_type:'pan',pan,holder_name:holder},
         gst:{document_type:'gst',gstin},
-        cheque:{document_type:'bank',holder_name:holder,account_number:'000012345678',ifsc:'TEST0001234'},
+        cheque:{document_type:'bank',holder_name:type==='proprietor'?holder:'FOR '+holder,account_number:'000012345678',ifsc:'TEST0001234'},
         address:{document_type:'electricity_bill',holder_name:holder,address:'12 Example Road'},
         authority:{document_type:'authorization',business_name:'Example Services',authority_granted:true,
           authority_basis:'authorization_letter',authorized_representatives:['Test Applicant'],valid_until:null},

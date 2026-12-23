@@ -90,11 +90,10 @@ test('uncertain first submission rejects and its resubmission goes to staff', as
   assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPin)).decision, 'reject');
 });
 
-test('combined bank titles require the exact verified names and an explicit proprietor label', async () => {
+test('combined bank titles preserve every owner and business identity word', async () => {
   for (const holder_name of [
     'Example Services SOL PROP Different Owner',
     'Different Services SOL PROP Test Owner',
-    'Example Services Test Owner',
     'Example Services SOL PROP Test Owner And Joint Holder',
   ]) {
     const bank = rows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted, holder_name } } : row);

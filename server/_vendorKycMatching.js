@@ -66,14 +66,45 @@ export function compareGstAddress(certificate, registry) {
   return 'registry_less_detailed';
 }
 
-export function matchesProprietorBankTitle(title, proprietorName, ...businessNames) {
-  const parts = normalizeText(title).split(/\b(?:(?:sole|sol)[.\s]+)?(?:proprietor|prop)\b/u);
-  if (parts.length !== 2 || !proprietorName || exactNameKey(parts[1]) !== exactNameKey(proprietorName)) return false;
-  const businessKey = businessNameKey(parts[0]);
-  return !!businessKey && businessNames.some(name => businessNameKey(name) === businessKey);
+const proprietorSeparator = /\b(?:(?:sole|sol)[.\s]+)?(?:proprietor of|proprietorship|proprietress|proprietor|propr|prop)\b/u;
+function bankTitleText(value) {
+  let text = normalizeText(value).trim();
+  // These are printed account-title decorations, not business-name words.
+  for (let i = 0; i < 2; i++) text = text.replace(/^(?:for\b[\s:.-]*|m\s*\/\s*s[.\s]+)/u, '').trim();
+  return text;
 }
 
-// Explanations for reviewers only. Only "exact" can satisfy a personal name check.
+export function matchesBankBusiness(title, ...businessNames) {
+  const text = bankTitleText(title);
+  const withoutRole = text.replace(/\s+(?:(?:sole|sol)[.\s]+)?(?:proprietor|prop|authorized signatory)[.\s]*$/u, '');
+  const keys = [businessNameKey(title), businessNameKey(text), businessNameKey(withoutRole)].filter(Boolean);
+  return businessNames.some(name => !!businessNameKey(name) && keys.includes(businessNameKey(name)));
+}
+
+export function matchesBankPerson(title, person) {
+  return !!exactNameKey(person) && ['exact', 'honorific', 'different_order'].includes(comparePerson(bankTitleText(title), person));
+}
+
+export function matchesProprietorBankTitle(title, proprietorName, ...businessNames) {
+  if (!exactNameKey(proprietorName)) return false;
+  const text = bankTitleText(title);
+  const parts = text.split(proprietorSeparator);
+  if (parts.length === 2) {
+    return (matchesBankBusiness(parts[0], ...businessNames) && matchesBankPerson(parts[1], proprietorName)) ||
+      (matchesBankBusiness(parts[1], ...businessNames) && matchesBankPerson(parts[0], proprietorName));
+  }
+  if (parts.length !== 1) return false;
+  // A full known business plus a full known person is unambiguous even when
+  // the cheque omits PROP. Every token must be accounted for.
+  const keys = [exactNameKey(title), exactNameKey(text)], person = exactNameKey(proprietorName);
+  return businessNames.some(name => {
+    const business = exactNameKey(name);
+    return !!business && keys.some(key => key === business + ' ' + person || key === person + ' ' + business);
+  });
+}
+
+// Describe name differences. Bank matching permits complete-name order and
+// honorific differences, while initials and missing name words stay unresolved.
 export function comparePerson(left, right) {
   const a = exactNameKey(left), b = exactNameKey(right);
   if (!a || !b) return 'missing';
@@ -96,11 +127,17 @@ export function comparePerson(left, right) {
 }
 
 export function inspectBankTitle(title, person, ...businesses) {
-  const parts = normalizeText(title).split(/\b(?:(?:sole|sol)[.\s]+)?(?:proprietor of|proprietor|prop|proprietress|propr|proprietorship)\b/u);
-  const known = value => !!businessNameKey(value) && businesses.some(s => businessNameKey(s) === businessNameKey(value));
+  const parts = bankTitleText(title).split(proprietorSeparator);
+  const known = value => matchesBankBusiness(value, ...businesses);
+  if (matchesProprietorBankTitle(title, person, ...businesses)) {
+    return { composite: true, business: 'exact', person: 'exact', ambiguous: false };
+  }
+  if (parts.length === 2 && !exactNameKey(parts[1]) && known(parts[0])) {
+    return { person: 'missing', business: 'exact', roleOnly: true };
+  }
   if (parts.length === 1) {
     const joint = /&|\b(?:and|joint|or)\b/u.test(normalizeText(title));
-    return { person: joint ? 'different' : comparePerson(title, person), business: known(title) ? 'exact' : 'different' };
+    return { person: joint ? 'different' : matchesBankPerson(title, person) ? 'exact' : comparePerson(bankTitleText(title), person), business: known(title) ? 'exact' : 'different' };
   }
   if (parts.length !== 2) return { person: 'different', business: 'different', composite: true };
   const reversed = known(parts[1]) && !known(parts[0]);

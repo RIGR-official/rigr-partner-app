@@ -102,12 +102,12 @@ test('A08 supported bank titles', async () => {
 });
 test('A09 reverse or unusual explicit titles', async () => {
   for (const holder_name of ['Test Owner PROP Example Services','Example Services PROPR Test Owner']) {
-    await expectDecision('reject', { edits: { cheque: { holder_name } } });
+    await expectDecision('approve', { edits: { cheque: { holder_name } } });
   }
 });
 test('A10 and A12 unrelated titles, added parties, words and legal forms fail', async () => {
   for (const holder_name of ['Other Services PROP Test Owner', 'Example Services PROP Different Person', composite + ' And Another',
-    business + ' ' + name, 'Example','Example Services LLP', 'E Services', 'Example Services and Trading', 'Test Owens']) {
+    'Example','Example Services LLP', 'E Services', 'Example Services and Trading', 'Test Owens']) {
     await expectDecision('reject', { edits: { cheque: { holder_name } } });
   }
 });

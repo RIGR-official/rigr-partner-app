@@ -4,7 +4,7 @@ import { env, pushTo, whatsappTemplate } from './_lib.js';
 import { kycExtractionEnabled, kycExtractionVersion } from './_kycExtraction.js';
 import { getOrExtractKycDocument } from './_storedKycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
-import { businessNameKey, comparePerson, inspectBankTitle, compareGstAddress, exactNameKey, matchesProprietorBankTitle } from './_vendorKycMatching.js';
+import { businessNameKey, matchesBankBusiness, matchesBankPerson, comparePerson, inspectBankTitle, compareGstAddress, exactNameKey, matchesProprietorBankTitle } from './_vendorKycMatching.js';
 import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
 import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../shared/vendorBusinessKyc.js';
 import { normMobile, validGstin, validPan } from '../src/lib/validate.js';
@@ -179,7 +179,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   const bankHolder = bankDoc?.document_type === 'bank' && exactNameKey(bankDoc.holder_name) ? exposedField(bankDoc, 'holder_name') : null;
   const proprietor = profile.business_type === 'proprietor';
   const matchesPanName = proprietor ? matches : matchesBusiness;
-  const matchesBankPan = matchesBusiness(bankHolder, panHolder);
+  const matchesBankPan = proprietor ? matchesBankPerson(bankHolder, panHolder) : matchesBankBusiness(bankHolder, panHolder);
   const applicant = profile.representative_name;
   const legal = gst?.legalName;
   const names = report.comparisons;
@@ -191,7 +191,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   const bank = inspectBankTitle(bankHolder, legal, profile.business_name, gst?.tradeName);
   const bankSupportsRegistry = bank.composite ? bank.business === 'exact' && bank.person === 'exact'
     : bank.person === 'exact' || bank.business === 'exact';
-  const bankSupportsPan = matchesBankPan || matchesBusiness(bankHolder, profile.business_name, gst?.tradeName) ||
+  const bankSupportsPan = matchesBankPan || matchesBankBusiness(bankHolder, profile.business_name, gst?.tradeName) ||
     matchesProprietorBankTitle(bankHolder, panHolder, profile.business_name, gst?.tradeName);
   if (!authorityRequired) {
     names.applicant_pan = comparePerson(applicant, panHolder);
@@ -208,7 +208,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   const conflict = corroborated && (deferPanHolder || (panHolder && names.pan_registry !== 'exact'));
   const registryConflict = linked && names.applicant_pan === 'exact' && names.pan_registry !== 'exact' && bankSupportsPan;
   const applicantVariant = linked && names.pan_registry === 'exact' && variation(names.applicant_pan) && bankSupportsRegistry;
-  const bankVariant = linked && !matchesBusiness(bankHolder, profile.business_name, gst?.tradeName, legal) && names.applicant_pan === 'exact' && names.pan_registry === 'exact' &&
+  const bankVariant = linked && !matchesBankBusiness(bankHolder, profile.business_name, gst?.tradeName, legal) && names.applicant_pan === 'exact' && names.pan_registry === 'exact' &&
     ((!bank.composite && variation(bank.person)) || (bank.composite && bank.business === 'exact' &&
       (variation(bank.person) || (bank.ambiguous && bank.person === 'exact'))));
   // A failed bank check is independent when the PAN conflicts with an agreeing applicant and registry.
@@ -273,15 +273,15 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
     checks.gst_address = 'not_required';
   }
   const unlinkedBank = !matchesBankPan && !compositeBankTitle &&
-    !matchesBusiness(bankHolder, profile.business_name, gst?.legalName, gst?.tradeName);
+    !matchesBankBusiness(bankHolder, profile.business_name, gst?.legalName, gst?.tradeName);
   if (proprietor && bankHolder && !conflict && !bankVariant && !gstUnavailable &&
       (disputed || (unlinkedBank && (panHolder || !bank.composite)))) {
     review(bank.composite && bank.business !== 'exact' ? 'BANK_BUSINESS_MISMATCH' : 'BANK_PERSON_MISMATCH');
     reasons.push('The bank account holder name differs from the PAN holder and business names.');
   }
-  if (!hasGst && bankHolder && matchesBusiness(bankHolder, profile.business_name) && !matchesBankPan &&
+  if (!hasGst && bankHolder && matchesBankBusiness(bankHolder, profile.business_name) && !matchesBankPan &&
       !reviewed.some(({ kind, extraction }) => kind === 'address' &&
-        matches(exposedField(extraction, 'holder_name'), panHolder) && matchesBusiness(exposedField(extraction, 'business_name'), bankHolder))) {
+        matches(exposedField(extraction, 'holder_name'), panHolder) && matchesBankBusiness(bankHolder, exposedField(extraction, 'business_name')))) {
     reasons.push('The documents do not link the PAN holder to the business bank account.');
   }
   for (const { kind, extraction } of reviewed) {

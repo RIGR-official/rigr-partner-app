@@ -37,6 +37,10 @@ Apply 20261223110000_automatic_all_business_registration.sql before deploying th
 
 PAN extraction registration-pan-v4 uses the labelled Name block, or the upper personal-name block on older unlabelled cards. It preserves the full holder name across wrapped lines while excluding the separate father-name block. Dedicated holder lines populate holder_name instead of accepting the generic combined name field. Parent names are not stored or compared. Ambiguous holder blocks remain uncertain. The version bump invalidates older cached PAN readings on a new extraction.
 
+## Bank account titles
+
+Compare the known full owner and business identities, not the entire printed title as one string. Bank-only formatting includes leading FOR and M/s., honorifics, proprietor role labels and either order of a complete owner/business pair. A complete known business plus complete known person may match without a PROP label. Standalone personal bank titles may reorder the same full name words. Initials are not expanded, meaningful business words and legal forms are retained, and extra owners or unmatched identity words fail. A wrong PAN document remains a separate correction and must not create a bank mismatch when the trade name already matches. These rules check consistency, not bank-account control.
+
 ## Account number confidence
 
 Bank extraction version registration-bank-v6 performs one focused account-number read when the first reading is uncertain. A confident 6–34 digit result clears that field's uncertainty and preserves leading zeros. The focused request receives the original document without the first candidate number. A failed or ambiguous reread preserves uncertainty and returns a correction reason on first submission with BANK_ACCOUNT_UNCERTAIN. Corrected resubmissions go to staff. Independent document, IFSC and ownership failures still require correction. Cached results are versioned so repeated submissions do not repeat the focused read. This checks transcription and format only.
