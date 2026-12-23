@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareVendorGst } from '../server/_vendorVerification.js';
+import { cachedGstLookup } from '../server/_vendorVerification.js';
 import { gstChecksum } from '../src/lib/validate.js';
 
 test('GST cache lasts 24 hours, reuses matching responses, and refreshes expired responses',async t=>{
@@ -31,13 +31,13 @@ test('GST cache lasts 24 hours, reuses matching responses, and refreshes expired
     };
   }};
   const before=Date.now();
-  await prepareVendorGst(sb,profile);
+  await cachedGstLookup(sb,profile);
   const after=Date.now();
   assert.ok(Date.parse(saved.expires_at)>=before+86400000);
   assert.ok(Date.parse(saved.expires_at)<=after+86400000);
-  await prepareVendorGst(sb,profile);
+  await cachedGstLookup(sb,profile);
   assert.equal(lookups,1);
   saved.expires_at=new Date(Date.now()-1000).toISOString();
-  await prepareVendorGst(sb,profile);
+  await cachedGstLookup(sb,profile);
   assert.equal(lookups,2);
 });

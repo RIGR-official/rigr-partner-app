@@ -166,16 +166,70 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   if (gstin && (validGstin(gstin) || gstin.startsWith('00'))) reasons.push('The GSTIN is invalid.');
   if (gstin && validPan(pan) && gstin.slice(2, 12) !== pan) reasons.push('The GSTIN is linked to a different PAN.');
 
+  // Local evidence must pass before even consulting the GST cache/provider.
+  if (hasGst) {
+    checks.gst = 'not_requested';
+    checks.gst_address = 'not_required';
+    for (const { kind, extraction } of reviewed) {
+      const issues = documentIssues(kind, extraction);
+      checks[kind + '_document'] = issues.length ? 'failed' : 'readable';
+      reasons.push(...issues);
+      if (kind === 'cheque' && extraction.uncertain_fields?.includes('account_number')) {
+        checks.cheque_document = 'failed';
+        report.reasonCodes.push('BANK_ACCOUNT_UNCERTAIN');
+        reasons.push('The account number remains uncertain after rereading. Upload a clearer bank proof with all digits visible.');
+      }
+    }
+    if (!reasons.length) {
+      const localPan = exposedField(panDoc, 'holder_name');
+      const localBank = exposedField(bankDoc, 'holder_name');
+      const certificateLegal = exposedField(gstDoc, 'holder_name');
+      const certificateTrade = exposedField(gstDoc, 'business_name');
+      const proprietor = profile.business_type === 'proprietor';
+      const matchesLocalPan = proprietor ? matches : matchesBusiness;
+      if (principalProprietor && localPan && !matches(profile.representative_name, localPan)) {
+        report.comparisons.applicant_pan = comparePerson(profile.representative_name, localPan);
+        report.reasonCodes.push('APPLICANT_MISMATCH');
+        reasons.push('The applicant name differs from the proprietor’s PAN name.');
+      }
+      if (!proprietor && localBank && localPan && !matchesBankBusiness(localBank, localPan)) {
+        reasons.push('The bank account holder differs from the holder of the ' + businessKyc[profile.business_type].panLabel + '.');
+      }
+      if (certificateLegal && localPan && !matchesLocalPan(certificateLegal, localPan)) {
+        report.reasonCodes.push('CERTIFICATE_NAME_CONFLICT');
+        reasons.push('The PAN holder name differs from the GST certificate legal name. Check the PAN and GST details.');
+      }
+      if (proprietor && localBank && !matchesBankPerson(localBank, localPan) &&
+          !matchesBankBusiness(localBank, profile.business_name, certificateLegal, certificateTrade) &&
+          !matchesProprietorBankTitle(localBank, localPan, profile.business_name, certificateTrade)) {
+        const localTitle = inspectBankTitle(localBank, localPan, profile.business_name, certificateTrade);
+        report.reasonCodes.push(localTitle.composite && localTitle.business !== 'exact' ? 'BANK_BUSINESS_MISMATCH' : 'BANK_PERSON_MISMATCH');
+        reasons.push('The bank account holder name differs from the PAN holder and business names.');
+      }
+      if (certificateLegal && certificateTrade && !matchesBusiness(profile.business_name, certificateLegal, certificateTrade)) {
+        reasons.push('The business name differs from the GST certificate legal and trade names.');
+      }
+    }
+    if (reasons.length) {
+      checks.document_precheck = 'failed';
+      if (!report.reasonCodes.length || reviewed.some(({ kind }) => checks[kind + '_document'] === 'failed')) report.reasonCodes.push('DOCUMENT_CORRECTION');
+      return { decision: 'reject', reasons: [...new Set(reasons)], report };
+    }
+    checks.document_precheck = 'passed';
+  }
   let gst;
   let gstUnavailable = false;
   if (hasGst && gstin && !validGstin(gstin, pan) && !reasons.some(reason => reason === 'The GSTIN is invalid.')) {
     try {
+      checks.gst = 'requested';
       gst = await gstLookup({ ...profile, gstin }, { includeBusiness: true });
       if (gst?.status !== 'active' || typeof gst.legalName !== 'string' || !exactNameKey(gst.legalName)) {
         gst = null;
+        checks.gst = 'unavailable';
         gstUnavailable = true;
-      } else checks.gst = gst.status;
+      } else { checks.gst = gst.status; if (gst.lookupSource) checks.gst_lookup = gst.lookupSource; }
     } catch (error) {
+      checks.gst = error.status === 400 ? 'rejected' : 'unavailable';
       if (error.status === 400) reasons.push(error.message.replace(/ Please check.*$| Check.*$/i, ''));
       else gstUnavailable = true;
     }
@@ -331,29 +385,25 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   return { decision: 'approve', gstin: gstin || null, report };
 }
 
-async function cachedGstLookup(sb, profile, options) {
-  const gstin = identifier(profile.gstin);
-  const pan = identifier(profile.pan);
-  const { data } = await sb.from('vendor_gst_prechecks').select('result').eq('owner_id', profile.id)
-    .eq('gstin', gstin).eq('pan', pan).gt('expires_at', new Date().toISOString()).maybeSingle();
-  if (data?.result?.status === 'active' && typeof data.result.legalName === 'string' && exactNameKey(data.result.legalName)) return data.result;
-  const result = await verifyRegistrationGst(profile, options);
-  await sb.from('vendor_gst_prechecks').upsert({ owner_id: profile.id, gstin, pan, result,
-    expires_at: new Date(Date.now() + 24 * 60 * 60_000).toISOString() });
-  return result;
-}
-
-export async function prepareVendorGst(sb, profile) {
-  if (profile.status !== 'draft') return;
-  let gstin = identifier(profile.gstin);
-  if (!gstin) {
-    const { data: doc } = await sb.from('kyc_documents').select('id,kind,path').eq('owner_id', profile.id).eq('kind', 'gst').maybeSingle();
-    if (!doc) return;
-    const { data: extraction } = await sb.from('kyc_document_extractions').select('extracted')
-      .eq('document_id', doc.id).eq('source_path', doc.path).eq('model', kycExtractionVersion()).maybeSingle();
-    if (extraction?.extracted?.document_type === 'gst') gstin = identifier(exposedField(extraction.extracted, 'gstin'));
-  }
-  if (gstin && !validGstin(gstin, profile.pan)) await cachedGstLookup(sb, { ...profile, gstin }, { includeBusiness: true });
+const runningGstLookups = new Map();
+export async function cachedGstLookup(sb, profile, options = { includeBusiness: true }) {
+  const gstin = identifier(profile.gstin), pan = identifier(profile.pan);
+  const key = JSON.stringify([profile.id, pan, gstin]);
+  if (runningGstLookups.has(key)) return { ...await runningGstLookups.get(key), lookupSource: 'shared' };
+  const job = (async () => {
+    const { data, error } = await sb.from('vendor_gst_prechecks').select('result').eq('owner_id', profile.id)
+      .eq('gstin', gstin).eq('pan', pan).gt('expires_at', new Date().toISOString()).maybeSingle();
+    if (error) throw Object.assign(new Error('Could not load the saved GST check. Please retry.'), { status: 503 });
+    if (data?.result?.status === 'active' && typeof data.result.legalName === 'string' && exactNameKey(data.result.legalName))
+      return { ...data.result, lookupSource: 'cache' };
+    const result = await verifyRegistrationGst(profile, { ...options, includeBusiness: true });
+    const { error: saveError } = await sb.from('vendor_gst_prechecks').upsert({ owner_id: profile.id, gstin, pan, result,
+      expires_at: new Date(Date.now() + 24 * 60 * 60_000).toISOString() });
+    if (saveError) throw Object.assign(new Error('Could not save the GST check. Please retry.'), { status: 503 });
+    return { ...result, lookupSource: 'provider' };
+  })().finally(() => runningGstLookups.delete(key));
+  runningGstLookups.set(key, job);
+  return job;
 }
 
 export async function submitVendorVerification(sb, profile, retryJob, requestNameReview = false) {
@@ -427,7 +477,7 @@ export async function recheckPendingAddress(sb, profile) {
     if (docsError || rowsError) return profile;
     const extractions = rows.filter(row => documents.some(doc => doc.id === row.document_id &&
       doc.path === row.source_path && row.model === kycExtractionVersion(doc.kind)));
-    const result = await checkVendorRegistration({ ...profile, status: 'draft' }, documents, extractions);
+    const result = await checkVendorRegistration({ ...profile, status: 'draft' }, documents, extractions, { gstLookup: (...args) => cachedGstLookup(sb, ...args) });
     if (result.decision !== 'approve' || result.report.checks.gst_address !== 'not_required') return profile;
     const decided = await sb.rpc('decide_vendor_registration', {
       p_owner: profile.id, p_snapshot: registrationSnapshot(profile, documents), p_decision: 'approve',

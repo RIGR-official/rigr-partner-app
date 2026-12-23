@@ -153,7 +153,6 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [uploading, setUploading] = useState({});
   const uploadsInProgress = useRef(new Set());
   const extractionJobs = useRef(new Map());
-  const gstPreparation = useRef(Promise.resolve());
   const { refresh: refreshProfile } = useAuth();
   const [checks, setChecks] = useState({});
   const [retry, setRetry] = useState(null);
@@ -252,12 +251,6 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     business_type: f.business_type, representative_name: f.representative_name.trim(), representative_role: f.representative_role,
     email: f.email.trim().toLowerCase() || null, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), digest_opt_in: f.digest_opt_in,
   });
-  const prepareGst = () => {
-    if (!correction) gstPreparation.current = db.callFn('verify-kyc', { prepare: true }).catch(() => {});
-  };
-  useEffect(() => {
-    if (step === 2 && !correction && f.gstin.trim()) prepareGst();
-  }, [step, correction, f.gstin]); // eslint-disable-line react-hooks/exhaustive-deps
   const startExtraction = doc => {
     if (doc.kind === 'authority') return Promise.resolve({ ok: true, skipped: true });
     if (extractionJobs.current.has(doc.path)) return extractionJobs.current.get(doc.path);
@@ -265,7 +258,6 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     mark('Processing…');
     const job = db.callFn('extract-kyc', { documentId: doc.id }).then(result => {
       mark(result.status === 'needs_replacement' ? 'Needs replacement' : result.status === 'saved' ? 'Saved' : 'Ready for verification');
-      if (doc.kind === 'gst' && !f.gstin.trim()) prepareGst();
       return { ok: true };
     }).catch(error => {
       mark(error.message || 'Document reading failed. Please retry.');
@@ -358,7 +350,6 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
             }
           }
         }
-        await gstPreparation.current;
       }
       setProgress(correction ? 'Sending your application to staff…' : 'Checking your registration…');
       const result = await db.callFn('verify-kyc', requestNameReview ? { requestNameReview: true } : {});

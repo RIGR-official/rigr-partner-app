@@ -57,9 +57,10 @@ for (const [i, holder_name] of [name, 'Owner Test', 'Test 0wner'].entries()) {
           profile: { gstin: typed ? gstin : '' }, edits: { pan: { holder_name }, cheque: { holder_name: title } },
         });
         if (!i) assert.equal(result.gstin, gstin);
-        assert.deepEqual(result.report.reasonCodes, i ? ['PAN_NAME_CONFLICT'] : []);
-        assert.equal(result.report.comparisons.applicant_registry, 'exact');
-        assert.equal(result.report.comparisons.pan_registry, ['exact','different_order','possible_ocr'][i]);
+        assert.deepEqual(result.report.reasonCodes, i === 2 ? ['APPLICANT_MISMATCH', 'BANK_PERSON_MISMATCH'] : i ? ['APPLICANT_MISMATCH'] : []);
+        assert.equal(result.report.comparisons.applicant_registry, i ? undefined : 'exact');
+        assert.equal(result.report.comparisons.pan_registry, i ? undefined : 'exact');
+        if (i) assert.equal(result.report.checks.gst, 'not_requested');
         if (!i) assert.equal(result.reasons, undefined); else assert.ok(result.reasons.length);
       });
     }
@@ -195,7 +196,8 @@ test('uncertain bank account gets exactly one focused read and unresolved first 
     const result = await expectDecision(mode === 'valid' ? 'approve' : 'reject', { edits: { cheque } });
     if (mode !== 'valid') {
       assert.ok(result.report.reasonCodes.includes('BANK_ACCOUNT_UNCERTAIN'));
-      assert.equal(result.report.checks.cheque_document, 'staff_review_required');
+      assert.equal(result.report.checks.cheque_document, 'failed');
+      assert.equal(result.report.checks.gst, 'not_requested');
       assert.ok(result.reasons.length);
     } else assert.equal(cheque.account_number, '000012345678');
   }
@@ -244,7 +246,8 @@ test('A22 and A23 GST and role transitions', async () => {
   await expectDecision('approve', { profile: { representative_role: 'authorized' } });
 });
 test('A24 and A25 services, stale files and duplicate slots', async () => {
-  await expectDecision('retry', { lookup: async () => { throw new Error('timeout'); }, edits: { pan: { holder_name: 'Owner Test' } } });
+  await expectDecision('retry', { lookup: async () => { throw new Error('timeout'); } });
+  await expectDecision('reject', { lookup: () => assert.fail('local name error must not call GST'), edits: { pan: { holder_name: 'Owner Test' } } });
   await expectDecision('document_checks_unavailable', { stale: 'cheque' });
   await expectDecision('document_checks_unavailable', { missing: 'pan' });
   await expectDecision('incomplete', { extra: { ...doc('pan'), id: 'new' } });
@@ -298,8 +301,9 @@ test('A34 independent blocker must survive the name conflict', async () => {
   const independent = await expectDecision('reject', { edits: {
     pan: { holder_name: 'Owner Test' }, cheque: { holder_name: 'Other Business PROP Test Owner' },
   } });
-  assert.equal(independent.reasons.length, 1);
-  assert.match(independent.reasons[0], /bank account/);
+  assert.equal(independent.reasons.length, 2);
+  assert.ok(independent.reasons.some(reason => /bank account/.test(reason)));
+  assert.equal(independent.report.checks.gst, 'not_requested');
   assert.ok(independent.report.reasonCodes.includes('BANK_BUSINESS_MISMATCH'));
 });
 test('A35 terminal profiles skip verification and missing fields cannot submit', async () => {

@@ -249,7 +249,7 @@ test('vendor verification records one correction and routes the same application
           commits++;
           const body = JSON.parse(options.body);
           assert.equal(body.p_owner,id);
-          assert.deepEqual(body.p_report.reasonCodes,commits===1?['PAN_NAME_CONFLICT']:['RESUBMISSION']);
+          assert.deepEqual(body.p_report.reasonCodes,commits===1?['APPLICANT_MISMATCH']:['RESUBMISSION']);
           return Response.json(await decide(item.profile, body.p_snapshot, body.p_decision, body.p_reasons, body.p_gstin, body.p_report));
         }
         throw new Error('Unexpected request to ' + pathname);
@@ -259,14 +259,14 @@ test('vendor verification records one correction and routes the same application
         headers: { authorization: 'Bearer e30.' + claims + '.signature' }, body: JSON.stringify({ decision: 'approve' }) }));
       const firstResult=await (await call()).json();
       assert.equal(firstResult.rejected,true);
-      assert.match(firstResult.reason,/PAN holder name/);
+      assert.match(firstResult.reason,/PAN name/);
       const panDoc=item.docs.find(d=>d.kind==='pan');
       panDoc.path+='-corrected';
       await db.query('update kyc_documents set path=$2 where id=$1',[panDoc.id,panDoc.path]);
       await markFilesPresent(id);
       await db.query('update kyc_document_extractions set source_path=$2 where document_id=$1',[panDoc.id,panDoc.path]);
       assert.equal((await (await call()).json()).pending, true);
-      assert.equal(lookups, 1);
+      assert.equal(lookups, 0, 'local rejection and staff resubmission never call GST');
       assert.equal(commits, 2);
       assert.deepEqual((await db.query('select status,gstin from profiles where id=$1',[id])).rows[0], { status: 'pending', gstin });
       assert.equal((await db.query('select * from notifications where user_id=$1',[id])).rows.length, 1);
