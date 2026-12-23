@@ -1,0 +1,9 @@
+# GST verification order and cache
+
+Local-first GST ordering: required document readability/type/visual issues, required-field uncertainty, PAN/GSTIN consistency, local applicant/PAN, entity bank/PAN and locally available certificate/business links are checked before the cache or provider. A local failure rejects for correction with checks.gst=not_requested and spends no GST credit. Missing extraction or incomplete forms return their existing recoverable errors. A PAN name that is missing/uncertain is no longer sent to the registry for first-pass corroboration; fix the local reading first. Registry-only status/legal/trade checks still run after this gate. Corrected submissions retain staff review.
+
+Matching active GST results are reused for 24 hours, scoped to owner/PAN/GSTIN. Changed identifiers or expiry require a fresh lookup after local checks pass. Same-instance concurrent requests share a promise; this does not provide a distributed lock across separate Vercel instances. Cache read errors stop before the provider; cache save errors remain retryable. Provider outages and invalid/inactive responses are not cached as successful verification. checks.gst_lookup distinguishes cache/provider/shared results for diagnostics. No new migration is required beyond the existing cache-retention migration.
+
+The background UI preparation call has been removed. The legacy prepare=true API request returns started=false/deferred=true before any pending/approved registration processing, so old clients cannot spend a GST credit through that path. The legacy pending-address recheck also uses the same scoped cache after local validation.
+
+This change is independent of the bank covered-fields fix in PR #18. It does not change extraction prompts, override visual issues or change saved registration decisions.

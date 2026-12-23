@@ -1,6 +1,6 @@
 import { publicReviewReasons } from '../../shared/registrationReview.js';
 import { authed, fail, json, readJson, sbAdmin, throttle } from '../_lib.js';
-import { prepareVendorGst, recheckPendingAddress, submitVendorVerification } from '../_vendorVerification.js';
+import { recheckPendingAddress, submitVendorVerification } from '../_vendorVerification.js';
 
 export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
@@ -20,6 +20,10 @@ export async function POST(req) {
       return json({ status: profile.status, reviewReasons,
         reason: profile.status === 'rejected' ? profile.reject_reason || 'Please review your details and documents.' : undefined });
     }
+    if (prepare === true) {
+      // Older clients may still send prepare requests. Never spend GST credits here.
+      return json({ started: false, deferred: true });
+    }
     if (profile.status === 'approved') return json({ approved: true, pending: false });
     if (profile.status === 'pending') {
       const updated = await recheckPendingAddress(sbAdmin(), profile);
@@ -28,11 +32,6 @@ export async function POST(req) {
     }
     if (!['draft', 'rejected'].includes(profile.status)) return fail(403, 'This application cannot be submitted right now.');
 
-    if (prepare === true) {
-      if (!throttle(`registration-gst-prepare:${user.id}`, 8, 3600e3)) return fail(429, 'Too many verification requests.');
-      await prepareVendorGst(sbAdmin(), profile).catch(() => {});
-      return json({ started: true });
-    }
     if (!throttle(`registration-review:${user.id}`, 5, 3600e3)) return fail(429, 'Too many review submissions. Please try again later.');
 
     const result = await submitVendorVerification(sbAdmin(), profile, null, requestNameReview === true);

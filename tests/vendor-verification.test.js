@@ -52,7 +52,8 @@ test('an uncertain PAN holder name without corroboration still reports the field
   } : row);
   const corroborated = await checkVendorRegistration(gstProfile, docs, uncertain, { gstLookup });
   assert.equal(corroborated.decision, 'reject');
-  assert.deepEqual(corroborated.report.reasonCodes, ['PAN_NAME_CONFLICT']);
+  assert.deepEqual(corroborated.report.reasonCodes, ['DOCUMENT_CORRECTION']);
+  assert.equal(corroborated.report.checks.gst, 'not_requested');
   const result = await checkVendorRegistration({ ...gstProfile, representative_name: 'Another Person' }, docs, uncertain, { gstLookup });
   assert.equal(result.decision, 'reject');
   assert.deepEqual(result.reasons, ['The holder name on the PAN card is unreadable, missing or uncertain.']);
@@ -75,8 +76,8 @@ test('uncertain first submission rejects and its resubmission goes to staff', as
   const first = await checkVendorRegistration(gstProfile, docs, redacted, options);
   assert.equal(first.decision, 'reject');
   assert.ok(first.reasons.length);
-  assert.equal(first.report.checks.pan_document, 'staff_review_required');
-  assert.equal(first.report.checks.bank_holder, 'sole_proprietor_title');
+  assert.equal(first.report.checks.pan_document, 'failed');
+  assert.equal(first.report.checks.gst, 'not_requested');
   assert.equal(first.report.checks.gst_address, 'not_required');
   const rejected = { ...gstProfile, status: 'rejected', reject_reason: combinedRejection };
   const retry = await checkVendorRegistration(rejected, docs, redacted, options);
