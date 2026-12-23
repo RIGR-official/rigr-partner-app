@@ -7,7 +7,9 @@ import { hasDirectoryPlace } from '../server/_placeDirectory.js';
 if (!hasDirectoryPlace('Adho Majra')) throw new Error('India place directory lookup failed');
 const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
 const included = config.functions?.['api/*.js']?.includeFiles;
-if (!(Array.isArray(included) ? included : [included]).includes('server/data/india-places.bin')) {
+const patterns = typeof included === 'string' && included.startsWith('{') && included.endsWith('}')
+  ? included.slice(1, -1).split(',') : [included];
+if (!patterns.includes('server/data/india-places.bin')) {
   throw new Error('Include the India place directory in the Vercel API function');
 }
 
