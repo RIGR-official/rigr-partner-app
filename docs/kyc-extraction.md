@@ -51,7 +51,9 @@ Apply 20261222141000_bank_account_uncertainty_review.sql before running this bac
 
 ## Storage filenames
 
-Dots inside filenames, including consecutive dots, are valid. Shared path validation rejects actual dot-directory segments, empty segments, encoded separators, backslashes, control characters and foreign owner prefixes. This applies to extraction, stored-document recovery and staff previews. Migration 20261223113000_storage_document_path_segments.sql aligns the signing-authority database constraint with this rule. Existing cheque filenames require no database update.
+New registration and staff KYC uploads use account-id/document-kind-UUID plus a content-derived extension. The original filename is stored only in original_name for display. The file header determines the stored MIME type, so missing or misleading filename extensions do not break previews. Keys stay short regardless of the original name. Existing saved objects are preserved.
+
+Dots inside legacy filenames, including consecutive dots, are valid. Shared path validation rejects actual dot-directory segments, empty segments, encoded separators, backslashes, control characters and foreign owner prefixes. This applies to extraction, stored-document recovery and staff previews. Migration 20261223113000_storage_document_path_segments.sql aligns the signing-authority database constraint with this rule. Existing cheque filenames require no database update.
 
 ## Extraction recovery and errors
 

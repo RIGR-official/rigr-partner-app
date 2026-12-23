@@ -13,7 +13,7 @@ import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LA
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 import { t, useLang } from '../../lib/i18n.js';
-import { requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
+import { createRegistrationDocumentUpload, requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
 import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendorBusinessKyc.js';
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
@@ -275,9 +275,9 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       draftVendor.current = { id: created.id, details: JSON.stringify(registration), alias: availableAliases.find(entry => entry.id === f.alias_id)?.alias || draftVendor.current?.alias };
       const selectedDocs = Object.entries(kycFiles).filter(([, file]) => !!file);
       if (selectedDocs.length) setAddStage('Uploading documents…');
-      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file], index) => {
-        const path = `${created.id}/${kind}-${Date.now()}-${index}-${file.name}`;
-        await db.upload('owner-docs', path, file, { upsert: false, minimumBytes: 1 });
+      const docResults = await Promise.allSettled(selectedDocs.map(async ([kind, file]) => {
+        const { path, contentType } = await createRegistrationDocumentUpload(created.id, kind, file);
+        await db.upload('owner-docs', path, file, { upsert: false, minimumBytes: 1, contentType });
         return { owner_id: created.id, kind, path, original_name: file.name };
       }));
       const uploadedDocs = docResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
@@ -1341,8 +1341,8 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
       const selected = Object.entries(files).filter(([, file]) => file);
       for (const [kind, file] of selected) {
         setBusy(`Saving ${KYC_LABEL[kind]}…`);
-        const path = `${profile.id}/${kind}-${Date.now()}-${file.name}`;
-        await db.upload('owner-docs', path, file, { upsert: false });
+        const { path, contentType } = await createRegistrationDocumentUpload(profile.id, kind, file);
+        await db.upload('owner-docs', path, file, { upsert: false, contentType });
         const existing = documents.find((doc) => doc.kind === kind);
         const record = { owner_id: profile.id, kind, path, original_name: file.name };
         if (existing) await db.from('kyc_documents').update(record, { eq: { id: existing.id, owner_id: profile.id } });

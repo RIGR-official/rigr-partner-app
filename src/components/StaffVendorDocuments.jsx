@@ -26,7 +26,7 @@ export default function StaffVendorDocuments({ files, setFiles, hasGstCertificat
           </div>}
           {isGst && <small className="reg-doc-help">Attach a GST certificate or provide business address proof.</small>}
           {kind === 'address' && <small className="reg-doc-help">Upload an electricity bill, rent agreement, or MSME certificate.</small>}
-          <div className="small muted">{selected?.name || 'Not selected'}</div>
+          <div className="small muted" style={{ overflowWrap: 'anywhere' }}>{selected?.name || 'Not selected'}</div>
           {isGst && selected && <button type="button" className="linkbtn"
             onClick={() => setFiles(current => ({ ...current, gst: null }))}>Remove certificate</button>}
         </div>

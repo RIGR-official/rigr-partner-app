@@ -8,7 +8,7 @@ import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
-import { MAX_REGISTRATION_DOCUMENT_BYTES, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
+import { createRegistrationDocumentUpload, MAX_REGISTRATION_DOCUMENT_BYTES, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
 import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../../shared/vendorBusinessKyc.js';
 
 import { canRequestNameReview, registrationNotice } from '../../shared/registrationReview.js';
@@ -280,7 +280,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     try {
       const existing = await db.from('kyc_documents').select({ eq: { owner_id: ownerId, kind }, order: ['created_at', false] });
       for (const [index, file] of selected.entries()) {
-        const path = await db.upload('owner-docs', `${ownerId}/${kind}-${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, { upsert: false, minimumBytes: 1 });
+        const upload = await createRegistrationDocumentUpload(ownerId, kind, file);
+        const path = await db.upload('owner-docs', upload.path, file, { upsert: false, minimumBytes: 1, contentType: upload.contentType });
         const record = { owner_id: ownerId, kind, path, original_name: file.name };
         const [saved] = existing[index]
           ? await db.from('kyc_documents').update(record, { eq: { id: existing[index].id, owner_id: ownerId } })
@@ -688,7 +689,8 @@ function Documents({ profile, docs, reload, back, next }) {
     setBusy(kind); setErr('');
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error('File is over 5 MB. Upload a smaller photo or PDF.');
-      const path = await db.upload('owner-docs', `${profile.id}/${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file);
+      const upload = await createRegistrationDocumentUpload(profile.id, kind, file);
+      const path = await db.upload('owner-docs', upload.path, file, { upsert: false, contentType: upload.contentType });
       const record = { owner_id: profile.id, kind, path, original_name: file.name };
       const existing = docs?.find((doc) => doc.kind === kind);
       const [saved] = existing

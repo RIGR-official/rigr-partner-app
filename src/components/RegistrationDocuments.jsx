@@ -23,7 +23,7 @@ export default function RegistrationDocuments({ hasGst, onToggleGst, onError, sa
           {kind === 'cheque' && <small className="reg-doc-help">Cheques marked CANCEL or CANCELLED are accepted. Keep the account holder’s name, account number and IFSC readable.</small>}
           {kind === 'address' && <small className="reg-doc-help">Upload any one: Electricity Bill, Rent Agreement, or MSME Certificate.</small>}
           {kind === 'authority' && <small className="reg-doc-help">{authorityProof}. If you need multiple pages, combine them into one PDF.</small>}
-          <div className="small muted">{saved.map(doc => doc.original_name || 'Uploaded').join(', ') || 'Not selected'}</div>
+          <div className="small muted" style={{ overflowWrap: 'anywhere' }}>{saved.map(doc => doc.original_name || 'Uploaded').join(', ') || 'Not selected'}</div>
           {attached && <small role="status">{checks[saved[0].path] || 'Saved'}</small>}
           {kind === 'gst' && attached && onRemoveGst && <button type="button" className="linkbtn" disabled={!!uploading?.gst} onClick={onRemoveGst}>Remove GST certificate</button>}
         </div>

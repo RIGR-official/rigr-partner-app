@@ -26,6 +26,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       };
       const docs = ['pan','gst','cheque', ...(entityType === 'proprietor' ? [] : ['authority'])].map(kind => ({ kind, id: kind, path: 'fixture/' + kind, owner_id: profile.id }));
       window.calls = [];
+      window.uploads = [];
       const tables = {
         profiles: [profile], kyc_documents: docs, vendor_verification_retries: kind === 'retry' ? [{ attempts: 4 }] : [],
         vendor_review_attempts: [{ id: 'attempt', verification_report: {
@@ -33,9 +34,20 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
         } }]
       };
       db.subscribe = () => () => {};
+      db.upload = async (bucket,path,file,options) => {
+        window.uploads.push({ bucket,path,name:file.name,contentType:options.contentType });
+        return path;
+      };
       db.from = table => ({
-        select: async () => tables[table] || [],
-        update: async patch => [{ ...profile, ...patch }],
+        select: async options => (tables[table] || []).filter(row => !options?.eq?.kind || row.kind === options.eq.kind),
+        update: async (patch,options) => {
+          if(table === 'kyc_documents') {
+            const row = tables[table].find(row => row.id === options.eq.id);
+            Object.assign(row,patch);
+            return [{...row}];
+          }
+          return [{ ...profile, ...patch }];
+        },
         insert: async () => []
       });
       db.rpc = async (name, args) => { window.calls.push([name,args]); tables.profiles = []; };
@@ -80,8 +92,8 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
     await page.route('**/*', route => route.request().isNavigationRequest()
       ? route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }) : route.abort());
     const button = name => page.getByRole('button', { name, exact: true });
-    for (const kind of ['legacy','retry','conflict','clean','staff','result-pending','result-rejected','result-approved','company','llp','partnership','bank-recovery','pan-failure','bank-limit']) {
-      await page.goto('http://fixture.invalid/' + kind + '#' + kind);
+    for (const kind of ['legacy','retry','conflict','clean','staff','result-pending','result-rejected','result-approved','company','llp','partnership','bank-recovery','pan-failure','bank-limit','filenames']) {
+      await page.goto('https://fixture.invalid/' + kind + '#' + kind);
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
       if (kind.startsWith('result-')) {
         const heading = kind === 'result-pending' ? 'Registration pending review'
@@ -109,6 +121,22 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       if (kind === 'legacy') await page.getByText(/Previous decision/).waitFor();
       if (kind === 'retry') await page.getByText('Automatic checks stopped').waitFor();
       await button('Next Page').click();
+      if(kind === 'filenames') {
+        for (const [index,name] of ['Cheque ... @ # %.pdf','खाता प्रमाण ✅.pdf','a'.repeat(600)+'.pdf'].entries()) {
+          await page.getByLabel('Replace Cancelled cheque or bank proof',{exact:true}).setInputFiles({name,mimeType:'application/octet-stream',buffer:Buffer.from('%PDF-1.7 fixture')});
+          await page.waitForFunction(count => window.uploads.length === count || !!document.querySelector('[role="alert"]'),index+1);
+          assert.deepEqual(await page.getByRole('alert').allTextContents(),[]);
+          await page.getByText(name,{exact:true}).waitFor();
+        }
+        const uploads=await page.evaluate(()=>window.uploads);
+        assert.equal(new Set(uploads.map(row=>row.path)).size,3);
+        for(const row of uploads){
+          assert.match(row.path,/^applicant\/cheque-[0-9a-f-]{36}[.]pdf$/);
+          assert.equal(row.contentType,'application/pdf');
+          assert.ok(row.path.length<300);
+        }
+        continue;
+      }
       await button('Next Page').click();
       await button('Continue').click();
       await page.getByText(/Test Owner · (Proprietor|Director|Designated partner|Partner)/).waitFor();
