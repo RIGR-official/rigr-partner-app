@@ -5,8 +5,10 @@ export const businessKyc = {
   partnership: { label: 'Partnership firm', panCode: 'F', panLabel: 'Firm PAN', role: 'Partner', proof: 'Partnership deed and any required authorization' },
 };
 
+// Temporarily paused pending the business-policy review.
+export const SIGNING_AUTHORITY_REQUIRED = false;
 export function requiresRepresentativeProof(type, role) {
-  return type !== 'proprietor' || role !== 'principal';
+  return SIGNING_AUTHORITY_REQUIRED && (type !== 'proprietor' || role !== 'principal');
 }
 
 export function checkBusinessKyc({ business_type, representative_role, representative_name, pan }) {

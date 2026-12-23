@@ -121,6 +121,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       if (kind === 'legacy') await page.getByText(/Previous decision/).waitFor();
       if (kind === 'retry') await page.getByText('Automatic checks stopped').waitFor();
       await button('Next Page').click();
+      assert.equal(await page.getByText('Proof of signing authority', { exact: false }).count(), 0);
       if(kind === 'filenames') {
         for (const [index,name] of ['Cheque ... @ # %.pdf','खाता प्रमाण ✅.pdf','a'.repeat(600)+'.pdf'].entries()) {
           await page.getByLabel('Replace Cancelled cheque or bank proof',{exact:true}).setInputFiles({name,mimeType:'application/octet-stream',buffer:Buffer.from('%PDF-1.7 fixture')});
@@ -149,7 +150,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       }
       await page.getByText(kind === 'legacy' ? /submitted successfully/ : kind === 'conflict' ? /check the name on your PAN/ : 'Registration approved').waitFor();
       const calls = await page.evaluate(() => window.calls);
-      assert.equal(calls.filter(([name]) => name === 'extract-kyc').length, kind === 'legacy' ? 0 : ['company','llp','partnership'].includes(kind) ? 4 : 3);
+      assert.equal(calls.filter(([name]) => name === 'extract-kyc').length, kind === 'legacy' ? 0 : 3);
       if (kind === 'legacy') assert.deepEqual(calls.filter(([,args]) => !args?.statusOnly), [['verify-kyc', { requestNameReview: true }]]);
       assert.equal(await page.getByText(/Previous decision/).count(), 0);
     }

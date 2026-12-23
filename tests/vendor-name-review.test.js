@@ -230,7 +230,7 @@ test('A18 and A19 non-GST personal and unlinked business titles', async () => {
 });
 test('A20 and A21 role and entity gates', async () => {
   const profile = { representative_role: 'authorized', representative_name: 'Agent' };
-  await expectDecision('incomplete', { profile });
+  await expectDecision('approve', { profile });
   await expectDecision('approve', { profile, kinds: [...gstDocs,'authority'] });
   for (const business_type of ['company','llp','partnership']) {
     await expectDecision('incomplete', { profile: { business_type }, kinds: [...gstDocs,'authority'] });
@@ -239,7 +239,7 @@ test('A20 and A21 role and entity gates', async () => {
 test('A22 and A23 GST and role transitions', async () => {
   await expectDecision('reject', { profile: { gstin: '' }, edits: { gst: { gstin: null } } });
   await expectDecision('incomplete', { kinds: localDocs });
-  await expectDecision('incomplete', { profile: { representative_role: 'authorized' } });
+  await expectDecision('approve', { profile: { representative_role: 'authorized' } });
 });
 test('A24 and A25 services, stale files and duplicate slots', async () => {
   await expectDecision('retry', { lookup: async () => { throw new Error('timeout'); }, edits: { pan: { holder_name: 'Owner Test' } } });

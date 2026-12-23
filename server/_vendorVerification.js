@@ -19,7 +19,6 @@ const rules = {
   pan: { label: 'PAN card', types: ['pan'], fields: ['pan', 'holder_name'] },
   gst: { label: 'GST certificate', types: ['gst'], fields: ['gstin'] },
   cheque: { label: 'bank proof', types: ['bank'], fields: ['account_number', 'ifsc', 'holder_name'] },
-  authority: { label: 'signing authority proof', types: ['authorization'], fields: ['business_name'] },
   address: { label: 'address proof', types: ['rent_agreement', 'electricity_bill', 'msme'], fields: ['address'] },
 };
 const typeLabels = {
@@ -104,10 +103,11 @@ export async function checkVendorRegistration(profile, documents, extractions, {
     return { decision: 'incomplete', report, reason: businessError || undefined };
   }
   report.businessType = profile.business_type;
-  checks.representative = authorityRequired ? 'authority_check_required' : 'proprietor_name_check';
+  const principalProprietor = profile.business_type === 'proprietor' && profile.representative_role === 'principal';
+  checks.representative = principalProprietor ? 'proprietor_name_check' : 'not_required';
   if (profile.status === 'rejected') {
     const recheckBank = canRecheckBank(profile) && profile.rejection_source !== 'admin';
-    if (recheckBank || (canRecheckRejection(profile) && profile.rejection_source !== 'admin' && !authorityRequired)) {
+    if (recheckBank || (canRecheckRejection(profile) && profile.rejection_source !== 'admin' && principalProprietor)) {
       const rechecked = await checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired);
       if (recheckBank && (rechecked.decision === 'manual' || rechecked.decision === 'approve') && ['readable', 'staff_review_required'].includes(checks.cheque_document)) {
         report.recheckedBankExtraction = true;
@@ -135,6 +135,7 @@ export async function checkVendorRegistration(profile, documents, extractions, {
 
 async function checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired) {
   const hasGst = report.flow === 'gst';
+  const principalProprietor = profile.business_type === 'proprietor' && profile.representative_role === 'principal';
   const { checks } = report;
   const reviewed = documents.filter(doc => Object.hasOwn(rules, doc.kind) && !(hasGst && doc.kind === 'address')).map(doc => ({
     kind: doc.kind, extraction: currentExtraction(doc, extractions),
@@ -185,7 +186,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   const names = report.comparisons;
   const review = code => { if (!report.reasonCodes.includes(code)) report.reasonCodes.push(code); };
   const variation = result => !['missing', 'different', 'exact'].includes(result);
-  const linked = !authorityRequired && gst?.status === 'active' && !!gstOnFile && gstOnFile === gstin &&
+  const linked = principalProprietor && gst?.status === 'active' && !!gstOnFile && gstOnFile === gstin &&
     validPan(pan) && gstin.slice(2, 12) === pan && panDoc?.document_type === 'pan' &&
     identifier(exposedField(panDoc, 'pan')) === pan && matchesBusiness(profile.business_name, legal, gst.tradeName);
   const bank = inspectBankTitle(bankHolder, legal, profile.business_name, gst?.tradeName);
@@ -193,7 +194,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
     : bank.person === 'exact' || bank.business === 'exact';
   const bankSupportsPan = matchesBankPan || matchesBankBusiness(bankHolder, profile.business_name, gst?.tradeName) ||
     matchesProprietorBankTitle(bankHolder, panHolder, profile.business_name, gst?.tradeName);
-  if (!authorityRequired) {
+  if (principalProprietor) {
     names.applicant_pan = comparePerson(applicant, panHolder);
     names.applicant_registry = comparePerson(applicant, legal);
     names.pan_registry = comparePerson(panHolder, legal);
@@ -257,7 +258,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   );
   if (compositeBankTitle) checks.bank_holder = 'sole_proprietor_title';
   if (conflict || registryConflict || applicantVariant || bankVariant) checks.name_evidence = 'staff_review_required';
-  if (!authorityRequired && panHolder && !disputed && !applicantVariant && !matches(applicant, panHolder)) {
+  if (principalProprietor && panHolder && !disputed && !applicantVariant && !matches(applicant, panHolder)) {
     review('APPLICANT_MISMATCH');
     reasons.push('The applicant name differs from the proprietor’s PAN name.');
   }

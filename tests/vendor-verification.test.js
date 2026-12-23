@@ -172,7 +172,7 @@ test('entity bank and GST checks accept legal abbreviations but preserve the leg
 });
 
 for (const [business_type, entityPan] of [['company', 'AAACR5055K'], ['llp', 'AAAFR5055K'], ['partnership', 'AAAFR5055K']]) {
-  test(`${business_type} requires its own PAN, bank holder, and signing authority before automatic approval`, async () => {
+  test(`${business_type} requires its own PAN and bank holder with authority proof paused`, async () => {
     const entityBase = `07${entityPan}1Z`;
     const entityGstin = entityBase + gstChecksum(entityBase);
     const profile = { ...gstProfile, business_type, pan: entityPan, representative_name: 'Authorized Person', gstin: entityGstin };
@@ -184,19 +184,19 @@ for (const [business_type, entityPan] of [['company', 'AAACR5055K'], ['llp', 'AA
       ...(row.document_id === 'address' ? { holder_name: 'Example Services' } : {}),
     } }));
     const options = { gstLookup: async () => ({ ...await gstLookup(gstProfile), legalName: 'Example Services' }) };
-    assert.equal((await checkVendorRegistration(profile, docs, entityRows, options)).decision, 'incomplete');
+    assert.equal((await checkVendorRegistration(profile, docs, entityRows, options)).decision, 'approve');
     assert.equal((await checkVendorRegistration({ ...profile, pan }, [...docs, authority], entityRows, options)).decision, 'incomplete');
     const result = await checkVendorRegistration(profile, [...docs, authority], [...entityRows, authorityRow('Example Services','Authorized Person')], options);
     assert.equal(result.decision, 'approve', result.reasons?.join(' '));
-    assert.equal(result.report.checks.representative, 'authority_confirmed');
+    assert.equal(result.report.checks.representative, 'not_required');
     const individualBank = entityRows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted, holder_name: 'Authorized Person' } } : row);
     assert.equal((await checkVendorRegistration(profile, [...docs, authority], [...individualBank, authorityRow('Example Services','Authorized Person')], options)).decision, 'reject');
   });
 }
 
-test('an authorized representative of a sole proprietor requires authority before automatic approval', async () => {
+test('an authorized representative can submit with authority proof paused', async () => {
   const profile = { ...gstProfile, representative_role: 'authorized', representative_name: 'Other Person' };
-  assert.equal((await checkVendorRegistration(profile, docs, rows, { gstLookup })).decision, 'incomplete');
+  assert.equal((await checkVendorRegistration(profile, docs, rows, { gstLookup })).decision, 'approve');
   assert.equal((await checkVendorRegistration(profile, [...docs, authority], [...rows, authorityRow('Example Services','Other Person')], { gstLookup })).decision, 'approve');
 });
 

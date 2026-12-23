@@ -18,8 +18,7 @@ export async function createRegistrationDocumentUpload(ownerId, kind, file) {
   return { path: ownerId + '/' + kind + '-' + crypto.randomUUID() + '.' + extension, contentType };
 }
 
-export function requiredRegistrationDocuments(hasGstin, requiresAuthority = false) {
+export function requiredRegistrationDocuments(hasGstin) {
   const documents = hasGstin ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
-  if (requiresAuthority) documents.push('authority');
   return documents;
 }

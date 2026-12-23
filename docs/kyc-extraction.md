@@ -1,6 +1,6 @@
 # Vendor document verification
 
-Apply the Supabase migrations in timestamp order through **20261223110000_automatic_all_business_registration.sql** before deploying the updated server and React app. This includes the extraction table, business KYC, earlier recovery functions and notification workflow. Apply the forward migration once in an isolated environment first. The new backend reads additional extraction columns and the new staff page calls the reviewed-attempt RPC. Update the staff client with the migration to avoid legacy direct decisions being refused.
+Apply the Supabase migrations in timestamp order through **20261223123000_pause_signing_authority_requirement.sql** before deploying the updated server and React app. This includes the extraction table, business KYC, earlier recovery functions and notification workflow. Apply the forward migration once in an isolated environment first. The new backend reads additional extraction columns and the new staff page calls the reviewed-attempt RPC. Update the staff client with the migration to avoid legacy direct decisions being refused.
 
 Configure the server in Vercel and on the local test server.
 
@@ -15,7 +15,7 @@ Each registration PDF, JPG, PNG or WebP file is limited to 1 MB. Selecting a fil
 
 GST prechecks can run alongside extraction when the vendor enters a GSTIN. If the vendor uploads a GST certificate with its input blank, the app gets the GSTIN from that certificate after extraction and checks it using GSTINAPI. Results are cached privately for ten minutes. For non-GST registration the app compares PAN, bank proof and address proof. PAN and bank details are compared across documents, without a PAN or bank API. This workflow checks consistency and visible document quality. Issuer authenticity and bank account control require independent evidence.
 
-Every business type, with or without GST, receives an automatic approve-or-reject decision on its first completed submission. All required document checks must pass. Unresolved names, uncertain bank digits after one reread, or insufficient authority return specific correction reasons. Service outages retain retry behavior. Corrected rejected applications enter staff review and cannot automatically approve. Staff-created registrations retain their existing path.
+Every business type, with or without GST, receives an automatic approve-or-reject decision on its first completed submission. All required document checks must pass. Unresolved names or uncertain bank digits after one reread return specific correction reasons. Service outages retain retry behavior. Corrected rejected applications enter staff review and cannot automatically approve. Staff-created registrations retain their existing path.
 
 An automated correction records the reasons and creates one in-app notification. The existing push and optional WhatsApp templates run only for the transaction that created the correction. Changed applications go to staff. An unchanged historical automated rejection matching the two or three known name messages can request review once. Staff denials, additional blockers and unknown historical evidence are excluded. Never reset a profile to draft to force a retry.
 
@@ -27,13 +27,13 @@ For non-GST registration, a readable address proof identifying the PAN holder or
 
 Apply 20261222143000_gst_registry_without_address_gate.sql before using the revised pending recheck. Following successful OTP verification or an authenticated verification request, a pending case held solely for ADDRESS_REVIEW reruns all current checks. Approval requires the unchanged original snapshot, active GST and passing PAN, GST and bank documents. Staff decisions and other review reasons remain pending.
 
-## Entity and representative authority
+## Signing authority temporarily paused
 
-Company, LLP, partnership and authorized proprietor applicants must upload signing authority proof. It is extracted using registration-authority-v1. The automated check requires the represented business, named applicant, explicit authority, an appropriate document basis and an unexpired date when one is printed. Blank or unsupported documents, mere member lists, mismatched businesses and unrelated applicants fail. This checks visible document contents and consistency. It does not authenticate a signature or independently confirm corporate office.
+Signing-authority uploads and approval prerequisites are paused pending the manager’s decision. Company, LLP, partnership and authorized-proprietor applicants do not need this document. New registration and staff approval paths do not check its contents. Previously uploaded files and historical reports are preserved and excluded from automatic extraction and approval blockers. Principal-proprietor personal-name checks remain separate from entity PAN and business-name checks.
 
-Apply 20261223110000_automatic_all_business_registration.sql before deploying this backend. It enables automatic decisions across all business types while rejecting first-submission manual decisions at the database boundary. Existing pending cases are preserved.
+Apply 20261223123000_pause_signing_authority_requirement.sql before using the updated approval flow. It pauses only the authority-file prerequisite, preserves profile-edit guards, retains PAN/GST/bank/address requirements, and keeps corrected rejected applications in staff review. Applicant authority is not verified while this requirement is paused.
 
-## PAN holder name
+## PAN holder name## PAN holder name
 
 PAN extraction registration-pan-v4 uses the labelled Name block, or the upper personal-name block on older unlabelled cards. It preserves the full holder name across wrapped lines while excluding the separate father-name block. Dedicated holder lines populate holder_name instead of accepting the generic combined name field. Parent names are not stored or compared. Ambiguous holder blocks remain uncertain. The version bump invalidates older cached PAN readings on a new extraction.
 

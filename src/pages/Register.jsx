@@ -37,9 +37,9 @@ function BusinessKycFields({ values, update, prefix }) {
       </div>
       <div><label htmlFor={`${prefix}-representative-name`}>Applicant’s full name</label>
         <input id={`${prefix}-representative-name`} autoComplete="name" maxLength={150} value={values.representative_name} onChange={update('representative_name')} required />
-        <p className="hint">{requiresRepresentativeProof(values.business_type, values.representative_role)
-          ? 'Enter your own name. Provide the ' + type.panLabel + ' and proof of your authority.'
-          : 'Enter your full name as printed on your PAN card.'}</p>
+        <p className="hint">{values.business_type === 'proprietor' && values.representative_role === 'principal'
+          ? 'Enter your full name as printed on your PAN card.'
+          : 'Enter your own name. Provide the ' + type.panLabel + ' for this business.'}</p>
       </div>
     </>}
   </>;
@@ -259,6 +259,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if (step === 2 && !correction && f.gstin.trim()) prepareGst();
   }, [step, correction, f.gstin]); // eslint-disable-line react-hooks/exhaustive-deps
   const startExtraction = doc => {
+    if (doc.kind === 'authority') return Promise.resolve({ ok: true, skipped: true });
     if (extractionJobs.current.has(doc.path)) return extractionJobs.current.get(doc.path);
     const mark = state => setChecks(previous => ({ ...previous, [doc.path]: state }));
     mark('Processing…');
@@ -433,7 +434,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p>{f.representative_name} · {f.representative_role === 'principal' ? businessType?.role : 'Authorized representative'}</p>
           <p>PAN ••••{f.pan.slice(-4)} {f.gstin && ' · GSTIN ••••' + f.gstin.slice(-4)}</p>
           <button type="button" className="linkbtn" disabled={busy} onClick={() => setStep(1)}>Edit details</button>
-          <p>{[...DOCS, ['authority', 'Signing authority']].filter(([kind]) => hasFile(kind)).map(([, label]) => label).join(', ')}</p>
+          <p>{[...DOCS, ['authority', 'Signing authority']].filter(([kind]) => hasFile(kind) && (kind !== 'authority' || authorityRequired)).map(([, label]) => label).join(', ')}</p>
           <button type="button" className="linkbtn" disabled={busy} onClick={() => setStep(2)}>Review documents</button></div><p>{correction ? 'A resubmitted application is reviewed by RIGR staff.' : 'You will get a decision after your application is checked.'}</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy || !requiredDocsReady} onClick={submitApplication}><span>{busy ? 'Checking application…' : requestNameReview ? 'Request staff review' : correction ? 'Resubmit for review' : retry ? 'Retry verification' : 'Submit'}</span></button></div></section>}
       </main>
     </div>

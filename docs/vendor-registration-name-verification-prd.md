@@ -2,6 +2,8 @@
 
 **Status** Implemented with subsequent product changes
 
+**Authority policy update** Signing-authority proof is temporarily disabled pending the manager’s review. Do not require, extract or gate approval on this proof. Preserve existing files and representative/profile protections. This supersedes authority-proof requirements below.
+
 **Approval policy update** Every business type, with or without GST, now receives an automatic first-submission decision. Failed checks return specific correction reasons. Corrected rejected applications go to staff. Entity and representative applicants require automated authority-content checks. This supersedes earlier manual-first rules below.
 
 **Address policy update** GST certificate and registry addresses are no longer compared for approval. Active registry status, GSTIN/PAN linkage and name and bank consistency remain required. For non-GST, address proof and owner/business linkage remain required. Formatting differences are normalized and unresolved cross-document address differences go to the existing staff review. This update supersedes the original GST-address acceptance rows below.

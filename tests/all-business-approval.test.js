@@ -37,14 +37,16 @@ for (const type of ['proprietor','company','llp','partnership']) {
           {valid_until:'2000-01-01'},
           {valid_until:'2099-02-31'},
           {authority_basis:'other'},
+          {readable:false,visual_issues:['file_too_large']},
         ]){
           const altered=rows.map(row=>row.document_id==='authority'?{...row,extracted:{...row.extracted,...invalid}}:row);
           const denied=await checkVendorRegistration(profile,docs,altered,lookup);
-          assert.equal(denied.decision,'reject',JSON.stringify(invalid));
-          assert.ok(denied.reasons.some(r=>r.includes('signing authority')));
+          assert.equal(denied.decision,'approve',JSON.stringify(invalid));
+          assert.equal(denied.reasons,undefined);
         }
         const missing=await checkVendorRegistration(profile,docs.filter(d=>d.kind!=='authority'),rows,lookup);
-        assert.equal(missing.decision,'incomplete');
+        assert.equal(missing.decision,'approve');
+        assert.equal((await checkVendorRegistration(profile,docs,rows.filter(row=>row.document_id!=='authority'),lookup)).decision,'approve');
       }
     });
   }

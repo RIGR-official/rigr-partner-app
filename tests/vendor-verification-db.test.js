@@ -350,5 +350,28 @@ test('vendor verification records one correction and routes the same application
         assert.equal((await decide(profile,snapshot,'approve',[],profile.gstin,report)).mode,'approved');
       }
     }
+    await db.exec(await readFile(new URL('../supabase/migrations/20261223123000_pause_signing_authority_requirement.sql', import.meta.url), 'utf8'));
+    for (const [index,type] of ['company','llp','partnership'].entries()) {
+      const item=await draft('9193000000'+index+'1',false);
+      const pan=(type==='company'?'AAACR':'AAAFR')+'51'+index+'1K';
+      const {rows:[profile]}=await db.query("update profiles set business_type=$2,representative_role='principal',representative_name='Test Applicant',pan=$3 where id=$1 returning *",[item.profile.id,type,pan]);
+      await markFilesPresent(profile.id);
+      if(index===1) {
+        await db.query("insert into kyc_documents(owner_id,kind,path) values($1,'authority',$2)",[profile.id,profile.id+'/historical-authority']);
+        item.docs=(await db.query('select * from kyc_documents where owner_id=$1',[profile.id])).rows;
+      }
+      const report={policyVersion:'automatic-all-business-v1',automaticDecision:true,reasonCodes:[],checks:{pan_document:'readable',cheque_document:'readable',address_document:'readable',representative:'not_required'}};
+      assert.equal((await decide(profile,registrationSnapshot(profile,item.docs),'approve',[],null,report)).mode,'approved');
+      assert.equal((await db.query("select * from kyc_documents where owner_id=$1 and kind='authority'",[profile.id])).rows.length,index===1?1:0);
+      if(index===0) {
+        await db.exec('create or replace function public.is_staff(text[]) returns boolean language sql as $$ select false $$');
+        await db.exec('grant select,update on profiles to authenticated');
+        await db.exec('set role authenticated');
+        await db.query("update profiles set representative_name='Changed Without Authority',business_type='proprietor' where id=$1",[profile.id]);
+        await db.exec('reset role');
+        const saved=(await db.query('select representative_name,business_type from profiles where id=$1',[profile.id])).rows[0];
+        assert.deepEqual(saved,{representative_name:'Test Applicant',business_type:type},'profile edit guards remain enforced');
+      }
+    }
   } finally { await db.close(); }
 });
