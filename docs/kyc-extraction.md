@@ -37,13 +37,17 @@ Apply 20261223123000_pause_signing_authority_requirement.sql before using the up
 
 PAN extraction registration-pan-v4 uses the labelled Name block, or the upper personal-name block on older unlabelled cards. It preserves the full holder name across wrapped lines while excluding the separate father-name block. Dedicated holder lines populate holder_name instead of accepting the generic combined name field. Parent names are not stored or compared. Ambiguous holder blocks remain uncertain. The version bump invalidates older cached PAN readings on a new extraction.
 
+## Printed account holder versus payee
+
+Bank reader registration-bank-v7 inspects the lower-right printed account title, often For followed by the owner or business name above the signing area. It excludes handwritten Pay/Payee/To recipients and role-only labels. A different payee is not a competing holder name. Other layouts are supported through explicit account-holder labels. A missing or uncertain holder gets one focused read of the original, without supplying expected names. Only a confident printed-account-title result clears that uncertainty; a payee, unknown source or unavailable read does not. Older cached bank versions are refreshed on a new draft submission.
+
 ## Bank account titles
 
 Compare the known full owner and business identities, not the entire printed title as one string. Bank-only formatting includes leading FOR and M/s., honorifics, proprietor role labels and either order of a complete owner/business pair. A complete known business plus complete known person may match without a PROP label. Standalone personal bank titles may reorder the same full name words. Initials are not expanded, meaningful business words and legal forms are retained, and extra owners or unmatched identity words fail. A wrong PAN document remains a separate correction and must not create a bank mismatch when the trade name already matches. These rules check consistency, not bank-account control.
 
 ## Account number confidence
 
-Bank extraction version registration-bank-v6 performs one focused account-number read when the first reading is uncertain. A confident 6–34 digit result clears that field's uncertainty and preserves leading zeros. The focused request receives the original document without the first candidate number. A failed or ambiguous reread preserves uncertainty and returns a correction reason on first submission with BANK_ACCOUNT_UNCERTAIN. Corrected resubmissions go to staff. Independent document, IFSC and ownership failures still require correction. Cached results are versioned so repeated submissions do not repeat the focused read. This checks transcription and format only.
+Bank extraction version registration-bank-v7 performs one focused account-number read when the first reading is uncertain. A confident 6–34 digit result clears that field's uncertainty and preserves leading zeros. The focused request receives the original document without the first candidate number. A failed or ambiguous reread preserves uncertainty and returns a correction reason on first submission with BANK_ACCOUNT_UNCERTAIN. Corrected resubmissions go to staff. Independent document, IFSC and ownership failures still require correction. Cached results are versioned so repeated submissions do not repeat the focused read. This checks transcription and format only.
 
 Apply 20261222141000_bank_account_uncertainty_review.sql before running this backend version. It extends the decision RPC to permit this staff-review reason and preserves existing safeguards. It does not update applicant records.
 

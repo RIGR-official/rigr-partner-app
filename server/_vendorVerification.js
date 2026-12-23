@@ -365,7 +365,7 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
       .map(doc => [doc.id, kycExtractionVersion(doc.kind)]));
     const { data, error } = versions.size
       ? await sb.from('kyc_document_extractions').select('document_id,source_path,extracted,model,content_hash,cache_hit,read_count')
-        .eq('owner_id', profile.id).in('model', [...new Set(versions.values()), env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v4', env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v5'])
+        .eq('owner_id', profile.id).in('model', [...new Set(versions.values()), env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v4', env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v5', env('OPENAI_KYC_MODEL', 'gpt-5.4-mini') + ':registration-bank-v6'])
       : { data: [] };
     if (error && profile.status === 'draft') throw Object.assign(new Error('Could not load document checks. Please try again.'), { status: 503 });
     extractions = (data || []).filter(row => versions.get(row.document_id) === row.model);
