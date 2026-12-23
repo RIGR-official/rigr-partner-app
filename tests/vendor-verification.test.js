@@ -253,3 +253,12 @@ test('retired digital-verification flag in saved GST evidence does not block an 
   assert.match(blocked.reasons.join(' '), /alteration/);
   assert.doesNotMatch(blocked.reasons.join(' '), /independent digital/);
 });
+
+
+test('unresolved IFSC produces a reading-specific correction without claiming invalidity',async()=>{
+ const uncertain=rows.map(row=>row.document_id==='cheque'?{...row,extracted:{...row.extracted,ifsc:null,uncertain_fields:['ifsc']}}:row);
+ const result=await checkVendorRegistration(gstProfile,docs,uncertain,{gstLookup});
+ assert.equal(result.decision,'reject');
+ assert.ok(result.reasons.includes('We couldn’t confidently read the IFSC. Upload a clearer bank proof showing it.'));
+ assert.ok(!result.reasons.some(x=>x.includes('IFSC')&&x.includes('invalid')));
+});
