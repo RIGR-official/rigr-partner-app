@@ -13,7 +13,7 @@ for (const mode of ['success','provider_limit','provider_auth','provider_outage'
     const pan='ABCPE1234F';
     const profile={id,role:'owner',status:'draft',business_type:'proprietor',representative_role:'principal',
       representative_name:'Individual Holder',business_name:'Individual Holder',pan,gstin:''};
-    const docs=['pan','cheque','address'].map(kind=>({id:randomUUID(),owner_id:id,kind,path:id+'/'+kind+'.pdf'}));
+    const docs=['pan','cheque','address'].map(kind=>({id:randomUUID(),owner_id:id,kind,path:id+'/'+kind+(kind==='cheque'?'...':'')+'.pdf'}));
     const values={pan:{document_type:'pan',pan,holder_name:'Individual Holder'},
       address:{document_type:'electricity_bill',address:'12 Example Road',holder_name:'Individual Holder'}};
     let saved,providerCalls=0,reservations=0,decisions=0;

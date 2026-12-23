@@ -1,3 +1,4 @@
+import { isSafeStoragePath } from '../../shared/storagePaths.js';
 import { authed, fail, json, readJson, sbAdmin, throttle } from '../_lib.js';
 import { kycExtractionEnabled } from '../_kycExtraction.js';
 import { getOrExtractKycDocument } from '../_storedKycExtraction.js';
@@ -15,7 +16,7 @@ export async function POST(req) {
     const sb = sbAdmin();
     const { data: doc, error } = await sb.from('kyc_documents').select('id,owner_id,kind,path').eq('id', documentId).eq('owner_id', ctx.user.id).maybeSingle();
     if (error) return fail(503, 'Could not load the uploaded document.');
-    if (!doc || !doc.path.startsWith(`${ctx.user.id}/`) || doc.path.includes('..')) return fail(404, 'Document not found.');
+    if (!doc || !isSafeStoragePath(doc.path, ctx.user.id)) return fail(404, 'Document not found.');
     const { extracted } = await getOrExtractKycDocument(sb, doc, ctx.profile);
     const replacement = !extracted.readable || extracted.visual_issues.length > 0;
     return json({ enabled: true, status: replacement ? 'needs_replacement' : 'processed' });

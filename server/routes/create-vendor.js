@@ -1,3 +1,4 @@
+import { isSafeStoragePath } from '../../shared/storagePaths.js';
 import { audit, authed, fail, isStaffRole, json, readJson, sbAdmin, throttle } from '../_lib.js';
 import { normMobile, validPan, validGstin } from '../../src/lib/validate.js';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../shared/staffVendorDocuments.js';
@@ -123,7 +124,7 @@ async function completeVendor(ctx, userId, hasGstCertificate) {
   const { data: documents, error: documentError } = await sb.from('kyc_documents').select('kind,path').eq('owner_id', userId).order('created_at', { ascending: false });
   if (documentError) return fail(503, 'Could not check the vendor documents.');
   const accepted = (documents || []).filter(doc => ['pan', 'cheque', 'gst', 'address'].includes(doc.kind) &&
-    doc.path?.startsWith(`${userId}/`) && !doc.path.includes('..'));
+    isSafeStoragePath(doc.path, userId));
   const required = requiredStaffVendorDocuments(hasGstCertificate ?? accepted.some(doc => doc.kind === 'gst'));
   for (const kind of required) {
     if (!accepted.some(doc => doc.kind === kind)) return fail(400, `Upload the required ${kind} document before completing registration.`);

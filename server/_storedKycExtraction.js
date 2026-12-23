@@ -1,3 +1,4 @@
+import { isSafeStoragePath } from '../shared/storagePaths.js';
 import { MAX_REGISTRATION_DOCUMENT_BYTES } from '../shared/registrationDocuments.js';
 import { crossCheckDocument, documentMime, extractKycDocument, extractionHash, readPanName, failedKycDocument, kycExtractionVersion } from './_kycExtraction.js';
 
@@ -17,7 +18,7 @@ export function getOrExtractKycDocument(sb, doc, profile) {
 
 async function extractStoredKycDocument(sb, doc, profile) {
   const owner = profile.id;
-  if (!doc?.path.startsWith(owner + '/') || doc.path.includes('..')) throw failure(404, 'Document not found.');
+  if (!isSafeStoragePath(doc?.path, owner)) throw failure(404, 'Document not found.');
   const { data: file, error: downloadError } = await sb.storage.from('owner-docs').download(doc.path);
   if (downloadError || !file) throw failure(503, 'Could not read the uploaded document.');
   const bytes = Buffer.from(await file.arrayBuffer());
@@ -52,7 +53,7 @@ async function extractStoredKycDocument(sb, doc, profile) {
 
 // The primary extraction remains immutable during this advisory second read.
 export async function advisoryPanRead(sb, owner, doc, row, read = readPanName) {
-  if (!row?.content_hash || row.source_path !== doc?.path || !doc.path.startsWith(owner + '/')) return 'unavailable';
+  if (!row?.content_hash || row.source_path !== doc?.path || !isSafeStoragePath(doc?.path, owner)) return 'unavailable';
   const key = { owner_id: owner, model: row.model, content_hash: row.content_hash };
   try {
     const { error } = await sb.from('vendor_pan_reads').insert(key);
