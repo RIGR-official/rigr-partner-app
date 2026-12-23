@@ -33,9 +33,9 @@ test('first GST submission approves with a typed or certificate-derived GSTIN', 
   }
 });
 
-test('first non-GST submission goes to staff if PAN, bank and address agree, without registry lookup', async () => {
+test('first non-GST submission approves if PAN, bank and address agree, without registry lookup', async () => {
   const result = await checkVendorRegistration(nonGstProfile, nonGstDocs, rows, { gstLookup: () => assert.fail('GST lookup not expected') });
-  assert.equal(result.decision, 'manual');
+  assert.equal(result.decision, 'approve');
   assert.equal(result.gstin, null);
   assert.equal(result.report.flow, 'non_gst');
 });
@@ -51,7 +51,7 @@ test('an uncertain PAN holder name without corroboration still reports the field
     ...row, extracted: { ...row.extracted, holder_name: 'Other Owner', uncertain_fields: ['holder_name'] },
   } : row);
   const corroborated = await checkVendorRegistration(gstProfile, docs, uncertain, { gstLookup });
-  assert.equal(corroborated.decision, 'manual');
+  assert.equal(corroborated.decision, 'reject');
   assert.deepEqual(corroborated.report.reasonCodes, ['PAN_NAME_CONFLICT']);
   const result = await checkVendorRegistration({ ...gstProfile, representative_name: 'Another Person' }, docs, uncertain, { gstLookup });
   assert.equal(result.decision, 'reject');
@@ -64,7 +64,7 @@ const combinedRejection = [
   'The bank account holder name differs from the PAN holder and business names.',
 ].join(' ');
 
-test('the observed sole-proprietor evidence goes to staff on first submission and unchanged resubmission', async () => {
+test('uncertain first submission rejects and its resubmission goes to staff', async () => {
   const redacted = rows.map(row => ({ ...row, extracted: {
     ...row.extracted,
     ...(row.document_id === 'pan' ? { uncertain_fields: ['holder_name'] } : {}),
@@ -73,21 +73,21 @@ test('the observed sole-proprietor evidence goes to staff on first submission an
   } }));
   const options = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 12 Market Road New Delhi' }) };
   const first = await checkVendorRegistration(gstProfile, docs, redacted, options);
-  assert.equal(first.decision, 'manual');
-  assert.equal(first.report.reviewReason, 'document_evidence');
+  assert.equal(first.decision, 'reject');
+  assert.ok(first.reasons.length);
   assert.equal(first.report.checks.pan_document, 'staff_review_required');
   assert.equal(first.report.checks.bank_holder, 'sole_proprietor_title');
   assert.equal(first.report.checks.gst_address, 'not_required');
   const rejected = { ...gstProfile, status: 'rejected', reject_reason: combinedRejection };
   const retry = await checkVendorRegistration(rejected, docs, redacted, options);
   assert.equal(retry.decision, 'manual');
-  assert.equal(retry.gstin, gstin);
-  assert.equal(retry.report.recheckedRejection, true);
+  assert.equal(retry.gstin, null);
+  assert.equal(retry.report.reviewReason, 'resubmission');
   const changedPlot = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 13 Market Road New Delhi' }) };
-  assert.equal((await checkVendorRegistration(rejected, docs, redacted, changedPlot)).report.recheckedRejection, true);
-  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPlot)).decision, 'manual');
+  assert.equal((await checkVendorRegistration(rejected, docs, redacted, changedPlot)).report.reviewReason, 'resubmission');
+  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPlot)).decision, 'reject');
   const changedPin = { gstLookup: async profile => ({ ...await gstLookup(profile), address: 'Shop 12 Market Road New Delhi 110002' }) };
-  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPin)).decision, 'manual');
+  assert.equal((await checkVendorRegistration(gstProfile, docs, redacted, changedPin)).decision, 'reject');
 });
 
 test('combined bank titles require the exact verified names and an explicit proprietor label', async () => {
@@ -138,6 +138,13 @@ test('bank name formatting cannot drop words, expand initials or accept a differ
   }
 });
 
+const authorityRow = (business, applicant, basis = 'authorization_letter') => ({
+  document_id: 'authority', source_path: 'fixture/authority', extracted: {
+    document_type: 'authorization', readable: true, visual_issues: [], uncertain_fields: [],
+    business_name: business, authority_granted: true, authorized_representatives: [applicant],
+    authority_basis: basis, valid_until: null,
+  },
+});
 const authority = { id: 'authority', kind: 'authority', path: 'fixture/authority' };
 test('entity bank and GST checks accept legal abbreviations but preserve the legal form', async () => {
   const entityPan = 'AAACR5055K';
@@ -146,7 +153,7 @@ test('entity bank and GST checks accept legal abbreviations but preserve the leg
   const profile = { ...gstProfile, business_type: 'company', pan: entityPan, gstin: entityGst,
     business_name: 'Example & Sons Pvt. Ltd.', representative_name: 'Example Director' };
   for (const [holder_name, decision] of [
-    ['M/s Example and Sons Private Limited', 'manual'],
+    ['M/s Example and Sons Private Limited', 'approve'],
     ['Example and Sons Limited', 'reject'],
     ['Example and Sons LLP', 'reject'],
     ['Example and Sons', 'reject'],
@@ -157,7 +164,7 @@ test('entity bank and GST checks accept legal abbreviations but preserve the leg
       ...(row.document_id === 'gst' ? { gstin: entityGst } : {}),
       ...(row.document_id === 'cheque' ? { holder_name } : {}),
     } }));
-    const result = await checkVendorRegistration(profile, [...docs.filter(doc => doc.kind !== 'address'), authority], companyRows, {
+    const result = await checkVendorRegistration(profile, [...docs.filter(doc => doc.kind !== 'address'), authority], [...companyRows, authorityRow('Example and Sons Pvt Ltd','Example Director')], {
       gstLookup: async () => ({ status: 'active', legalName: 'Example and Sons Private Limited', address: '12 Test Road' }),
     });
     assert.equal(result.decision, decision, holder_name);
@@ -166,7 +173,7 @@ test('entity bank and GST checks accept legal abbreviations but preserve the leg
 });
 
 for (const [business_type, entityPan] of [['company', 'AAACR5055K'], ['llp', 'AAAFR5055K'], ['partnership', 'AAAFR5055K']]) {
-  test(`${business_type} requires its own PAN, bank holder, and signing authority before staff review`, async () => {
+  test(`${business_type} requires its own PAN, bank holder, and signing authority before automatic approval`, async () => {
     const entityBase = `07${entityPan}1Z`;
     const entityGstin = entityBase + gstChecksum(entityBase);
     const profile = { ...gstProfile, business_type, pan: entityPan, representative_name: 'Authorized Person', gstin: entityGstin };
@@ -180,18 +187,18 @@ for (const [business_type, entityPan] of [['company', 'AAACR5055K'], ['llp', 'AA
     const options = { gstLookup: async () => ({ ...await gstLookup(gstProfile), legalName: 'Example Services' }) };
     assert.equal((await checkVendorRegistration(profile, docs, entityRows, options)).decision, 'incomplete');
     assert.equal((await checkVendorRegistration({ ...profile, pan }, [...docs, authority], entityRows, options)).decision, 'incomplete');
-    const result = await checkVendorRegistration(profile, [...docs, authority], entityRows, options);
-    assert.equal(result.decision, 'manual', result.reasons?.join(' '));
-    assert.equal(result.report.checks.representative, 'staff_review_required');
+    const result = await checkVendorRegistration(profile, [...docs, authority], [...entityRows, authorityRow('Example Services','Authorized Person')], options);
+    assert.equal(result.decision, 'approve', result.reasons?.join(' '));
+    assert.equal(result.report.checks.representative, 'authority_confirmed');
     const individualBank = entityRows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted, holder_name: 'Authorized Person' } } : row);
-    assert.equal((await checkVendorRegistration(profile, [...docs, authority], individualBank, options)).decision, 'reject');
+    assert.equal((await checkVendorRegistration(profile, [...docs, authority], [...individualBank, authorityRow('Example Services','Authorized Person')], options)).decision, 'reject');
   });
 }
 
-test('an authorized representative of a sole proprietor requires authority and staff review', async () => {
+test('an authorized representative of a sole proprietor requires authority before automatic approval', async () => {
   const profile = { ...gstProfile, representative_role: 'authorized', representative_name: 'Other Person' };
   assert.equal((await checkVendorRegistration(profile, docs, rows, { gstLookup })).decision, 'incomplete');
-  assert.equal((await checkVendorRegistration(profile, [...docs, authority], rows, { gstLookup })).decision, 'manual');
+  assert.equal((await checkVendorRegistration(profile, [...docs, authority], [...rows, authorityRow('Example Services','Other Person')], { gstLookup })).decision, 'approve');
 });
 
 test('first submission consolidates wrong document, unreadable fields and a PAN mismatch without reupload instructions', async () => {

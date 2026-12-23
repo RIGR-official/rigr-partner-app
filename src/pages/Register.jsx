@@ -259,7 +259,6 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if (step === 2 && !correction && f.gstin.trim()) prepareGst();
   }, [step, correction, f.gstin]); // eslint-disable-line react-hooks/exhaustive-deps
   const startExtraction = doc => {
-    if (doc.kind === 'authority') return;
     if (extractionJobs.current.has(doc.path)) return extractionJobs.current.get(doc.path);
     const mark = state => setChecks(previous => ({ ...previous, [doc.path]: state }));
     mark('Processing…');

@@ -1,6 +1,6 @@
 # Vendor document verification
 
-Apply the Supabase migrations in timestamp order through **20261222143000_gst_registry_without_address_gate.sql** before deploying the updated server and React app. This includes the extraction table, business KYC, earlier recovery functions and notification workflow. Apply the forward migration once in an isolated environment first. The new backend reads additional extraction columns and the new staff page calls the reviewed-attempt RPC. Update the staff client with the migration to avoid legacy direct decisions being refused.
+Apply the Supabase migrations in timestamp order through **20261223110000_automatic_all_business_registration.sql** before deploying the updated server and React app. This includes the extraction table, business KYC, earlier recovery functions and notification workflow. Apply the forward migration once in an isolated environment first. The new backend reads additional extraction columns and the new staff page calls the reviewed-attempt RPC. Update the staff client with the migration to avoid legacy direct decisions being refused.
 
 Configure the server in Vercel and on the local test server.
 
@@ -15,7 +15,7 @@ Each registration PDF, JPG, PNG or WebP file is limited to 1 MB. Selecting a fil
 
 GST prechecks can run alongside extraction when the vendor enters a GSTIN. If the vendor uploads a GST certificate with its input blank, the app gets the GSTIN from that certificate after extraction and checks it using GSTINAPI. Results are cached privately for ten minutes. For non-GST registration the app compares PAN, bank proof and address proof. PAN and bank details are compared across documents, without a PAN or bank API. This workflow checks consistency and visible document quality. Issuer authenticity and bank account control require independent evidence.
 
-On first submission a principal proprietor with active GST and consistent evidence may be approved immediately. Corroborated PAN conflicts, ambiguous proprietor titles, certificate name conflicts, representative applications and non-GST applications go to staff when other checks pass. Staff must open Verification checks before deciding. Original documents remain the primary evidence. Service failures never establish agreement. GST retries stop after four worker claims and the applicant can retry manually.
+Every business type, with or without GST, receives an automatic approve-or-reject decision on its first completed submission. All required document checks must pass. Unresolved names, uncertain bank digits after one reread, or insufficient authority return specific correction reasons. Service outages retain retry behavior. Corrected rejected applications enter staff review and cannot automatically approve. Staff-created registrations retain their existing path.
 
 An automated correction records the reasons and creates one in-app notification. The existing push and optional WhatsApp templates run only for the transaction that created the correction. Changed applications go to staff. An unchanged historical automated rejection matching the two or three known name messages can request review once. Staff denials, additional blockers and unknown historical evidence are excluded. Never reset a profile to draft to force a retry.
 
@@ -23,9 +23,15 @@ An automated correction records the reasons and creates one in-app notification.
 
 GST registration relies on an active registry result, GSTIN and embedded PAN consistency, legal/trade names, PAN evidence and bank ownership. Neither a missing registry address nor a difference from the certificate address is an approval gate. Optional address-proof uploads are excluded from GST evidence checks.
 
-For non-GST registration, a readable address proof identifying the PAN holder or business remains required. When bank proof also explicitly supplies an account-holder address, normalized addresses are compared with common abbreviation handling. Different wording or locations are flagged for staff to assess, without describing a legitimate residence or business location as automatically invalid. All non-GST applications retain the existing staff-review path.
+For non-GST registration, a readable address proof identifying the PAN holder or business remains required. When bank proof also explicitly supplies an account-holder address, normalized addresses are compared with common abbreviation handling. Formatting differences are normalized. Unresolved differences return a correction reason on first submission. Corrected resubmissions go to staff. Non-GST cases with all checks passing approve automatically.
 
 Apply 20261222143000_gst_registry_without_address_gate.sql before using the revised pending recheck. Following successful OTP verification or an authenticated verification request, a pending case held solely for ADDRESS_REVIEW reruns all current checks. Approval requires the unchanged original snapshot, active GST and passing PAN, GST and bank documents. Staff decisions and other review reasons remain pending.
+
+## Entity and representative authority
+
+Company, LLP, partnership and authorized proprietor applicants must upload signing authority proof. It is extracted using registration-authority-v1. The automated check requires the represented business, named applicant, explicit authority, an appropriate document basis and an unexpired date when one is printed. Blank or unsupported documents, mere member lists, mismatched businesses and unrelated applicants fail. This checks visible document contents and consistency. It does not authenticate a signature or independently confirm corporate office.
+
+Apply 20261223110000_automatic_all_business_registration.sql before deploying this backend. It enables automatic decisions across all business types while rejecting first-submission manual decisions at the database boundary. Existing pending cases are preserved.
 
 ## PAN holder name
 
@@ -33,15 +39,13 @@ PAN extraction registration-pan-v4 uses the labelled Name block, or the upper pe
 
 ## Account number confidence
 
-Bank extraction version registration-bank-v6 performs one focused account-number read when the first reading is uncertain. A confident 6–34 digit result clears that field's uncertainty and preserves leading zeros. The focused request receives the original document without the first candidate number. A failed or ambiguous reread preserves uncertainty and routes otherwise consistent evidence to staff with BANK_ACCOUNT_UNCERTAIN. Independent document, IFSC and ownership failures still require correction. Cached results are versioned so repeated submissions do not repeat the focused read. This checks transcription and format only.
+Bank extraction version registration-bank-v6 performs one focused account-number read when the first reading is uncertain. A confident 6–34 digit result clears that field's uncertainty and preserves leading zeros. The focused request receives the original document without the first candidate number. A failed or ambiguous reread preserves uncertainty and returns a correction reason on first submission with BANK_ACCOUNT_UNCERTAIN. Corrected resubmissions go to staff. Independent document, IFSC and ownership failures still require correction. Cached results are versioned so repeated submissions do not repeat the focused read. This checks transcription and format only.
 
 Apply 20261222141000_bank_account_uncertainty_review.sql before running this backend version. It extends the decision RPC to permit this staff-review reason and preserves existing safeguards. It does not update applicant records.
 
 ## Rollout and monitoring
 
-- KYC_NAME_ROUTING defaults to true. Set it to false to pause new disputed-name submissions with a recoverable unavailable response. Existing reviews stay intact.
 - KYC_NAME_RECOVERY defaults to true. Set it to false to stop the historical name exception independently.
-- KYC_PAN_REREAD defaults to off. Enable it with true only when the extra model call is desired. It requires KYC_EXTRACTION_ENABLED and the existing extraction quota. The advisory result is stored privately and cannot turn a conflict into an approval.
 - Compare synthetic cases R1–R6 with the historical outcomes in the [PRD](vendor-registration-name-verification-prd.md). For shadow checks call checkVendorRegistration with isolated fixtures and a supplied registry lookup. It performs no writes. Avoid replaying production submissions through the committing API.
 - Before expansion, check staff queue capacity and compare per-policy outcome counts, repeat rejections, staff decisions, review age and second-read counts in restricted verification reports. Investigate any disputed auto-approval, repeated notification or stale decision before expanding. Keep raw evidence out of logs. Do not remove tables or previous attempts when pausing.
 

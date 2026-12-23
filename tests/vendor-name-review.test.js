@@ -20,6 +20,7 @@ const fields = {
   pan: { document_type: 'pan', pan, holder_name: name },
   gst: { document_type: 'gst', gstin, address },
   cheque: { document_type: 'bank', holder_name: composite, account_number: '000012345678', ifsc: 'TEST0001234' },
+  authority: { document_type: 'authorization', business_name: business, authority_granted: true, authorized_representatives: ['Agent'], authority_basis: 'authorization_letter', valid_until: null },
   address: { document_type: 'electricity_bill', holder_name: name, address },
 };
 const gstDocs = ['pan','gst','cheque'];
@@ -50,14 +51,14 @@ for (const [i, holder_name] of [name, 'Owner Test', 'Test 0wner'].entries()) {
   for (const [j, title] of [composite, name].entries()) {
     for (const typed of [true, false]) {
       test('R' + (2*i+j+1) + (typed ? ' typed' : ' derived') + ' GSTIN', async () => {
-        const result = await expectDecision(i ? 'manual' : 'approve', {
+        const result = await expectDecision(i ? 'reject' : 'approve', {
           profile: { gstin: typed ? gstin : '' }, edits: { pan: { holder_name }, cheque: { holder_name: title } },
         });
-        assert.equal(result.gstin, gstin);
+        if (!i) assert.equal(result.gstin, gstin);
         assert.deepEqual(result.report.reasonCodes, i ? ['PAN_NAME_CONFLICT'] : []);
         assert.equal(result.report.comparisons.applicant_registry, 'exact');
         assert.equal(result.report.comparisons.pan_registry, ['exact','different_order','possible_ocr'][i]);
-        assert.equal(result.reasons, undefined);
+        if (!i) assert.equal(result.reasons, undefined); else assert.ok(result.reasons.length);
       });
     }
   }
@@ -68,9 +69,9 @@ test('A01 normalize presentation without dropping meaningful tokens', async () =
     await expectDecision('approve', { edits: { pan: { holder_name } } });
   }
 });
-test('A02 personal variations require staff', async () => {
+test('A02 personal variations require correction on first submission', async () => {
   for (const representative_name of ['Owner Test','Mr. Test Owner','T Owner','Test Kumar Owner','Test 0wner','टेस्ट ओनर']) {
-    await expectDecision('manual', { profile: { representative_name } });
+    await expectDecision('reject', { profile: { representative_name } });
   }
 });
 test('A03 missing or uncertain PAN without corroboration', async () => {
@@ -86,12 +87,12 @@ test('A04 unrelated applicant', async () => {
   assert.equal(result.reasons.length, 1);
 });
 test('A05 registry disagreement and A06 certificate disagreement', async () => {
-  assert.deepEqual((await expectDecision('manual', { lookup: async () => ({ ...registry, legalName: 'Another Name' }) })).report.reasonCodes, ['REGISTRY_NAME_CONFLICT']);
-  assert.deepEqual((await expectDecision('manual', { edits: { gst: { holder_name: 'Another Name' } } })).report.reasonCodes, ['CERTIFICATE_NAME_CONFLICT']);
+  assert.deepEqual((await expectDecision('reject', { lookup: async () => ({ ...registry, legalName: 'Another Name' }) })).report.reasonCodes, ['REGISTRY_NAME_CONFLICT']);
+  assert.deepEqual((await expectDecision('reject', { edits: { gst: { holder_name: 'Another Name' } } })).report.reasonCodes, ['CERTIFICATE_NAME_CONFLICT']);
 });
 test('A07 parent misread or legible card with missing name', async () => {
   for (const holder_name of ['Test Parent', null]) {
-    await expectDecision('manual', { edits: { pan: { holder_name } } });
+    await expectDecision('reject', { edits: { pan: { holder_name } } });
   }
 });
 test('A08 supported bank titles', async () => {
@@ -101,7 +102,7 @@ test('A08 supported bank titles', async () => {
 });
 test('A09 reverse or unusual explicit titles', async () => {
   for (const holder_name of ['Test Owner PROP Example Services','Example Services PROPR Test Owner']) {
-    await expectDecision('manual', { edits: { cheque: { holder_name } } });
+    await expectDecision('reject', { edits: { cheque: { holder_name } } });
   }
 });
 test('A10 and A12 unrelated titles, added parties, words and legal forms fail', async () => {
@@ -112,7 +113,7 @@ test('A10 and A12 unrelated titles, added parties, words and legal forms fail', 
 });
 test('A11 bank variation is not an approval', async () => {
   for (const holder_name of ['T Owner','Test 0wner','Example Services PROP T Owner']) {
-    await expectDecision('manual', { edits: { cheque: { holder_name } } });
+    await expectDecision('reject', { edits: { cheque: { holder_name } } });
   }
 });
 test('A13 and A14 hard identifiers, inactive registration', async () => {
@@ -165,7 +166,7 @@ test('cancelled cheques pass while independent changes and obscured bank fields 
   }
 });
 
-test('uncertain bank account gets exactly one focused read and unresolved readings go to staff', async t => {
+test('uncertain bank account gets exactly one focused read and unresolved first readings require correction', async t => {
   process.env.OPENAI_API_KEY = 'fixture';
   let mode, focused = 0;
   t.mock.method(globalThis, 'fetch', async (_, options) => {
@@ -189,11 +190,11 @@ test('uncertain bank account gets exactly one focused read and unresolved readin
     focused = 0;
     const cheque = await extractKycDocument(Buffer.from('%PDF-1.7 fixture'), 'cheque');
     assert.equal(focused, 1);
-    const result = await expectDecision(mode === 'valid' ? 'approve' : 'manual', { edits: { cheque } });
+    const result = await expectDecision(mode === 'valid' ? 'approve' : 'reject', { edits: { cheque } });
     if (mode !== 'valid') {
       assert.ok(result.report.reasonCodes.includes('BANK_ACCOUNT_UNCERTAIN'));
       assert.equal(result.report.checks.cheque_document, 'staff_review_required');
-      assert.equal(result.reasons, undefined);
+      assert.ok(result.reasons.length);
     } else assert.equal(cheque.account_number, '000012345678');
   }
   await expectDecision('reject', { edits: { cheque: { uncertain_fields: ['account_number'], ifsc: null } } });
@@ -213,24 +214,24 @@ test('GST addresses are not approval gates while non-GST address evidence remain
   await expectDecision('incomplete', { profile: { gstin: '' }, kinds: ['pan','cheque'] });
   await expectDecision('reject', { profile: { gstin: '' }, kinds: localDocs,
     edits: { address: unrelatedAddressProof, cheque: { holder_name: name } } });
-  const formatted = await expectDecision('manual', { profile: { gstin: '' }, kinds: localDocs,
+  const formatted = await expectDecision('approve', { profile: { gstin: '' }, kinds: localDocs,
     edits: { cheque: { holder_name: name, address: address.replace('Road','Rd.') } } });
   assert.equal(formatted.report.checks.address_cross_document, 'consistent');
-  const different = await expectDecision('manual', { profile: { gstin: '' }, kinds: localDocs,
+  const different = await expectDecision('reject', { profile: { gstin: '' }, kinds: localDocs,
     edits: { cheque: { holder_name: name, address: 'Another Residence 110002' } } });
   assert.equal(different.report.checks.address_cross_document, 'staff_review_required');
 });
 
 test('A18 and A19 non-GST personal and unlinked business titles', async () => {
   for (const holder_name of [name,business]) {
-    await expectDecision(holder_name === name ? 'manual' : 'reject', { kinds: localDocs, profile: { gstin: '' },
+    await expectDecision(holder_name === name ? 'approve' : 'reject', { kinds: localDocs, profile: { gstin: '' },
       edits: { cheque: { holder_name } }, lookup: () => assert.fail('non-GST lookup') });
   }
 });
 test('A20 and A21 role and entity gates', async () => {
   const profile = { representative_role: 'authorized', representative_name: 'Agent' };
   await expectDecision('incomplete', { profile });
-  await expectDecision('manual', { profile, kinds: [...gstDocs,'authority'] });
+  await expectDecision('approve', { profile, kinds: [...gstDocs,'authority'] });
   for (const business_type of ['company','llp','partnership']) {
     await expectDecision('incomplete', { profile: { business_type }, kinds: [...gstDocs,'authority'] });
   }

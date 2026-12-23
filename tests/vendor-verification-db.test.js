@@ -249,7 +249,7 @@ test('vendor verification records one correction and routes the same application
           commits++;
           const body = JSON.parse(options.body);
           assert.equal(body.p_owner,id);
-          assert.deepEqual(body.p_report.reasonCodes,['PAN_NAME_CONFLICT']);
+          assert.deepEqual(body.p_report.reasonCodes,commits===1?['PAN_NAME_CONFLICT']:['RESUBMISSION']);
           return Response.json(await decide(item.profile, body.p_snapshot, body.p_decision, body.p_reasons, body.p_gstin, body.p_report));
         }
         throw new Error('Unexpected request to ' + pathname);
@@ -257,12 +257,19 @@ test('vendor verification records one correction and routes the same application
       const claims = Buffer.from(JSON.stringify({ sub: id, session_id: id })).toString('base64url');
       const call = () => POST(new Request('https://fixture.invalid/api/verify-kyc', { method:'POST',
         headers: { authorization: 'Bearer e30.' + claims + '.signature' }, body: JSON.stringify({ decision: 'approve' }) }));
-      assert.deepEqual(await (await call()).json(), { approved: false, pending: true, review: 'manual', nameReview: true });
+      const firstResult=await (await call()).json();
+      assert.equal(firstResult.rejected,true);
+      assert.match(firstResult.reason,/PAN holder name/);
+      const panDoc=item.docs.find(d=>d.kind==='pan');
+      panDoc.path+='-corrected';
+      await db.query('update kyc_documents set path=$2 where id=$1',[panDoc.id,panDoc.path]);
+      await markFilesPresent(id);
+      await db.query('update kyc_document_extractions set source_path=$2 where document_id=$1',[panDoc.id,panDoc.path]);
       assert.equal((await (await call()).json()).pending, true);
       assert.equal(lookups, 1);
-      assert.equal(commits, 1);
+      assert.equal(commits, 2);
       assert.deepEqual((await db.query('select status,gstin from profiles where id=$1',[id])).rows[0], { status: 'pending', gstin });
-      assert.equal((await db.query('select * from notifications where user_id=$1',[id])).rows.length, 0);
+      assert.equal((await db.query('select * from notifications where user_id=$1',[id])).rows.length, 1);
     });
     await db.exec(await readFile(new URL('../supabase/migrations/20261222141000_bank_account_uncertainty_review.sql', import.meta.url), 'utf8'));
     const uncertainBank = await proprietor('919100000055','AAAPR5085K');
@@ -327,5 +334,21 @@ test('vendor verification records one correction and routes the same application
     await assert.rejects(finish(attempt), /no longer pending/);
     assert.equal((await decide(case1.profile, { ...case1.snapshot, status: 'rejected' }, 'manual', [], null,
       { requestNameReview: true })).mode, 'unchanged', 'A28 staff correction is final for unchanged inputs');
+    await db.exec(await readFile(new URL('../supabase/migrations/20261223110000_automatic_all_business_registration.sql', import.meta.url), 'utf8'));
+    for (const [index,type] of ['proprietor','company','llp','partnership'].entries()) {
+      for (const gst of [true,false]) {
+        const item=await draft('9192000000'+index+(gst?'1':'2'),gst);
+        const pan=(type==='proprietor'?'AAAPR':type==='company'?'AAACR':'AAAFR')+'50'+index+(gst?'1':'2')+'K';
+        const {rows:[profile]}=await db.query("update profiles set business_type=$2,representative_role='principal',representative_name='Named Applicant',pan=$3,gstin=$4 where id=$1 returning *",[item.profile.id,type,pan,gst?'07'+pan+'1Z0':null]);
+        if(type!=='proprietor') await db.query("insert into kyc_documents(owner_id,kind,path) values($1,'authority',$2)",[profile.id,profile.id+'/authority']);
+        const {rows:documents}=await db.query('select * from kyc_documents where owner_id=$1',[profile.id]);
+        await markFilesPresent(profile.id);
+        const snapshot=registrationSnapshot(profile,documents);
+        const report={policyVersion:'automatic-all-business-v1',automaticDecision:true,reasonCodes:[],checks:{gst:'active',pan_document:'readable',gst_document:'readable',cheque_document:'readable',address_document:'readable',authority_document:'readable',representative:type==='proprietor'?'proprietor_name_check':'authority_confirmed'}};
+        if(type!=='proprietor') assert.equal((await decide(profile,snapshot,'approve',[],profile.gstin,{...report,checks:{...report.checks,representative:'failed'}})).mode,'changed');
+        assert.equal((await decide(profile,snapshot,'manual',[],profile.gstin,report)).mode,'unavailable');
+        assert.equal((await decide(profile,snapshot,'approve',[],profile.gstin,report)).mode,'approved');
+      }
+    }
   } finally { await db.close(); }
 });

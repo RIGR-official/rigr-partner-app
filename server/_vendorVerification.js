@@ -2,7 +2,7 @@ import { canRequestNameReview } from '../shared/registrationReview.js';
 import { isDeepStrictEqual } from 'node:util';
 import { env, pushTo, whatsappTemplate } from './_lib.js';
 import { kycExtractionEnabled, kycExtractionVersion } from './_kycExtraction.js';
-import { advisoryPanRead, getOrExtractKycDocument } from './_storedKycExtraction.js';
+import { getOrExtractKycDocument } from './_storedKycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
 import { businessNameKey, comparePerson, inspectBankTitle, compareGstAddress, exactNameKey, matchesProprietorBankTitle } from './_vendorKycMatching.js';
 import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
@@ -19,6 +19,7 @@ const rules = {
   pan: { label: 'PAN card', types: ['pan'], fields: ['pan', 'holder_name'] },
   gst: { label: 'GST certificate', types: ['gst'], fields: ['gstin'] },
   cheque: { label: 'bank proof', types: ['bank'], fields: ['account_number', 'ifsc', 'holder_name'] },
+  authority: { label: 'signing authority proof', types: ['authorization'], fields: ['business_name'] },
   address: { label: 'address proof', types: ['rent_agreement', 'electricity_bill', 'msme'], fields: ['address'] },
 };
 const typeLabels = {
@@ -86,7 +87,7 @@ const canRecheckBank = profile => profile.status === 'rejected' &&
 
 export async function checkVendorRegistration(profile, documents, extractions, { gstLookup = verifyRegistrationGst } = {}) {
   const hasGst = !!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst');
-  const report = { schemaVersion: 2, policyVersion: 'names-v3-gst-registry', flow: hasGst ? 'gst' : 'non_gst',
+  const report = { schemaVersion: 2, policyVersion: 'automatic-all-business-v1', flow: hasGst ? 'gst' : 'non_gst',
     checks: {}, comparisons: {}, reasonCodes: [], evidence: {} };
   if (!['draft', 'rejected'].includes(profile.status)) return { decision: profile.status, report };
   for (const doc of documents) {
@@ -103,7 +104,7 @@ export async function checkVendorRegistration(profile, documents, extractions, {
     return { decision: 'incomplete', report, reason: businessError || undefined };
   }
   report.businessType = profile.business_type;
-  checks.representative = authorityRequired ? 'staff_review_required' : 'proprietor_name_check';
+  checks.representative = authorityRequired ? 'authority_check_required' : 'proprietor_name_check';
   if (profile.status === 'rejected') {
     const recheckBank = canRecheckBank(profile) && profile.rejection_source !== 'admin';
     if (recheckBank || (canRecheckRejection(profile) && profile.rejection_source !== 'admin' && !authorityRequired)) {
@@ -146,6 +147,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   const panDoc = first('pan');
   const gstDoc = first('gst');
   const bankDoc = first('cheque');
+  const authorityDoc = first('authority');
   const gstOnFile = gstDoc?.document_type === 'gst' ? identifier(exposedField(gstDoc, 'gstin')) : '';
   const enteredGst = identifier(profile.gstin);
   const gstin = enteredGst || gstOnFile;
@@ -226,6 +228,27 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
     }
     reasons.push(...issues);
   }
+  if (authorityRequired) {
+    const bases = {
+      company: ['board_resolution', 'authorization_letter'],
+      partnership: ['partnership_deed', 'authorization_letter'],
+      llp: ['llp_agreement', 'authorization_letter'],
+      proprietor: ['authorization_letter'],
+    };
+    const expiry = authorityDoc?.valid_until;
+    const date = expiry ? new Date(expiry + 'T23:59:59.999Z') : null;
+    const granted = authorityDoc?.document_type === 'authorization' && authorityDoc.readable &&
+      !authorityDoc.visual_issues?.length && authorityDoc.authority_granted === true &&
+      bases[profile.business_type]?.includes(authorityDoc.authority_basis) &&
+      authorityDoc.authorized_representatives?.some(name => matches(name, profile.representative_name)) &&
+      matchesBusiness(exposedField(authorityDoc, 'business_name'), profile.business_name, panHolder, gst?.legalName, gst?.tradeName) &&
+      (!expiry || (Number.isFinite(date?.getTime()) && date.toISOString().slice(0,10) === expiry && date.getTime() >= Date.now()));
+    checks.representative = granted ? 'authority_confirmed' : 'failed';
+    if (!granted) {
+      review('AUTHORITY_NOT_CONFIRMED');
+      reasons.push('The signing authority proof must name the applicant, identify this business and show valid authority to act. Provide a complete, executed and unexpired document.');
+    }
+  }
   if (gstUnavailable && !reasons.length) { review('SERVICE_UNAVAILABLE'); return { decision: 'retry', report }; }
   const compositeBankTitle = proprietor && matchesProprietorBankTitle(
     bankHolder, panHolder || (deferPanHolder ? gst.legalName : null), profile.business_name, gst?.tradeName,
@@ -283,12 +306,21 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
         ? 'consistent' : 'staff_review_required';
     } else checks.address_cross_document = 'single_document';
   }
+  if (checks.address_cross_document === 'staff_review_required') review('ADDRESS_UNRESOLVED');
   if (report.reasonCodes.length) {
-    report.reviewReason = 'document_evidence';
-    return { decision: 'manual', gstin: gstin || null, report };
+    const messages = {
+      PAN_NAME_CONFLICT: 'The PAN holder name could not be confidently reconciled with the applicant and business documents. Check the details or upload a clearer PAN card.',
+      REGISTRY_NAME_CONFLICT: 'The PAN holder name differs from the GST legal name. Check the PAN and GST details.',
+      CERTIFICATE_NAME_CONFLICT: 'The GST certificate name differs from the registry name. Provide a matching certificate.',
+      APPLICANT_NAME_VARIATION: 'The applicant name differs from the PAN holder name. Enter the full name printed on the PAN.',
+      BANK_TITLE_AMBIGUOUS: 'The bank account title could not be matched confidently to the owner and business. Provide clearer bank proof.',
+      BANK_ACCOUNT_UNCERTAIN: 'The account number remains uncertain after rereading. Upload a clearer bank proof with all digits visible.',
+      ADDRESS_UNRESOLVED: 'The addresses on the business proof and bank proof could not be reconciled. Provide documents with a clear link to the same location.',
+    };
+    return { decision: 'reject', report, reasons: [...new Set(report.reasonCodes.map(code => messages[code] ||
+      'The document details could not be confirmed. Review the details and upload clear supporting proof.'))] };
   }
-  if (authorityRequired || !hasGst) review(authorityRequired ? 'AUTHORITY_REVIEW' : 'NON_GST_REVIEW');
-  if (authorityRequired || !hasGst) return { decision: 'manual', gstin: gstin || null, report };
+  report.automaticDecision = true;
   return { decision: 'approve', gstin: gstin || null, report };
 }
 
@@ -347,19 +379,8 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
   const verification = await checkVendorRegistration(profile, documents, extractions, { gstLookup: (...args) => cachedGstLookup(sb, ...args) });
   if (['incomplete', 'document_checks_unavailable'].includes(verification.decision)) return { mode: verification.decision, reason: verification.reason };
   const { report } = verification;
-  if (profile.status === 'draft' && verification.decision === 'manual' && report.reviewReason === 'document_evidence' &&
-      report.reasonCodes.some(code => code.includes('NAME') || code === 'BANK_TITLE_AMBIGUOUS') && env('KYC_NAME_ROUTING', 'true') !== 'true') {
-    return { mode: 'document_checks_unavailable' };
-  }
   if (requestNameReview && canRequestNameReview(profile) && env('KYC_NAME_RECOVERY', 'true') === 'true') {
     report.requestNameReview = true;
-  }
-  if (profile.status === 'draft' && verification.decision === 'manual' && report.reasonCodes.includes('PAN_NAME_CONFLICT')
-      && env('KYC_PAN_REREAD') === 'true' && kycExtractionEnabled()) {
-    const doc = documents.find(item => item.kind === 'pan');
-    const row = extractions.find(item => item.document_id === doc.id);
-    report.panRead = await advisoryPanRead(sb, profile.id, doc, row);
-    if (['same', 'different', 'uncertain'].includes(report.panRead)) report.evidence.pan.reads = 2;
   }
   const { data: result, error } = await sb.rpc('decide_vendor_registration', {
     p_owner: profile.id, p_snapshot: snapshot, p_decision: verification.decision, p_report: verification.report,

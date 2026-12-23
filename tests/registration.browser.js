@@ -16,14 +16,15 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       import { Owners } from './src/pages/admin/Queues.jsx';
       const kind = location.hash.slice(1);
       const rejected = kind === 'legacy';
+      const entityType = ['company','llp','partnership'].includes(kind) ? kind : 'proprietor';
       const profile = {
         id: 'applicant', status: rejected ? 'rejected' : kind === 'staff' ? 'pending' : 'draft',
-        mobile: '919876543210', business_type: 'proprietor', business_name: 'Example Services',
-        representative_name: 'Test Owner', representative_role: 'principal', pan: 'AAAPR5055K',
+        mobile: '919876543210', business_type: entityType, business_name: 'Example Services',
+        representative_name: 'Test Owner', representative_role: 'principal', pan: entityType === 'company' ? 'AAACR5055K' : entityType === 'proprietor' ? 'AAAPR5055K' : 'AAAFR5055K',
         alias_id: 'alias', rejection_source: 'ai', reviewed_at: '2026-12-21T12:00:00Z',
         reject_reason: 'The applicant name differs from the proprietor’s PAN name. The PAN holder name differs from the GST legal name.'
       };
-      const docs = ['pan','gst','cheque'].map(kind => ({ kind, id: kind, path: 'fixture/' + kind, owner_id: profile.id }));
+      const docs = ['pan','gst','cheque', ...(entityType === 'proprietor' ? [] : ['authority'])].map(kind => ({ kind, id: kind, path: 'fixture/' + kind, owner_id: profile.id }));
       window.calls = [];
       const tables = {
         profiles: [profile], kyc_documents: docs, vendor_verification_retries: kind === 'retry' ? [{ attempts: 4 }] : [],
@@ -73,7 +74,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
     await page.route('**/*', route => route.request().isNavigationRequest()
       ? route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }) : route.abort());
     const button = name => page.getByRole('button', { name, exact: true });
-    for (const kind of ['legacy','retry','conflict','clean','staff','result-pending','result-rejected','result-approved']) {
+    for (const kind of ['legacy','retry','conflict','clean','staff','result-pending','result-rejected','result-approved','company','llp','partnership']) {
       await page.goto('http://fixture.invalid/' + kind + '#' + kind);
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
       if (kind.startsWith('result-')) {
@@ -104,11 +105,11 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       await button('Next Page').click();
       await button('Next Page').click();
       await button('Continue').click();
-      await page.getByText(/Test Owner · Proprietor/).waitFor();
+      await page.getByText(/Test Owner · (Proprietor|Director|Designated partner|Partner)/).waitFor();
       await button(kind === 'legacy' ? 'Request staff review' : kind === 'retry' ? 'Retry verification' : 'Submit').click();
       await page.getByText(kind === 'legacy' ? /submitted successfully/ : kind === 'conflict' ? /check the name on your PAN/ : 'Registration approved').waitFor();
       const calls = await page.evaluate(() => window.calls);
-      assert.equal(calls.filter(([name]) => name === 'extract-kyc').length, kind === 'legacy' ? 0 : 3);
+      assert.equal(calls.filter(([name]) => name === 'extract-kyc').length, kind === 'legacy' ? 0 : ['company','llp','partnership'].includes(kind) ? 4 : 3);
       if (kind === 'legacy') assert.deepEqual(calls.filter(([,args]) => !args?.statusOnly), [['verify-kyc', { requestNameReview: true }]]);
       assert.equal(await page.getByText(/Previous decision/).count(), 0);
     }

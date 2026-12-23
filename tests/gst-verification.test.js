@@ -109,7 +109,7 @@ const validExtractions = documentFixtures.map(doc => ({ document_id: doc.id, sou
 
 for (const [name, savedGstin, mode, expectedStatus] of [
   ['active GST is checked before immediate approval', gstin, 'approved', 200],
-  ['consistent non-GST documents go to staff without a GST call', '', 'manual', 200],
+  ['consistent non-GST documents approve without a GST call', '', 'approved', 200],
   ['concurrent application changes require revalidation', gstin, 'changed', 409],
 ]) {
   test(name, async t => {
@@ -133,7 +133,7 @@ for (const [name, savedGstin, mode, expectedStatus] of [
         const body = JSON.parse(options.body);
         assert.equal(body.p_owner, uid);
         assert.equal(body.p_snapshot.gstin, savedGstin);
-        assert.equal(body.p_decision, savedGstin ? 'approve' : 'manual');
+        assert.equal(body.p_decision, 'approve');
         assert.equal(body.p_report.flow, savedGstin ? 'gst' : 'non_gst');
         return Response.json({ mode });
       }
@@ -146,8 +146,8 @@ for (const [name, savedGstin, mode, expectedStatus] of [
     assert.deepEqual(calls, savedGstin ? ['gst', 'submit'] : ['submit']);
     const result = await response.json();
     if (expectedStatus === 200) {
-      assert.equal(result.pending, !savedGstin);
-      assert.equal(result.approved, !!savedGstin);
+      assert.equal(result.pending, false);
+      assert.equal(result.approved, true);
     } else assert.match(result.error, /saved application changed/);
   });
 }

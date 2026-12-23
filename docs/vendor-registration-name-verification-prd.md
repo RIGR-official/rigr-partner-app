@@ -2,6 +2,8 @@
 
 **Status** Implemented with subsequent product changes
 
+**Approval policy update** Every business type, with or without GST, now receives an automatic first-submission decision. Failed checks return specific correction reasons. Corrected rejected applications go to staff. Entity and representative applicants require automated authority-content checks. This supersedes earlier manual-first rules below.
+
 **Address policy update** GST certificate and registry addresses are no longer compared for approval. Active registry status, GSTIN/PAN linkage and name and bank consistency remain required. For non-GST, address proof and owner/business linkage remain required. Formatting differences are normalized and unresolved cross-document address differences go to the existing staff review. This update supersedes the original GST-address acceptance rows below.
 **Priority** P0 for false rejection and recovery
 **Scope** Self-service vendor registration, verification worker, staff review and applicant notifications

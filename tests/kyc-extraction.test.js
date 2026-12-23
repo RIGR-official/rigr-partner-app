@@ -317,3 +317,9 @@ test('PAN holder block excludes parent block and preserves full wrapped holder n
     assert.equal(Object.hasOwn(result,'pan_holder_lines'),false);
   }
 });
+
+test('authority extraction returns named authorization and expiry', async t => {
+process.env.OPENAI_API_KEY='fixture';
+t.mock.method(globalThis,'fetch',async (_,options)=>{const body=JSON.parse(options.body);assert.match(body.instructions,/list of partners or directors alone is insufficient/);return output({...extracted,document_type:'authorization',pan:null,holder_name:null,business_name:'Example Limited',authorized_representatives:['Test Director'],authority_granted:true,authority_basis:'board_resolution',valid_until:'2099-12-31'});});
+const result=await extractKycDocument(pdf,'authority');assert.deepEqual(result.authorized_representatives,['Test Director']);assert.equal(result.valid_until,'2099-12-31');assert.equal(result.authority_granted,true);
+});
