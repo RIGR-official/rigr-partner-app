@@ -323,3 +323,19 @@ process.env.OPENAI_API_KEY='fixture';
 t.mock.method(globalThis,'fetch',async (_,options)=>{const body=JSON.parse(options.body);assert.match(body.instructions,/list of partners or directors alone is insufficient/);return output({...extracted,document_type:'authorization',pan:null,holder_name:null,business_name:'Example Limited',authorized_representatives:['Test Director'],authority_granted:true,authority_basis:'board_resolution',valid_until:'2099-12-31'});});
 const result=await extractKycDocument(pdf,'authority');assert.deepEqual(result.authorized_representatives,['Test Director']);assert.equal(result.valid_until,'2099-12-31');assert.equal(result.authority_granted,true);
 });
+
+
+test('retired digital-verification flag is excluded from extraction schema and ignored in legacy results', async t => {
+  const legacy = { ...extracted, visual_issues: ['unverified_digital_original'] };
+  assert.deepEqual(validateExtraction(legacy).visual_issues, []);
+  assert.deepEqual(crossCheckDocument(legacy, 'pan', { pan }).issues, []);
+  assert.deepEqual(validateExtraction({ ...legacy, visual_issues: ['unverified_digital_original', 'visible_tampering'] }).visual_issues, ['visible_tampering']);
+  process.env.OPENAI_API_KEY = 'private-test-key';
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const request = JSON.parse(options.body);
+    assert.ok(!request.text.format.schema.properties.visual_issues.items.enum.includes('unverified_digital_original'));
+    assert.match(request.instructions, /Do not assess digital-signature validity/);
+    return output(extracted);
+  });
+  assert.deepEqual((await extractKycDocument(pdf, 'pan')).visual_issues, []);
+});

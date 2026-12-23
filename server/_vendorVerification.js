@@ -28,7 +28,7 @@ const typeLabels = {
 const visualReasons = {
   unreadable: 'is unreadable', missing_or_extra_page: 'has a missing, duplicate or unrelated page',
   covered_fields: 'has covered or cut-off information', visible_tampering: 'has visible signs of alteration',
-  sample_document: 'is marked as a sample', unverified_digital_original: 'needs independent digital verification',
+  sample_document: 'is marked as a sample',
   file_too_large: 'exceeds 1 MB', unsupported_file: 'has an unsupported or unreadable file format',
 };
 
@@ -46,7 +46,11 @@ export function registrationSnapshot(profile, documents) {
 }
 
 function currentExtraction(doc, extractions) {
-  return extractions.find(entry => entry.document_id === doc.id && entry.source_path === doc.path)?.extracted;
+  const extracted = extractions.find(entry => entry.document_id === doc.id && entry.source_path === doc.path)?.extracted;
+  // Cached extraction rows may still contain the retired digital-verification flag.
+  return Array.isArray(extracted?.visual_issues)
+    ? { ...extracted, visual_issues: extracted.visual_issues.filter(issue => issue !== 'unverified_digital_original') }
+    : extracted;
 }
 
 function exposedField(doc, field) {
