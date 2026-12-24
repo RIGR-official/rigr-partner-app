@@ -12,6 +12,7 @@ import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
+import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', rejected: 'Needs changes' };
 const BRAND_VEHICLES = {
@@ -1308,29 +1309,17 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                     </button>
                   </div>
                 ))}
+              </div>
                 {selectedPhotos.length < 8 && (
-                  <label className="photo add">
-                    + Add photos
-                    <input
-                      className="sr"
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={!!busy}
-                      onChange={(event) => {
-                        const files = [...event.currentTarget.files];
-                        event.currentTarget.value = '';
+                  <MachinePhotoPicker disabled={!!busy} onFiles={(files) => {
                         if (selectedPhotos.length + files.length > 8) {
                           setErr('You can add up to 8 photos.');
                           return;
                         }
                         setErr('');
                         setSelectedPhotos((current) => [...current, ...files]);
-                      }}
-                    />
-                  </label>
+                      }} />
                 )}
-              </div>
               <p className="hint" style={{ margin: 0 }}>Add at least 3 clear photos of the whole machine. No phone numbers.</p>
             </section>
 
@@ -1394,12 +1383,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                   {p.flagged && <span className="chip warn">Under review</span>}
                 </div>
               ))}
-              {photos.length < 8 && (<label className="photo add">{photoProgress ? 'Processing…' : '+ Add'}<input className="sr" type="file" accept="image/*" multiple disabled={!!busy} onChange={(e) => {
-                const files = [...e.currentTarget.files];
-                e.currentTarget.value = '';
-                void addPhotos(files);
-              }} /></label>)}
             </div>
+            {photos.length < 8 && <MachinePhotoPicker disabled={!!busy} onFiles={addPhotos} />}
             {photoProgress && <p className="hint" role="status">{photoProgress.completed} of {photoProgress.total} photos processed</p>}
             <p className="hint">{m.status === 'live' ? 'Photos approved by RIGR are permanent. New photos go for review and can be removed until approved.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>

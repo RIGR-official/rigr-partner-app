@@ -7054,6 +7054,13 @@ h4 {
   display: contents;
 }
 
+.machine-photo-picker { display: grid; grid-template-columns: minmax(0, 1fr); }
+.machine-photo-action { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 48px; margin: 0; padding: .75rem .5rem; border: 1px dashed #687488; border-radius: 10px; background: #f9fbfd; color: var(--navy); font-size: .8125rem; line-height: 1.4; font-weight: 700; text-align: center; cursor: pointer; }
+.machine-photo-action svg { width: 20px; height: 20px; flex: none; }
+.machine-photo-action:hover { background: #edf2f9; }
+.machine-photo-action:focus-within { outline: 3px solid var(--orange); outline-offset: 3px; }
+.machine-photo-action:has(input:disabled) { opacity: .55; cursor: wait; }
+
 /* Ownership proof: the two accepted document combinations stay visible. */
 .ownership-proof { display: grid; gap: 1rem; min-width: 0; padding: 1rem; border: 1px solid #cbd0d7; border-radius: 16px; background: #fff; color: var(--navy); }
 .ownership-proof svg { display: block; width: 22px; height: 22px; flex: none; }
