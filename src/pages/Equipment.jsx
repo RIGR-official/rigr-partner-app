@@ -14,6 +14,7 @@ import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
 import MachinePhotoPreview from '../components/MachinePhotoPreview.jsx';
+import UploadFeedback from '../components/UploadFeedback.jsx';
 import { prepareMachinePhoto } from '../lib/machinePhoto.js';
 import { uploadPhotoPool } from '../../shared/photoUploadPool.js';
 
@@ -765,13 +766,21 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const [customMake, setCustomMake] = useState('');
   const [photos, setPhotos] = useState([]);
   const [selectedPhotos, setSelectedPhotos] = useState([]);
+  const [selectedPhotoErrors, setSelectedPhotoErrors] = useState(new Map());
   const ownerDraft = useRef(null);
   const [photoProgress, setPhotoProgress] = useState(null);
   const [photoUploads, setPhotoUploads] = useState([]);
+  const [photoNotice, setPhotoNotice] = useState(null);
+  const [photoError, setPhotoError] = useState('');
+  const [photoRefreshNeeded, setPhotoRefreshNeeded] = useState(false);
+  const [photoRemovalErrors, setPhotoRemovalErrors] = useState({});
   const photoUploadInFlight = useRef(false);
   const photoRemovalInFlight = useRef(false);
   const [proofs, setProofs] = useState([]);
   const [proofFiles, setProofFiles] = useState({});
+  const [proofFeedback, setProofFeedback] = useState({});
+  const [proofUploadingKind, setProofUploadingKind] = useState('');
+  const proofUploadInFlight = useRef(false);
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -801,7 +810,14 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     setPhotos(machinePhotos);
     setProofs(machineProofs);
   };
-  useEffect(() => { reload(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setPhotoNotice(null);
+    setPhotoError('');
+    setPhotoRefreshNeeded(false);
+    setPhotoRemovalErrors({});
+    setProofFeedback({});
+    reload();
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (location.hash === '#machine-photos' && m?.id === id) {
       photosSection.current?.scrollIntoView({ block: 'start' });
@@ -845,6 +861,10 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const brandName = () => (make === 'Other' ? customMake.trim() : make);
   const hasReplacements = Object.keys(proofFiles).length > 0;
   const staffApprovesProofs = isAdmin && m.added_by_admin;
+  const queuedPhotos = photoUploads.filter(job => ['queued', 'failed'].includes(job.status));
+  const hasFileChanges = hasReplacements || queuedPhotos.length > 0;
+  const filesNeedReview = m.status === 'live' && ((hasReplacements && !staffApprovesProofs) || (queuedPhotos.length > 0 && !isAdmin));
+  const updateProofFeedback = (kind, feedback) => setProofFeedback(current => ({ ...current, [kind.replace(/_pending$/, '')]: feedback }));
   const requireDetails = isNew || m.status === 'draft';
   const clean = () => {
     const b = brandName();
@@ -899,14 +919,16 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     if (!skipConfirm) {
       const ok = await confirm(
         isNew ? 'Save new machine?' : 'Save machine details?',
-          isNew ? `Save ${label} as a draft?` : hasReplacements
-            ? `Update ${label} and send the replacement document for RIGR review? Your machine stays live with the current document until approval.`
+          isNew ? `Save ${label} as a draft?` : filesNeedReview
+            ? `Save the selected files for ${label} and send them for RIGR review?`
+            : hasFileChanges ? `Save details and selected files for ${label}?`
             : `Update details for ${label}?`,
-          isNew ? 'Save machine' : hasReplacements ? 'Save & send for review' : 'Save changes',
+          isNew ? 'Save machine' : filesNeedReview ? 'Save & send for review' : 'Save changes',
       );
       if (!ok) return null;
     }
     setBusy('save'); setErr(''); setMsg('');
+    let replacementBeingSaved = null;
     try {
       const reg = (m.reg_number || '').trim().toLowerCase();
       const ser = (m.serial_number || '').trim().toLowerCase();
@@ -927,25 +949,46 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         setM(row || m);
         const replacements = Object.entries(proofFiles);
         for (const [kind, file] of replacements) {
+          replacementBeingSaved = { kind, file };
+          setProofUploadingKind(kind);
+          updateProofFeedback(kind, null);
           const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
-          const pendingKind = `${kind}_pending`;
-          await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: pendingKind } });
-          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: pendingKind, path, original_name: file.name });
+          const targetKind = !staffApprovesProofs && m.status === 'live' ? `${kind}_pending` : kind;
+          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: targetKind, path, original_name: file.name });
+          if (!proof?.id) throw new Error('Could not confirm the document was saved. Please try again.');
+          await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: targetKind }, neq: { id: proof.id } }).catch(() => {});
+          setProofs(current => [...current.filter(item => item.kind !== targetKind), proof]);
+          clearProofFile(kind);
+          updateProofFeedback(kind, staffApprovesProofs
+            ? { tone: 'success', text: 'Document uploaded and approved.' }
+            : ['live', 'pending'].includes(m.status)
+              ? { tone: 'pending', text: 'Document uploaded. Awaiting RIGR review.' }
+              : { tone: 'success', text: 'Document uploaded. Send your machine for review when ready.' });
+          replacementBeingSaved = null;
+          setProofUploadingKind('');
         }
-        if (replacements.length) {
-          setProofFiles({});
-          const replacingApprovedProof = replacements.some(([kind]) => proofs.some((proof) => proof.kind === kind));
-          setMsg(replacingApprovedProof
-            ? 'Saved. Document sent to RIGR for review. Your machine stays live with its current approved documents until the review is complete.'
-            : 'Saved. Document sent to RIGR for review. Your machine remains live.');
-        } else {
+        if (queuedPhotos.length && !await addPhotos(queuedPhotos.map(job => job.file), null, queuedPhotos)) {
+          setBusy(''); return null;
+        }
+        if (!hasFileChanges) {
           setMsg(m.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
         }
-        await reload();
-        if (!skipConfirm) nav(backTo, { replace: true });
+        try { await reload(); }
+        catch (failure) {
+          if (!hasFileChanges) throw failure;
+          replacements.forEach(([kind]) => updateProofFeedback(kind, { tone: 'error', text: 'Document uploaded, but the latest status could not be refreshed.', retry: 'refresh' }));
+          if (queuedPhotos.length) { setPhotoError('Photos uploaded, but the latest status could not be refreshed.'); setPhotoRefreshNeeded(true); }
+          setBusy(''); return null;
+        }
+        if (!skipConfirm && !hasFileChanges) nav(backTo, { replace: true });
       }
       setBusy(''); return row;
-    } catch (x) { setErr(x.message); setBusy(''); return null; }
+    } catch (x) {
+      setProofUploadingKind('');
+      if (replacementBeingSaved) updateProofFeedback(replacementBeingSaved.kind, { tone: 'error', text: x.message || 'Could not upload the document. Please try again.', file: replacementBeingSaved.file, retry: 'upload' });
+      else setErr(x.message);
+      setBusy(''); return null;
+    }
   };
 
   const uploadMachinePhoto = async (machine, file, onPrepared) => {
@@ -954,20 +997,29 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     const filename = photo === file ? file.name.replace(/[^a-zA-Z0-9._-]/g, '_') : 'photo.jpg';
     const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${filename}`, photo, { upsert: false, minimumBytes: 1, contentType: photo.type || file.type });
     const [row] = await db.from('equipment_photos').insert({ equipment_id: machine.id, path, original_name: file.name });
+    if (!row?.id) throw new Error('Could not confirm the photo was saved. Please try again.');
     return row;
   };
-  const addPhotos = async (files, retryJob = null) => {
+  const choosePhotos = (files) => {
+    if (busy || !files.length) return;
+    if (photos.length + photoUploads.length + files.length > 8) { setPhotoError('You can add up to 8 photos.'); return; }
+    setPhotoError(''); setPhotoNotice(null); setPhotoRefreshNeeded(false);
+    setPhotoUploads(current => [...current, ...files.map(file => ({ id: crypto.randomUUID(), file, status: 'queued' }))]);
+  };
+  const addPhotos = async (files, retryJob = null, savedJobs = null) => {
     const list = [...files];
-    if (!list.length || busy || photoUploadInFlight.current) return;
-    const failedCount = photoUploads.filter(job => job.status === 'failed' && job.id !== retryJob?.id).length;
-    if (photos.length + failedCount + list.length > 8) { setErr('You can add up to 8 photos.'); return; }
+    if (!list.length || (busy && !savedJobs) || photoUploadInFlight.current) return false;
+    const jobIds = new Set(savedJobs ? savedJobs.map(job => job.id) : [retryJob?.id]);
+    const otherCount = photoUploads.filter(job => !jobIds.has(job.id)).length;
+    if (photos.length + otherCount + list.length > 8) { setPhotoError('You can add up to 8 photos.'); return false; }
     photoUploadInFlight.current = true;
-    setBusy('photo'); setErr(''); setMsg('');
+    if (!savedJobs) setBusy('photo');
+    setPhotoError(''); setPhotoNotice(null); setPhotoRefreshNeeded(false);
     setPhotoProgress({ completed: 0, total: list.length });
-    const jobs = retryJob ? [{ ...retryJob, status: 'preparing', error: '' }] : list.map(file => ({ id: crypto.randomUUID(), file, status: 'preparing' }));
-    setPhotoUploads(current => retryJob ? current.map(job => job.id === retryJob.id ? jobs[0] : job) : [...current, ...jobs]);
-    const errors = new Set();
+    const jobs = (savedJobs || (retryJob ? [retryJob] : list.map(file => ({ id: crypto.randomUUID(), file })))).map(job => ({ ...job, status: 'preparing', error: '' }));
+    setPhotoUploads(current => savedJobs || retryJob ? current.map(job => jobs.find(item => item.id === job.id) || job) : [...current, ...jobs]);
     let uploadedCount = 0;
+    let failed = false;
     const uploadAndSave = async (job) => {
       try {
         const row = await uploadMachinePhoto(m, job.file, () => setPhotoUploads(current => current.map(item => item.id === job.id ? { ...item, status: 'uploading' } : item)));
@@ -975,8 +1027,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         setPhotos((current) => current.some(photo => photo.id === row.id) ? current : [...current, row]);
         setPhotoUploads(current => current.filter(item => item.id !== job.id));
       } catch (error) {
+        failed = true;
         const message = error.message || 'A photo could not be uploaded. Please try again.';
-        errors.add(message);
         setPhotoUploads(current => current.map(item => item.id === job.id ? { ...item, status: 'failed', error: message } : item));
       } finally {
         setPhotoProgress((progress) => ({ ...progress, completed: progress.completed + 1 }));
@@ -984,21 +1036,25 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     };
     try {
       await uploadPhotoPool(jobs, uploadAndSave);
-      if (m.status === 'live' && uploadedCount > 0) setMsg('Sent to RIGR for review.');
+      if (uploadedCount > 0) setPhotoNotice(!isAdmin && ['live', 'pending'].includes(m.status)
+        ? { tone: 'pending', text: 'New photos uploaded. Awaiting RIGR review.' }
+        : { tone: 'success', text: 'Photos uploaded.' });
     } catch (error) {
-      errors.add(error.message || 'Could not upload the photos.');
+      failed = true;
+      setPhotoError(error.message || 'Could not upload the photos.');
     } finally {
       photoUploadInFlight.current = false;
       setPhotoProgress(null);
-      setBusy('');
-      if (errors.size) setErr([...errors].join(' '));
+      if (!savedJobs) setBusy('');
     }
+    return !failed;
   };
   const removePhoto = async (p) => {
     if (busy || photoProgress || photoRemovalInFlight.current || p.locked) return;
     const index = photos.findIndex(photo => photo.id === p.id);
     photoRemovalInFlight.current = true;
-    setBusy(`remove-photo-${p.id}`); setErr(''); setMsg('');
+    setBusy(`remove-photo-${p.id}`); setPhotoError(''); setPhotoNotice(null);
+    setPhotoRemovalErrors(current => ({ ...current, [p.id]: null }));
     setPhotos(current => current.filter(photo => photo.id !== p.id));
     try {
       const removed = await db.from('equipment_photos').delete({ eq: { id: p.id, equipment_id: id } });
@@ -1006,7 +1062,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       // The listing is updated once its record is deleted. Storage cleanup must
       // never hold the form open, and must never run after an unconfirmed delete.
       void db.removeFiles('machine-photos', [p.path]).catch(() => {});
-      if (m.status === 'live') setMsg('Sent to RIGR for review.');
+      setPhotoNotice(!isAdmin && ['live', 'pending'].includes(m.status)
+        ? { tone: 'pending', text: 'Photo removed. Awaiting RIGR review.' }
+        : { tone: 'success', text: 'Photo removed.' });
     } catch (error) {
       setPhotos(current => {
         if (current.some(photo => photo.id === p.id)) return current;
@@ -1014,50 +1072,82 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         restored.splice(Math.max(0, Math.min(index, restored.length)), 0, p);
         return restored;
       });
-      setErr(error.message || 'Could not remove the photo. Please try again.');
+      setPhotoRemovalErrors(current => ({ ...current, [p.id]: error.message || 'Could not remove the photo. Please try again.' }));
     }
     finally { photoRemovalInFlight.current = false; setBusy(''); }
   };
+  const retryPhotoRefresh = async () => {
+    if (busy) return;
+    setBusy('photo');
+    try { await reload(); setPhotoError(''); setPhotoRefreshNeeded(false); }
+    catch { /* Keep the refresh error; do not upload saved photos again. */ }
+    finally { setBusy(''); }
+  };
   const addProof = async (kind, file) => {
-    if (!file) return; setBusy(kind); setErr(''); setMsg('');
+    if (!file || busy || proofUploadInFlight.current) return;
+    proofUploadInFlight.current = true;
+    setBusy(kind); updateProofFeedback(kind, null);
     try {
       const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
       const targetKind = !staffApprovesProofs && m.status === 'live' ? `${kind}_pending` : kind;
       const [savedProof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: targetKind, path, original_name: file.name });
       if (!savedProof?.id) throw new Error('Could not confirm the document was saved. Please try again.');
       setProofs((current) => [...current.filter((proof) => proof.kind !== targetKind), savedProof]);
+      clearProofFile(kind);
       // Keep the previous document until its replacement has been saved.
       await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: targetKind }, neq: { id: savedProof.id } }).catch(() => {});
       if (staffApprovesProofs) {
-        setMsg('Document uploaded and approved.');
-      } else if (m?.status === 'live') {
-        setMsg('New document uploaded for RIGR review. Your machine stays live with the previous document until approved.');
+        updateProofFeedback(kind, { tone: 'success', text: 'Document uploaded and approved.' });
+      } else if (['live', 'pending'].includes(m?.status)) {
+        updateProofFeedback(kind, { tone: 'pending', text: 'Document uploaded. Awaiting RIGR review.' });
       } else {
-        setMsg('Document uploaded. Submit your machine when ready for manual Admin review.');
+        updateProofFeedback(kind, { tone: 'success', text: 'Document uploaded. Send your machine for review when ready.' });
       }
-      await reload();
-    } catch (x) { setErr(x.message); }
-    setBusy('');
+      // The insert is already confirmed. A refresh failure must never offer a
+      // second upload of the same file.
+      await reload().catch(() => updateProofFeedback(kind, { tone: 'error', text: 'Document uploaded, but the latest status could not be refreshed.', retry: 'refresh' }));
+    } catch (x) { updateProofFeedback(kind, { tone: 'error', text: x.message || 'Could not upload the document. Please try again.', file, retry: 'upload' }); }
+    finally { proofUploadInFlight.current = false; setBusy(''); }
   };
   const removeProof = async (kind) => {
-    setBusy(kind); setErr('');
+    if (busy || proofUploadInFlight.current) return;
+    setBusy(kind); updateProofFeedback(kind, null);
     try {
       await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind } });
-      await reload();
-    } catch (x) { setErr(x.message); }
+      setProofs(current => current.filter(proof => proof.kind !== kind));
+      updateProofFeedback(kind, { tone: 'success', text: 'Document removed.' });
+      await reload().catch(() => updateProofFeedback(kind, { tone: 'error', text: 'Document removed, but the latest status could not be refreshed.', retry: 'refresh' }));
+    } catch (x) { updateProofFeedback(kind, { tone: 'error', text: x.message || 'Could not remove the document. Please try again.', retry: 'remove', kind }); }
     setBusy('');
+  };
+  const retryProof = async (kind) => {
+    const feedback = proofFeedback[kind];
+    if (!feedback || busy) return;
+    if (feedback.retry === 'upload') return addProof(kind, feedback.file);
+    if (feedback.retry === 'remove') return removeProof(feedback.kind);
+    if (feedback.retry === 'submit') return addForOwner();
+    if (feedback.retry === 'refresh') {
+      setBusy(kind);
+      try { await reload(); updateProofFeedback(kind, null); }
+      catch { /* Keep the refresh error and retry available. */ }
+      finally { setBusy(''); }
+    }
   };
   const chooseProof = (kind, file) => {
     if (!file) return;
     if (busy) return;
     try { machineDocumentOptions(file); }
-    catch (error) { setErr(error.message); return; }
-    void addProof(kind, file);
+    catch (error) { updateProofFeedback(kind, { tone: 'error', text: error.message, file }); return; }
+    setProofFiles(current => ({ ...current, [kind]: file }));
+    updateProofFeedback(kind, null);
   };
   const clearProofFile = (kind) => {
     setProofFiles((current) => { const next = { ...current }; delete next[kind]; return next; });
+    updateProofFeedback(kind, null);
   };
   const submit = async () => {
+    const submittedProofKinds = [...new Set([...Object.keys(proofFiles), ...proofs.map(proof => proof.kind.replace(/_pending$/, ''))])];
+    const submittedPhotos = queuedPhotos.length > 0 || photos.length > 0;
     const staffApproval = isAdmin && m.added_by_admin;
     const ok = await confirm(
       staffApproval ? 'Approve this machine?' : 'Send machine for review?',
@@ -1073,6 +1163,10 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       const nextStatus = staffApproval ? 'live' : 'pending';
       const [updated] = await db.from('equipment').update({ status: nextStatus }, { eq: { id } });
       if (updated?.status !== nextStatus) throw new Error('The machine was not submitted. Please try again.');
+      submittedProofKinds.forEach(kind => updateProofFeedback(kind, staffApproval
+        ? { tone: 'success', text: 'Document uploaded and approved.' }
+        : { tone: 'pending', text: 'Document uploaded. Awaiting RIGR review.' }));
+      if (submittedPhotos) setPhotoNotice(staffApproval ? { tone: 'success', text: 'Photos uploaded.' } : { tone: 'pending', text: 'New photos uploaded. Awaiting RIGR review.' });
       if (staffApproval) {
         await db.callFn('notify', {
           userId: m.owner_id,
@@ -1121,12 +1215,12 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const proofKinds = new Set(proofs.map((p) => p.kind.replace(/_pending$/, '')));
   selectedProofKinds.forEach((kind) => proofKinds.add(kind));
   const proofReady = proofKinds.has('rc') || (proofKinds.has('insurance') && proofKinds.has('invoice'));
-  const photoAndRateReadiness = readiness(m, photos, proofs);
+  const photoAndRateReadiness = readiness(m, [...photos, ...queuedPhotos], proofs);
   const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...photoAndRateReadiness, proof: proofReady, ready: photoAndRateReadiness.photos && photoAndRateReadiness.rate && proofReady };
   const has = (k) => proofs.some((p) => p.kind === k);
   const canSubmit = !isNew && r.ready && ['draft', 'rejected'].includes(m.status);
   const addForOwner = async (event) => {
-    event.preventDefault();
+    event?.preventDefault();
     if (busy) return;
     const error = valid();
     if (error || photos.length + selectedPhotos.length < 3 || !proofReady) {
@@ -1136,6 +1230,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     setErr('');
     setBusy('submit');
     onSubmitting?.(true);
+    let fileFailure = false;
     try {
       if (!ownerDraft.current) {
         const duplicateError = await duplicateIdentifierError();
@@ -1148,18 +1243,33 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       }
       const draft = ownerDraft.current;
       const photoResults = await uploadPhotoPool(selectedPhotos, async (file) => {
-        const row = await uploadMachinePhoto(draft, file);
-        setSelectedPhotos((current) => current.filter((photo) => photo !== file));
-        setPhotos((current) => current.some(photo => photo.id === row.id) ? current : [...current, row]);
-        return row;
+        setSelectedPhotoErrors(current => { const next = new Map(current); next.delete(file); return next; });
+        try {
+          const row = await uploadMachinePhoto(draft, file);
+          setSelectedPhotos((current) => current.filter((photo) => photo !== file));
+          setPhotos((current) => current.some(photo => photo.id === row.id) ? current : [...current, row]);
+          return row;
+        } catch (failure) {
+          fileFailure = true;
+          setSelectedPhotoErrors(current => new Map(current).set(file, failure.message || 'A photo could not be uploaded. Please try again.'));
+          throw failure;
+        }
       });
       const photoFailure = photoResults.find(result => result.status === 'rejected');
       if (photoFailure) throw photoFailure.reason;
       for (const [kind, file] of Object.entries(proofFiles)) {
-        const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
-        const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name });
-        setProofs((current) => [...current, proof]);
-        clearProofFile(kind);
+        updateProofFeedback(kind, null);
+        try {
+          const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
+          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name });
+          if (!proof?.id) throw new Error('Could not confirm the document was saved. Please try again.');
+          setProofs((current) => [...current, proof]);
+          clearProofFile(kind);
+        } catch (failure) {
+          fileFailure = true;
+          updateProofFeedback(kind, { tone: 'error', text: failure.message || 'Could not upload the document. Please try again.', file, retry: 'submit' });
+          throw failure;
+        }
       }
       const nextStatus = isAdmin ? 'live' : 'pending';
       const [updated] = await db.from('equipment').update({ status: nextStatus, review_submitted_at: new Date().toISOString() }, { eq: { id: draft.id } });
@@ -1167,7 +1277,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       void db.callFn('notify', { userId: draft.owner_id, text: isAdmin ? 'A machine was added to your account and approved by RIGR.' : 'Your machine was sent to Admin review.', kind: 'status', refId: draft.id }).catch(() => {});
       onAdded();
     } catch (failure) {
-      setErr(failure.message || 'Could not add the machine. Please try again.');
+      if (!fileFailure) setErr(failure.message || 'Could not add the machine. Please try again.');
     } finally {
       setBusy('');
       onSubmitting?.(false);
@@ -1323,12 +1433,14 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         {onCancel && isNew && (
           <>
             <section className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
-              <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#7c3aed' }}>
-                Machine Photos <span className="small muted">({selectedPhotos.length}/8, at least 3)</span>
+              <h2 style={{ margin: 0, fontSize: 'var(--text-subheading)', fontWeight: 'var(--font-bold)', color: '#7c3aed' }}>
+                Machine Photos <span className="small muted">({photos.length + selectedPhotos.length}/8, at least 3)</span>
               </h2>
               <div className="photo-grid">
+                {photos.map(photo => <div key={photo.id} className="machine-photo-preview"><div className="photo"><Thumb path={photo.path} alt="Machine" /></div><UploadFeedback>Uploaded</UploadFeedback></div>)}
                 {selectedPhotos.map((file, index) => (
-                  <div key={`${file.name}-${file.size}-${index}`} className="photo" style={{ position: 'relative' }}>
+                  <div key={`${file.name}-${file.size}-${index}`} className="machine-photo-preview">
+                  <div className="photo" style={{ position: 'relative' }}>
                     <div className="small" style={{ padding: '.5rem', overflowWrap: 'anywhere' }}>{file.name}</div>
                     <button
                       type="button"
@@ -1340,26 +1452,32 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                       âœ•
                     </button>
                   </div>
+                  {selectedPhotoErrors.get(file) && <UploadFeedback tone="error" busy={!!busy} onRetry={() => addForOwner()}>{selectedPhotoErrors.get(file)}</UploadFeedback>}
+                  </div>
                 ))}
               </div>
-                {selectedPhotos.length < 8 && (
+                {photos.length + selectedPhotos.length < 8 && (
                   <MachinePhotoPicker disabled={!!busy} onFiles={(files) => {
-                        if (selectedPhotos.length + files.length > 8) {
-                          setErr('You can add up to 8 photos.');
+                        if (photos.length + selectedPhotos.length + files.length > 8) {
+                          setPhotoError('You can add up to 8 photos.');
                           return;
                         }
-                        setErr('');
+                        setPhotoError('');
                         setSelectedPhotos((current) => [...current, ...files]);
                       }} />
                 )}
+              {photoError && <UploadFeedback tone="error">{photoError}</UploadFeedback>}
               <p className="hint" style={{ margin: 0 }}>Add at least 3 clear photos of the whole machine. No phone numbers.</p>
             </section>
 
             <OwnershipProof renderDocument={(kind) => {
                 const label = OWNERSHIP_DOCUMENTS.find(([key]) => key === kind)[1];
                 const file = proofFiles[kind];
+                const saved = proofs.find(proof => proof.kind === kind);
                 return (
-                  <OwnershipDocument key={kind} kind={kind} status={file ? 'Ready to upload' : 'Not uploaded'} filename={file?.name}>
+                  <OwnershipDocument key={kind} kind={kind} status={file ? 'Ready to upload' : saved ? 'Uploaded' : 'Not uploaded'} statusTone={saved && !file ? 'success' : undefined} filename={file?.name || saved?.original_name}
+                    feedback={proofFeedback[kind] && <UploadFeedback tone={proofFeedback[kind].tone} filename={proofFeedback[kind].file?.name}
+                      busy={!!busy} onRetry={proofFeedback[kind].retry ? () => retryProof(kind) : undefined}>{proofFeedback[kind].text}</UploadFeedback>}>
                       <label className="ownership-upload">
                         <OwnershipIcon kind="upload" />
                         {file ? 'Replace' : 'Upload'}
@@ -1373,8 +1491,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                             const next = event.currentTarget.files[0];
                             event.currentTarget.value = '';
                             if (next) {
-                              try { machineDocumentOptions(next); setProofFiles((current) => ({ ...current, [kind]: next })); setErr(''); }
-                              catch (error) { setErr(error.message); }
+                              try { machineDocumentOptions(next); setProofFiles((current) => ({ ...current, [kind]: next })); updateProofFeedback(kind, null); }
+                              catch (error) { updateProofFeedback(kind, { tone: 'error', text: error.message, file: next }); }
                             }
                           }}
                         />
@@ -1385,11 +1503,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                           className="ownership-remove"
                           aria-label={`Remove ${label}`}
                           disabled={!!busy}
-                          onClick={() => setProofFiles((current) => {
-                            const next = { ...current };
-                            delete next[kind];
-                            return next;
-                          })}
+                          onClick={() => clearProofFile(kind)}
                         >
                           <OwnershipIcon kind="remove" />
                         </button>
@@ -1406,41 +1520,51 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       {!isNew && (
         <>
           <section id="machine-photos" ref={photosSection} className="card stack" style={{ scrollMarginTop: '5rem' }}>
-            <h2>Photos <span className="small muted">({photos.length}/8, at least 3)</span></h2>
+            <h2>Photos <span className="small muted">({photos.length + queuedPhotos.length}/8, at least 3)</span></h2>
             <div className="photo-grid">
               {photos.map((p) => (
-                <div key={p.id} className="photo">
+                <div key={p.id} className="machine-photo-preview">
+                <div className="photo">
                   <Thumb path={p.path} alt="Machine" />
                   {!p.locked && <button type="button" className="x" aria-label="Remove photo" disabled={!!busy || !!photoProgress} onClick={() => removePhoto(p)}>✕</button>}
                   {p.flagged && <span className="chip warn">Under review</span>}
                 </div>
+                {photoRemovalErrors[p.id] && <UploadFeedback tone="error" busy={!!busy} onRetry={() => removePhoto(p)}>{photoRemovalErrors[p.id]}</UploadFeedback>}
+                </div>
               ))}
               {photoUploads.map(job => <MachinePhotoPreview key={job.id} job={job} busy={!!busy} onRetry={() => addPhotos([job.file], job)} onRemove={() => setPhotoUploads(current => current.filter(item => item.id !== job.id))} />)}
             </div>
-            {photos.length < 8 && <MachinePhotoPicker disabled={!!busy} onFiles={addPhotos} />}
+            {photos.length + photoUploads.length < 8 && <MachinePhotoPicker disabled={!!busy} onFiles={choosePhotos} />}
+            {photoUploads.some(job => job.status === 'queued') && <p className="hint" role="status">Selected files upload when you save or send for review.</p>}
             {busy.startsWith('remove-photo-') && <p className="hint" role="status">Removing photo…</p>}
             {photoProgress && <p className="hint" role="status">{photoProgress.completed} of {photoProgress.total} photos processed</p>}
+            {photoError && <UploadFeedback tone="error" busy={!!busy} onRetry={photoRefreshNeeded ? retryPhotoRefresh : undefined}>{photoError}</UploadFeedback>}
+            {photoNotice && <UploadFeedback tone={photoNotice.tone}>{photoNotice.text}</UploadFeedback>}
             <p className="hint">{m.status === 'live' ? 'Photos approved by RIGR are permanent. New photos go for review and can be removed until approved.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>
 
-          <OwnershipProof error={err} renderDocument={(k) => {
+          <OwnershipProof renderDocument={(k) => {
               const label = OWNERSHIP_DOCUMENTS.find(([key]) => key === k)[1];
               const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const pending = proofs.filter((x) => x.kind === `${k}_pending`).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const replacement = proofFiles[k];
+              const awaitingReview = !!pending || (!!p && m.status === 'pending' && !staffApprovesProofs);
               const fname = p?.original_name || p?.path?.split('/').pop() || '';
 
   return (
                 <OwnershipDocument key={k} kind={k}
-                  status={replacement ? 'Replacement selected' : pending ? 'Awaiting review' : p ? 'Uploaded' : 'Not uploaded'}
+                  status={busy === k || proofUploadingKind === k ? 'Uploading…' : replacement ? 'Ready to upload' : awaitingReview ? 'Awaiting review' : p ? 'Uploaded' : 'Not uploaded'}
+                  statusTone={replacement ? undefined : awaitingReview ? 'pending' : p ? 'success' : undefined}
                   filename={replacement?.name || (pending ? pending.original_name || pending.path?.split('/').pop() : fname)}
+                  feedback={proofFeedback[k] && <UploadFeedback tone={proofFeedback[k].tone} filename={proofFeedback[k].file?.name}
+                    busy={!!busy} onRetry={proofFeedback[k].retry ? () => retryProof(k) : undefined}>{proofFeedback[k].text}</UploadFeedback>}
                   badges={<>
                       {p && m.status === 'live' && <span className="chip ok">Locked</span>}
-                      {pending && <span className="chip warn">Replacement under review</span>}
+                      {pending && !replacement && <span className="chip warn">Replacement under review</span>}
                   </>}>
                       <label className="ownership-upload">
                         <OwnershipIcon kind="upload" />
-                        {busy === k ? 'Uploading…' : p ? 'Replace' : 'Upload'}
+                        {busy === k || proofUploadingKind === k ? 'Uploading…' : p ? 'Replace' : 'Upload'}
                         <input
                           className="sr"
                           aria-label={`${p ? 'Replace' : 'Upload'} ${label}`}
@@ -1494,9 +1618,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             {needsReview && r.ready && <p className="machine-review-intro">Your machine details are complete.</p>}
             <ul className="checklist machine-checklist" aria-live="polite">
               {[
-                ['photos', r.photos ? 'Photos added' : 'At least 3 photos', r.photos, 'photo'],
+                ['photos', r.photos ? queuedPhotos.length ? 'Photos selected' : 'Photos added' : 'At least 3 photos', r.photos, 'photo'],
                 ['rate', r.rate ? 'Rental rate added' : 'Monthly rate', r.rate, 'rate'],
-                ['proof', r.proof ? 'Ownership proof added' : 'Ownership proof (RC, or insurance + invoice)', r.proof, 'document'],
+                ['proof', r.proof ? hasReplacements ? 'Ownership proof selected' : 'Ownership proof added' : 'Ownership proof (RC, or insurance + invoice)', r.proof, 'document'],
               ].map(([key, label, complete, icon]) => <li key={key} className={complete ? 'done' : ''} data-requirement={key}>
                 <span className="machine-checklist-label"><MachineFormIcon kind={icon} /><span>{label}</span></span>
                 <span className={`machine-checklist-status${complete ? ' is-complete' : ''}`} role="img" aria-label={t(complete ? 'Completed' : 'Incomplete')}>
@@ -1519,7 +1643,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         </div>
       ) : (
         <button type="submit" form="eq-form" className="btn machine-save-draft" disabled={!!busy} onClick={finishingNewMachine ? save : undefined}>
-          <MachineFormIcon kind="save" />{busy === 'save' ? 'Saving…' : hasReplacements ? 'Save & send for review' : m.status === 'draft' ? 'Save draft' : 'Save changes'}
+          <MachineFormIcon kind="save" />{busy === 'save' ? 'Saving…' : filesNeedReview ? 'Save & send for review' : m.status === 'draft' ? 'Save draft' : 'Save changes'}
         </button>
       )}
       {!isNew && m.status === 'draft' && (!m.added_by_admin || isAdmin) && (

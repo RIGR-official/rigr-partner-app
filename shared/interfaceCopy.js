@@ -1,6 +1,22 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Photos selected': 'फ़ोटो चुन ली गई हैं',
+  'Ownership proof selected': 'मालिकाना हक़ का दस्तावेज़ चुन लिया गया है',
+  'Selected files upload when you save or send for review.': 'सेव करने या समीक्षा के लिए भेजने पर चुनी हुई फ़ाइलें अपलोड होंगी।',
+  'Photos uploaded, but the latest status could not be refreshed.': 'फ़ोटो अपलोड हो गई हैं, लेकिन नई स्थिति नहीं खुल पाई।',
+  'Photos uploaded.': 'फ़ोटो अपलोड हो गई हैं।',
+  'New photos uploaded. Awaiting RIGR review.': 'नई फ़ोटो अपलोड हो गई हैं। RIGR की समीक्षा बाकी है।',
+  'Photo removed.': 'फ़ोटो हटा दी गई है।',
+  'Photo removed. Awaiting RIGR review.': 'फ़ोटो हटा दी गई है। RIGR की समीक्षा बाकी है।',
+  'Document uploaded and approved.': 'दस्तावेज़ अपलोड और मंज़ूर हो गया है।',
+  'Document uploaded. Awaiting RIGR review.': 'दस्तावेज़ अपलोड हो गया है। RIGR की समीक्षा बाकी है।',
+  'Document uploaded. Send your machine for review when ready.': 'दस्तावेज़ अपलोड हो गया है। तैयार होने पर मशीन समीक्षा के लिए भेजें।',
+  'Document removed.': 'दस्तावेज़ हटा दिया गया है।',
+  'Document uploaded, but the latest status could not be refreshed.': 'दस्तावेज़ अपलोड हो गया है, लेकिन नई स्थिति नहीं खुल पाई।',
+  'Document removed, but the latest status could not be refreshed.': 'दस्तावेज़ हटा दिया गया है, लेकिन नई स्थिति नहीं खुल पाई।',
+  'Could not upload the document. Please try again.': 'दस्तावेज़ अपलोड नहीं हो पाया। फिर कोशिश करें।',
+  'Could not remove the document. Please try again.': 'दस्तावेज़ हट नहीं पाया। फिर कोशिश करें।',
   'Ready for review': 'समीक्षा के लिए तैयार',
   'Complete these steps': 'ये चरण पूरे करें',
   'Your machine details are complete.': 'आपकी मशीन की जानकारी पूरी है।',
