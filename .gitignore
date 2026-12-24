@@ -5,6 +5,7 @@ dist
 !.env.example
 .vercel
 .netlify
+.impeccable/config.local.json
 *.tgz
 *.zip
 
