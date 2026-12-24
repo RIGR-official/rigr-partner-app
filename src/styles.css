@@ -7268,3 +7268,19 @@ h4 {
 }
 
 .machine-form-actions .btn.primary { background: #c45100; border-color: #c45100; color: #fff; }
+
+/* Upload results stay beside the document or photo that triggered them. */
+.upload-feedback { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; padding: .65rem .75rem; border: 1px solid; border-radius: 10px; font-size: var(--text-label); line-height: var(--leading-body); text-transform: none; }
+.upload-feedback > svg { width: 20px; height: 20px; flex: none; margin-top: .1rem; }
+.upload-feedback-copy { display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
+.upload-feedback-filename { font-weight: var(--font-semibold); }
+.machine-photo-upload-error { text-transform: none; }
+.upload-feedback.is-success { color: #18583e; background: #edf7f1; border-color: #a4c9b7; }
+.upload-feedback.is-pending { color: #795000; background: #fff8e6; border-color: #d6b86a; }
+.upload-feedback.is-error { color: #982c13; background: #fff3ed; border-color: #d99b8b; }
+.upload-feedback button { justify-self: start; min-height: 44px; padding: .35rem .75rem; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: var(--font-semibold); cursor: pointer; }
+.upload-feedback button:disabled { opacity: .55; cursor: wait; }
+.upload-feedback button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+.ownership-document-feedback { grid-column: 1 / -1; min-width: 0; }
+.ownership-document-status.is-success { color: #18583e; font-weight: var(--font-semibold); }
+.ownership-document-status.is-pending { color: #795000; font-weight: var(--font-semibold); }
