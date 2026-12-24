@@ -228,7 +228,7 @@ create table if not exists technician_requests (
   urgency text not null default 'planned',
   city text,
   preferred_time text,
-  status text not null default 'requested' check (status in ('requested','assigned','visited','closed','declined')),
+  status text not null default 'requested' check (status in ('requested','assigned','visited','closed','declined','cancelled')),
   technician_name text,
   ack_due timestamptz,
   visit_due timestamptz,
@@ -248,7 +248,7 @@ create table if not exists operator_requests (
   notes text,
   show_success boolean not null default false,
   success_posted boolean not null default false,
-  status text not null default 'requested' check (status in ('requested','matching','provided','closed','declined')),
+  status text not null default 'requested' check (status in ('requested','matching','provided','closed','declined','cancelled')),
   created_at timestamptz not null default now()
 );
 
@@ -1692,16 +1692,16 @@ begin
   if requester is null then return false; end if;
   case request_kind
     when 'operator' then
-      update public.operator_requests set status = 'closed'
+      update public.operator_requests set status = 'cancelled'
       where id = request_id and owner_id = requester and status in ('requested', 'matching');
       return found or exists (
-        select 1 from public.operator_requests where id = request_id and owner_id = requester and status = 'closed'
+        select 1 from public.operator_requests where id = request_id and owner_id = requester and status = 'cancelled'
       );
     when 'technician' then
-      update public.technician_requests set status = 'closed'
+      update public.technician_requests set status = 'cancelled'
       where id = request_id and owner_id = requester and status in ('requested', 'assigned');
       return found or exists (
-        select 1 from public.technician_requests where id = request_id and owner_id = requester and status = 'closed'
+        select 1 from public.technician_requests where id = request_id and owner_id = requester and status = 'cancelled'
       );
     when 'parking' then
       update public.parking_requests set status = 'cancelled'
@@ -1989,3 +1989,7 @@ begin
 end $$;
 revoke all on function public.reserve_kyc_extraction(uuid,uuid) from public, anon, authenticated;
 grant execute on function public.reserve_kyc_extraction(uuid,uuid) to service_role;
+
+create index if not exists parking_requests_owner_history_idx on public.parking_requests (owner_id, created_at desc, id desc);
+create index if not exists operator_requests_owner_history_idx on public.operator_requests (owner_id, created_at desc, id desc);
+create index if not exists technician_requests_owner_history_idx on public.technician_requests (owner_id, created_at desc, id desc);
