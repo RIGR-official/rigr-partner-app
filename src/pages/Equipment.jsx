@@ -1100,7 +1100,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     const ok = await confirm(
       'Delete this machine?',
       `Remove ${m.make_model.trim() || 'this machine'} from your listings? This cannot be undone.`,
-      'Delete machinery',
+      'Delete machine',
     );
     if (!ok) return;
     setBusy('delete'); setErr('');
@@ -1121,7 +1121,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const proofKinds = new Set(proofs.map((p) => p.kind.replace(/_pending$/, '')));
   selectedProofKinds.forEach((kind) => proofKinds.add(kind));
   const proofReady = proofKinds.has('rc') || (proofKinds.has('insurance') && proofKinds.has('invoice'));
-  const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...readiness(m, photos, proofs), proof: proofReady };
+  const photoAndRateReadiness = readiness(m, photos, proofs);
+  const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...photoAndRateReadiness, proof: proofReady, ready: photoAndRateReadiness.photos && photoAndRateReadiness.rate && proofReady };
   const has = (k) => proofs.some((p) => p.kind === k);
   const canSubmit = !isNew && r.ready && ['draft', 'rejected'].includes(m.status);
   const addForOwner = async (event) => {
@@ -1174,6 +1175,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
   const finishingNewMachine = !isNew && m.status === 'draft' && location.hash === '#machine-photos';
   const reviewLabel = isAdmin && m.added_by_admin ? 'Approve and go live' : 'Send for review';
+  const needsReview = !isNew && ['draft', 'rejected'].includes(m.status);
+  const machineDisabled = !!(m.disabled_by_admin || m.disabled_by_owner);
 
 
   return (
@@ -1482,18 +1485,31 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               );
             }} />
 
-          <section className="card stack">
-            <h2>Go live checklist</h2>
-            <ul className="checklist">
-              <li className={r.photos ? 'done' : ''}>At least 3 photos</li>
-              <li className={r.rate ? 'done' : ''}>Monthly rate</li>
-              <li className={r.proof ? 'done' : ''}>Proof of ownership (RC, or insurance + invoice)</li>
+          {m.status === 'live' ? <section className="machine-status-card" aria-labelledby="machine-status-title">
+            <h2 id="machine-status-title">Machine status</h2>
+            <Chip kind={machineDisabled || m.available === false ? 'warn' : 'ok'}>{m.disabled_by_admin ? 'Disabled by RIGR' : m.disabled_by_owner ? 'Disabled' : m.available === false ? 'Unavailable' : 'Live'}</Chip>
+            <p>{m.disabled_by_admin ? 'This machine was disabled by RIGR.' : machineDisabled ? 'Your machine is hidden from new hire enquiries.' : m.available === false ? 'Your machine is currently unavailable for hire.' : 'Your machine is listed on RIGR.'}</p>
+          </section> : <section className="machine-review-card" aria-labelledby="machine-review-title">
+            <h2 id="machine-review-title">{m.status === 'pending' ? 'Under review' : r.ready ? 'Ready for review' : 'Complete these steps'}</h2>
+            {needsReview && r.ready && <p className="machine-review-intro">Your machine details are complete.</p>}
+            <ul className="checklist machine-checklist" aria-live="polite">
+              {[
+                ['photos', r.photos ? 'Photos added' : 'At least 3 photos', r.photos, 'photo'],
+                ['rate', r.rate ? 'Rental rate added' : 'Monthly rate', r.rate, 'rate'],
+                ['proof', r.proof ? 'Ownership proof added' : 'Ownership proof (RC, or insurance + invoice)', r.proof, 'document'],
+              ].map(([key, label, complete, icon]) => <li key={key} className={complete ? 'done' : ''} data-requirement={key}>
+                <span className="machine-checklist-label"><MachineFormIcon kind={icon} /><span>{label}</span></span>
+                <span className={`machine-checklist-status${complete ? ' is-complete' : ''}`} role="img" aria-label={t(complete ? 'Completed' : 'Incomplete')}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" />{complete && <path d="m8 12 3 3 5-6" />}</svg>
+                </span>
+              </li>)}
             </ul>
             {m.status === 'pending' && <p className="small muted center" style={{ margin: 0 }}>RIGR is checking this machine. You will be told when it is live.</p>}
-            {m.status === 'live' && <p className="small muted center" style={{ margin: 0 }}>Changes need a quick RIGR check.</p>}
-            {canSubmit && !finishingNewMachine && <button className="btn primary block" disabled={!!busy} onClick={submit}>{reviewLabel}</button>}
-            {!r.ready && m.status !== 'live' && <p className="small muted">Finish the checklist to send this machine for review.</p>}
-          </section>
+            {needsReview && <>
+              <p className="machine-review-note"><MachineFormIcon kind="info" /><span>{isAdmin && m.added_by_admin ? 'Approve this machine to make it live for its owner.' : r.ready ? 'RIGR will review your machine before it goes live.' : 'Complete the steps above to send your machine for review.'}</span></p>
+              <button type="button" className="btn machine-send-review" disabled={!canSubmit || !!busy} onClick={submit}>{busy === 'submit' || busy === 'save' ? 'Submitting…' : reviewLabel}<MachineFormIcon kind="arrow" /></button>
+            </>}
+          </section>}
         </>
       )}
       {isNew ? (
@@ -1501,36 +1517,24 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           <button type="button" className="btn grow" disabled={!!busy} onClick={onCancel || (() => nav(backTo))}>{t('Cancel')}</button>
           <button type="submit" form="eq-form" className="btn primary grow" disabled={!!busy}>{busy === 'save' ? 'Saving…' : onCancel ? t('Save') : <>{t('Save & continue')}<span aria-hidden="true">→</span></>}</button>
         </div>
-      ) : finishingNewMachine ? (
-        <button type="button" className="btn primary block" disabled={!canSubmit || !!busy} onClick={submit}>
-          {busy === 'submit' || busy === 'save' ? 'Submitting…' : reviewLabel}
-        </button>
       ) : (
-        <button type="submit" form="eq-form" className="btn primary block" disabled={!!busy}>
-          {busy === 'save' ? '...' : hasReplacements ? 'Save & send for review' : t('Save')}
+        <button type="submit" form="eq-form" className="btn machine-save-draft" disabled={!!busy} onClick={finishingNewMachine ? save : undefined}>
+          <MachineFormIcon kind="save" />{busy === 'save' ? 'Saving…' : hasReplacements ? 'Save & send for review' : m.status === 'draft' ? 'Save draft' : 'Save changes'}
         </button>
       )}
-      {!isNew && m.status === 'draft' && (
-        <button type="button" className="btn danger block" disabled={!!busy} onClick={removeMachine}>
-          {busy === 'delete' ? '...' : 'Delete machinery'}
-        </button>
-      )}
-      {!isNew && m.status === 'draft' && (
-        <button type="button" className="btn block" disabled>
-          Disable machine · Available after approval
-        </button>
-      )}
-      {!isNew && m.status === 'pending' && (
-        <button type="button" className="btn block" disabled>
-          Disable machine · Under review
+      {!isNew && m.status === 'draft' && (!m.added_by_admin || isAdmin) && (
+        <button type="button" className="machine-delete-action" disabled={!!busy} onClick={removeMachine}>
+          <MachineFormIcon kind="remove" />{busy === 'delete' ? 'Deleting…' : 'Delete machine'}
         </button>
       )}
       {!isNew && m.status === 'live' && !isAdmin && (
-        <>
+        <section className="machine-manage-card" aria-labelledby="machine-manage-title">
+        <h2 id="machine-manage-title"><MachineFormIcon kind="settings" />Manage machine</h2>
+        <p>{m.disabled_by_admin ? 'Contact RIGR support to enable this machine.' : m.disabled_by_owner ? 'Make this machine available for new enquiries.' : 'Hide this machine from new enquiries.'}</p>
         {m.disabled_by_admin && <div className="alert-error" role="alert">This machine was disabled by RIGR. You cannot enable it. Please contact RIGR support.</div>}
         <button
           type="button"
-          className="btn block danger"
+          className={`btn machine-disable-action${m.disabled_by_owner ? ' is-enable' : ''}`}
           disabled={!!busy || !!m.disabled_by_admin}
           onClick={async () => {
             const next = !!m.disabled_by_owner;
@@ -1552,15 +1556,18 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             setBusy('');
           }}
         >
-          {busy === 'disable' ? '...' : (m.disabled_by_owner ? t('Enable Machine') : t('Disable Machine'))}
+          <MachineFormIcon kind={m.disabled_by_owner ? 'play' : 'pause'} />{busy === 'disable' ? 'Updating…' : (m.disabled_by_owner ? t('Enable Machine') : t('Disable Machine'))}
         </button>
-        </>
+        {!m.disabled_by_admin && <p className="machine-manage-help">{m.disabled_by_owner ? 'You can disable it again later.' : 'You can enable it again later.'}</p>}
+        </section>
       )}
       {!isNew && m.status === 'live' && isAdmin && (
-        <>
+        <section className="machine-manage-card" aria-labelledby="machine-staff-manage-title">
+        <h2 id="machine-staff-manage-title"><MachineFormIcon kind="settings" />Manage machine</h2>
+        <p>{m.disabled_by_admin ? 'Remove the RIGR restriction on this machine.' : 'Disable this machine for its owner.'}</p>
         <button
           type="button"
-          className={`btn block ${m.disabled_by_admin ? '' : 'danger'}`}
+          className={`btn machine-disable-action${m.disabled_by_admin ? ' is-enable' : ''}`}
           disabled={!!busy}
           onClick={async () => {
             const next = !m.disabled_by_admin;
@@ -1578,9 +1585,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             setBusy('');
           }}
         >
-          {busy === 'disable' ? '...' : (m.disabled_by_admin ? t('Enable Machine') : t('Disable Machine'))}
+          <MachineFormIcon kind={m.disabled_by_admin ? 'play' : 'pause'} />{busy === 'disable' ? 'Updating…' : (m.disabled_by_admin ? t('Enable Machine') : t('Disable Machine'))}
         </button>
-        </>
+        </section>
       )}
     </div>
   );

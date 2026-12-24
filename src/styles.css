@@ -7060,7 +7060,6 @@ h4 {
 .machine-photo-action:hover { background: #edf2f9; }
 .machine-photo-action:focus-within { outline: 3px solid var(--orange); outline-offset: 3px; }
 .machine-photo-action:has(input:disabled) { opacity: .55; cursor: wait; }
-
 .machine-photo-preview { min-width: 0; }
 .machine-photo-upload-state { position: absolute; inset: auto 0 0; padding: .3rem; background: rgb(26 43 74 / 90%); color: #fff; font-size: .6875rem; line-height: 1.4; text-align: center; }
 .machine-photo-upload-error { margin: .35rem 0; color: #982c13; font-size: .6875rem; line-height: 1.4; overflow-wrap: anywhere; }
@@ -7105,6 +7104,37 @@ h4 {
   .ownership-proof { padding: .75rem; gap: .875rem; }
   .ownership-option { padding: .625rem; }
 }
+
+.checklist.machine-checklist { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.checklist.machine-checklist li { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; gap: .875rem; margin: 0; padding: .75rem 0; color: var(--navy); font-size: .9375rem; line-height: 1.5; }
+.checklist.machine-checklist li + li { border-top: 1px solid #e3e8ef; }
+.checklist.machine-checklist li::before { display: none; content: none; }
+.machine-checklist-status { display: grid; place-items: center; width: 24px; height: 24px; color: #687488; }
+.machine-checklist-status svg { display: block; width: 24px; height: 24px; }
+.machine-checklist-status.is-complete { color: #18583e; }
+.machine-checklist-status.is-complete circle { fill: #e7f5ee; }
+.machine-checklist-label { display: flex; align-items: center; gap: .625rem; min-width: 0; }
+.machine-checklist-label > svg { width: 24px; height: 24px; flex: none; }
+.machine-checklist-label > span { min-width: 0; overflow-wrap: anywhere; }
+.machine-review-card, .machine-status-card, .machine-manage-card { display: grid; gap: 1rem; padding: 1rem; border: 1px solid #cbd0d7; border-radius: 16px; background: #fff; color: var(--navy); }
+.machine-review-card h2, .machine-status-card h2, .machine-manage-card h2 { margin: 0; color: var(--navy); font-size: 1.25rem; line-height: 1.4; text-transform: none !important; }
+.machine-review-intro, .machine-status-card > p, .machine-manage-card > p { margin: 0; color: #43546d; font-size: .875rem; line-height: 1.6; }
+.machine-review-note { display: flex; align-items: flex-start; gap: .5rem; margin: 0; color: #59677b; font-size: .8125rem; line-height: 1.55; }
+.machine-review-note svg { width: 18px; height: 18px; flex: none; margin-top: .15rem; }
+.machine-form-page .btn.machine-send-review { display: flex; align-items: center; justify-content: center; gap: .75rem; width: 100%; min-height: 50px; padding: .75rem; border: 1px solid #c45100; border-radius: 11px; background: #c45100; color: #fff; font-size: 1rem; font-weight: 750; line-height: 1.4; text-transform: none; }
+.machine-form-page .btn.machine-send-review:hover:not(:disabled) { background: #a94300; border-color: #a94300; }
+.machine-send-review > svg { width: 22px; height: 22px; flex: none; }
+.machine-form-page .btn.machine-save-draft { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; min-height: 48px; padding: .75rem; border: 1.5px solid var(--navy); border-radius: 11px; background: #fff; color: var(--navy); font-size: .9375rem; line-height: 1.4; text-transform: none; }
+.machine-save-draft > svg, .machine-delete-action > svg, .machine-disable-action > svg, .machine-manage-card h2 > svg { width: 22px; height: 22px; flex: none; }
+.machine-delete-action { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; min-height: 44px; padding: .625rem; border: 0; border-radius: 8px; background: transparent; color: #982c13; font-size: .9375rem; font-weight: 700; line-height: 1.4; cursor: pointer; text-transform: none; }
+.machine-delete-action:hover:not(:disabled) { background: #fff3ed; }
+.machine-delete-action:disabled { opacity: .55; cursor: wait; }
+.machine-status-card > .chip { justify-self: start; }
+.machine-manage-card h2 { display: flex; align-items: center; gap: .5rem; }
+.machine-form-page .btn.machine-disable-action { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; min-height: 48px; border: 1.5px solid #982c13; border-radius: 11px; background: #fff; color: #982c13; font-size: .9375rem; line-height: 1.4; text-transform: none; }
+.machine-form-page .btn.machine-disable-action.is-enable { border-color: #18583e; color: #18583e; }
+.machine-manage-card .machine-manage-help { color: #59677b; font-size: .8125rem; }
+.machine-send-review:focus-visible, .machine-save-draft:focus-visible, .machine-delete-action:focus-visible, .machine-disable-action:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
 
 /* Machine form: compact, consistent cards with readable label/control rows. */
 .machine-form-page { display: flex; flex-direction: column; max-width: 46rem; margin-inline: auto; gap: 1rem; }
