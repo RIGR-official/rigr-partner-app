@@ -7266,3 +7266,5 @@ h4 {
   /* The active link owns its background, so the highlight follows actual label widths. */
   .tabbar .tabbar-slider { display: none; }
 }
+
+.machine-form-actions .btn.primary { background: #c45100; border-color: #c45100; color: #fff; }
