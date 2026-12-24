@@ -7296,3 +7296,19 @@ h4 {
 .equipment-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .equipment-toolbar-actions { flex: 0 1 10rem; }
 .equipment-sort { width: 100%; min-height: 44px; padding: .5rem .6rem; }
+
+.machine-add-dock { position: absolute; width: 144px; height: 52px; left: 50%; bottom: calc(100% - 1px); transform: translateX(-50%); isolation: isolate; pointer-events: none; }
+.machine-add-dock-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--navy); z-index: -1; }
+.tabbar .machine-add-action { display: grid; place-items: center; min-height: 44px; width: 44px; height: 44px; padding: 0; margin: 5px auto 0; background: #c45100; color: #fff; border-radius: 50%; text-decoration: none; pointer-events: auto; }
+.machine-add-circle { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: #fff; }
+.tabbar .machine-add-circle svg { width: 20px; height: 20px; margin: 0; color: #fff; }
+.tabbar .machine-add-action:hover { background: #a94300; }
+.tabbar .machine-add-action:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+@media (max-width: 899px) {
+  .shell:has(.machine-add-dock) > main.wrap { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 82px); }
+  .shell:has(.machine-add-dock) > .banner { bottom: calc(var(--tab-h) + var(--safe-b) + 68px); }
+}
+@media (min-width: 900px) {
+  .machine-add-dock { top: auto; bottom: 1.25rem; width: 100%; height: auto; }
+  .machine-add-dock-shape { display: none; }
+}
