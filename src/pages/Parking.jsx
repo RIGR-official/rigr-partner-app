@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
-import { useAuth, useRows } from '../lib/auth.jsx';
+import { useAuth, useRows, usePagedRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
 
@@ -17,6 +17,13 @@ function StatusCorner({ status, label }) {
       : ['declined', 'rejected', 'cancelled'].includes(status) ? 'declined'
         : ['requested', 'matching'].includes(status) ? 'waiting' : 'neutral';
   return <span className={`mp-status-corner request-status-${tone}`}>{label}</span>;
+}
+
+function RequestHistoryPager({ history }) {
+  return <>
+    {history.error && <div className="field-error" role="alert">Could not load requests. <button type="button" className="btn small" disabled={history.loading} onClick={history.reload}>Retry</button></div>}
+    {history.hasMore && !history.error && <button type="button" className="btn block" disabled={history.loading} onClick={history.loadMore}>{history.loading ? 'Loading…' : 'Load more'}</button>}
+  </>;
 }
 
 function RequestEquipment({ machine }) {
@@ -44,10 +51,13 @@ export default function Parking({ requestsOnly = false }) {
   useEffect(() => { if (!requestsOnly && highlightedRequest) nav('/app/parking/requests' + location.search + location.hash, { replace: true }); }, [requestsOnly, highlightedRequest, nav, location.search, location.hash]);
 
   // Rows for all 3 benefits
-  const { rows: locs } = useRows('parking_locations', { eq: { active: true } });
-  const { rows: parkReqs, reload: reloadParking } = useRows('parking_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false] });
-  const { rows: opReqs, reload: reloadOperators } = useRows('operator_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false] });
-  const { rows: techReqs, reload: reloadTechnicians } = useRows('technician_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false] });
+  const { rows: locs } = useRows('parking_locations', requestsOnly ? {} : { eq: { active: true } });
+  const parkingHistory = usePagedRows('parking_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number), parking_location:location_id(name)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], !!profile?.id, 'owner_id');
+  const { rows: parkReqs, reload: reloadParking } = parkingHistory;
+  const operatorHistory = usePagedRows('operator_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], !!profile?.id, 'owner_id');
+  const { rows: opReqs, reload: reloadOperators } = operatorHistory;
+  const technicianHistory = usePagedRows('technician_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], !!profile?.id, 'owner_id');
+  const { rows: techReqs, reload: reloadTechnicians } = technicianHistory;
   const { rows: machines } = useRows('equipment', { eq: { owner_id: profile?.id } });
 
   const loc = (id) => locs?.find((l) => l.id === id);
@@ -108,40 +118,43 @@ export default function Parking({ requestsOnly = false }) {
       </>}
       {requestsOnly && <>
       <div className="benefit-requests-heading"><BackBtn to="/app/parking" /><h1>Your requests</h1></div>
-      {(!parkReqs || !opReqs || !techReqs) && <Spinner />}
+      {((!parkReqs && !parkingHistory.error) || (!opReqs && !operatorHistory.error) || (!techReqs && !technicianHistory.error)) && <Spinner />}
       {parkReqs && opReqs && techReqs && !parkReqs.length && !opReqs.length && !techReqs.length && <p className="card">No requests yet.</p>}
-      {(parkReqs || []).length > 0 && (
+      {((parkReqs || []).length > 0 || parkingHistory.error) && (
         <section className="mp-reference-history" aria-labelledby="parking-history-heading">
           <h2 id="parking-history-heading">Parking</h2>
-          {parkReqs.map((r) => <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}><div className="benefit-request-head"><RequestEquipment machine={machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div><div className="request-location"><BenefitIcon type="parking" /><span>{loc(r.location_id)?.name || 'Yard'}</span></div><div className="request-dates"><BenefitIcon type="history" /><span>{fmtDate(r.from_date)} to {fmtDate(r.to_date)}</span></div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /></div>)}
+          {(parkReqs || []).map((r) => <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}><div className="benefit-request-head"><RequestEquipment machine={r.equipment || machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div><div className="request-location"><BenefitIcon type="parking" /><span>{r.parking_location?.name || loc(r.location_id)?.name || [r.city, r.state, r.pincode].filter(Boolean).join(' · ') || 'Parking location unavailable'}</span></div><div className="request-dates"><BenefitIcon type="history" /><span>{fmtDate(r.from_date)} to {fmtDate(r.to_date)}</span></div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /></div>)}
+          <RequestHistoryPager history={parkingHistory} />
         </section>
       )}
-      {(opReqs || []).length > 0 && (
+      {((opReqs || []).length > 0 || operatorHistory.error) && (
         <section className="mp-reference-history" aria-labelledby="operator-history-heading">
           <h2 id="operator-history-heading">Operators</h2>
-          {opReqs.map((r) => (
+          {(opReqs || []).map((r) => (
             <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-              <div className="benefit-request-head"><RequestEquipment machine={machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} /></div>
+              <div className="benefit-request-head"><RequestEquipment machine={r.equipment || machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} /></div>
               {r.skill && <div className="small muted">{r.skill}</div>}
               <div className="small muted">{r.shift || 'Day'} · {r.duration || 'Long term'} · Operators: {r.operator_count ?? 1}{r.start_date ? ` · Starts ${fmtDate(r.start_date)}` : ''}</div>
               {['requested', 'matching'].includes(r.status) && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'operator', reloadOperators)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
               <RequestTimestamp value={r.created_at} />
             </div>
           ))}
+          <RequestHistoryPager history={operatorHistory} />
         </section>
       )}
-      {(techReqs || []).length > 0 && (
+      {((techReqs || []).length > 0 || technicianHistory.error) && (
         <section className="mp-reference-history" aria-labelledby="expert-history-heading">
           <h2 id="expert-history-heading">Expert service</h2>
-          {techReqs.map((r) => (
+          {(techReqs || []).map((r) => (
             <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-              <div className="benefit-request-head"><RequestEquipment machine={machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} /></div>
+              <div className="benefit-request-head"><RequestEquipment machine={r.equipment || machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} /></div>
               <div className="request-problem">{r.problem_type || 'General Service'}</div>
               <div className="small muted">Urgency: {r.urgency || 'Planned'}{r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}</div>
               {r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
               <RequestTimestamp value={r.created_at} />
             </div>
           ))}
+          <RequestHistoryPager history={technicianHistory} />
         </section>
       )}
 
