@@ -1,6 +1,15 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Equipment not available': 'मशीन की जानकारी उपलब्ध नहीं है',
+  'Operators': 'ऑपरेटर',
+  "No parking locations available right now.": "अभी कोई पार्किंग उपलब्ध नहीं है।",
+  "No requests yet.": "अभी कोई रिक्वेस्ट नहीं है।",
+  "Your requests": "आपकी रिक्वेस्ट",
+  "Available parking": "उपलब्ध पार्किंग",
+  "Get help with a machine problem": "मशीन की समस्या के लिए मदद पाएँ",
+  "Request an operator for your machine": "अपनी मशीन के लिए ऑपरेटर माँगें",
+  "Find a place for your machine": "अपनी मशीन के लिए पार्किंग खोजें",
   'Pending Review': 'समीक्षा बाकी है',
   'Your company': 'आपकी कंपनी',
   'Latest': 'सबसे नया',

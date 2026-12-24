@@ -1,34 +1,53 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
-import { Chip, RequestTimestamp, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
+import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
 
 const PARK_LABEL = { requested: 'Requested', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled' };
-const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', closed: 'Closed', declined: 'Declined' };
-const TECH_LABEL = { requested: 'Requested (Acknowledged in 2 hrs)', assigned: 'Technician assigned', visited: 'Visited', closed: 'Closed', declined: 'Declined' };
+const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', cancelled: 'Cancelled', closed: 'Closed', declined: 'Declined' };
+const TECH_LABEL = { requested: 'Requested (Acknowledged in 2 hrs)', assigned: 'Technician assigned', cancelled: 'Cancelled', visited: 'Visited', closed: 'Closed', declined: 'Declined' };
 const PROBLEMS = ['Engine', 'Hydraulics', 'Electrical', 'Undercarriage / tyres', 'Boom / arm / attachment', 'Routine service', 'Other'];
 function StatusCorner({ status, label }) {
-  const positive = ['approved', 'closed', 'provided', 'visited', 'assigned'].includes(status);
-  return <span className={`mp-status-corner ${positive ? 'positive' : ''}`}>{label}</span>;
+  const tone = ['approved', 'provided', 'assigned'].includes(status) ? 'success'
+    : ['closed', 'visited'].includes(status) ? 'complete'
+      : ['declined', 'rejected', 'cancelled'].includes(status) ? 'declined'
+        : ['requested', 'matching'].includes(status) ? 'waiting' : 'neutral';
+  return <span className={`mp-status-corner request-status-${tone}`}>{label}</span>;
 }
 
-export default function Parking() {
+function RequestEquipment({ machine }) {
+  return <div className="request-equipment"><span>Equipment</span><strong>{machine?.make_model || 'Equipment not available'}</strong>{machine?.reg_number && <span className="request-registration" data-no-translate>{machine.reg_number}</span>}</div>;
+}
+
+function BenefitIcon({ type }) {
+  const paths = {
+    parking: <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M9 17V7h4a3 3 0 0 1 0 6H9" /></>,
+    operator: <><path d="M5 10a7 7 0 0 1 14 0M3 10h18M10 3v4M14 3v4M7 12a5 5 0 0 0 10 0M3 22v-2c0-4 4-6 9-6s9 2 9 6v2" /></>,
+    expert: <path d="m14 6 4-4a6 6 0 0 0-7 8L3 18a2 2 0 0 0 3 3l8-8a6 6 0 0 0 8-7l-4 4z" />,
+    history: <><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></>,
+    arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
+  };
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[type]}</svg>;
+}
+
+export default function Parking({ requestsOnly = false }) {
   useLang();
   const { profile } = useAuth();
   const location = useLocation();
   const nav = useNavigate();
   const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
   const highlightedRequest = useNotificationHighlight();
+  useEffect(() => { if (!requestsOnly && highlightedRequest) nav('/app/parking/requests' + location.search + location.hash, { replace: true }); }, [requestsOnly, highlightedRequest, nav, location.search, location.hash]);
 
   // Rows for all 3 benefits
   const { rows: locs } = useRows('parking_locations', { eq: { active: true } });
-  const { rows: parkReqs, reload: reloadParking } = useRows('parking_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
-  const { rows: opReqs, reload: reloadOperators } = useRows('operator_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
-  const { rows: techReqs, reload: reloadTechnicians } = useRows('technician_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false], limit: 20 });
+  const { rows: parkReqs, reload: reloadParking } = useRows('parking_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false] });
+  const { rows: opReqs, reload: reloadOperators } = useRows('operator_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false] });
+  const { rows: techReqs, reload: reloadTechnicians } = useRows('technician_requests', { eq: { owner_id: profile?.id }, order: ['created_at', false] });
   const { rows: machines } = useRows('equipment', { eq: { owner_id: profile?.id } });
 
   const loc = (id) => locs?.find((l) => l.id === id);
@@ -54,86 +73,79 @@ export default function Parking() {
     }
   };
 
-  const activeOperatorRequests = (opReqs || []).filter((r) => ['matching', 'provided', 'assigned'].includes(r.status));
-  const activeTechnicianRequests = (techReqs || []).filter((r) => ['assigned', 'visited'].includes(r.status));
+
+
 
   return (
     <div className="mp-page mp-reference-page stack">
       {toast}
+      {!requestsOnly && <>
       <section className="mp-reference-intro">
         <h1>{t('Membership Benefits')}</h1>
         <p>Exclusive Benefits for RIGR Partners</p>
       </section>
-
+      <div className="benefit-actions">
+        {[
+          ['parking', 'Book Free Parking', 'Find a place for your machine'],
+          ['operator', 'Request Operator', 'Request an operator for your machine'],
+          ['expert', 'Expert Service', 'Get help with a machine problem'],
+        ].map(([type, title, description]) => <button key={type} type="button" className="benefit-action" onClick={() => setSheet({ type, data: type === 'expert' ? machines?.[0] || null : null })}>
+          <span className="benefit-icon"><BenefitIcon type={type} /></span><span className="benefit-action-copy"><strong>{title}</strong><span>{description}</span></span><span className="benefit-arrow"><BenefitIcon type="arrow" /></span>
+        </button>)}
+      </div>
       <section className="mp-reference-section" aria-labelledby="active-benefits-heading">
-        <h2 id="active-benefits-heading">ACTIVE &amp; AVAILABLE</h2>
+        <h2 id="active-benefits-heading">Available parking</h2>
         <div className="mp-reference-cards">
-          {activeOperatorRequests.map((r) => (
-            <article data-notification-ref={r.id} className="mp-reference-card" key={`operator-${r.id}`}>
-              <div className="mp-reference-card-title">
-                <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
-                <span className="mp-reference-status">{OP_LABEL[r.status] || r.status}</span>
-              </div>
-              <p>Shift · {r.shift || 'Day'} · {mach(r.equipment_id) || 'Machine'} · {r.operator_count ?? 1} Operator{(r.operator_count ?? 1) === 1 ? '' : 's'} ({r.language || 'Hindi'}) · Starts {r.start_date ? fmtDate(r.start_date) : 'Soon'}</p>
-              <small>Submitted {fmtDate(r.created_at)}</small>
-            </article>
-          ))}
-          {(locs || []).map((l) => (
-            <article className="mp-reference-card mp-reference-parking" key={`location-${l.id}`}>
-              <div>
-                <strong>{l.name}</strong>
-                <p>{l.address || 'RIGR listed location'} · Up to {l.max_days} days · {l.slots} parking slot{l.slots === 1 ? '' : 's'}</p>
-              </div>
-              <button type="button" className="mp-reference-orange-btn" onClick={() => setSheet({ type: 'parking', data: l })}>Book</button>
-            </article>
-          ))}
-          {activeOperatorRequests.length === 0 && (locs || []).length === 0 && !opReqs && <Spinner />}
-          {activeOperatorRequests.length === 0 && (locs || []).length === 0 && opReqs && <p className="mp-reference-empty">No active benefits right now.</p>}
+          {!locs && <Spinner />}
+          {locs?.length === 0 && <p className="mp-reference-empty">No parking locations available right now.</p>}
+          {(locs || []).map(l => <article className="mp-reference-card mp-reference-parking" key={l.id}>
+            <div><strong>{l.name}</strong><p>{l.address || 'RIGR listed location'}</p><p>Up to {l.max_days} days · {l.slots} parking slots</p></div>
+            <button type="button" className="mp-reference-orange-btn" onClick={() => setSheet({ type: 'parking', data: l })}>Book <BenefitIcon type="arrow" /></button>
+          </article>)}
         </div>
       </section>
-
-      <section className="mp-reference-section mp-reference-request-section" aria-labelledby="request-benefit-heading">
-        <h2 id="request-benefit-heading">REQUEST A BENEFIT</h2>
-        <div className="mp-reference-request-list">
-          <button type="button" className="mp-reference-request" onClick={() => setSheet({ type: 'parking', data: null })}><span>Book Free Parking</span><b>+ Request</b></button>
-          <button type="button" className="mp-reference-request" onClick={() => setSheet({ type: 'operator' })}><span>Request Operator</span><b>+ Request</b></button>
-          <button type="button" className="mp-reference-request" onClick={() => setSheet({ type: 'expert', data: machines?.[0] || null })}><span>Expert Service</span><b>+ Request</b></button>
-        </div>
-      </section>
-
+      <Link className="benefit-history-link" to="/app/parking/requests"><BenefitIcon type="history" /><strong>Your requests</strong><BenefitIcon type="arrow" /></Link>
+      </>}
+      {requestsOnly && <>
+      <div className="benefit-requests-heading"><BackBtn to="/app/parking" /><h1>Your requests</h1></div>
+      {(!parkReqs || !opReqs || !techReqs) && <Spinner />}
+      {parkReqs && opReqs && techReqs && !parkReqs.length && !opReqs.length && !techReqs.length && <p className="card">No requests yet.</p>}
       {(parkReqs || []).length > 0 && (
         <section className="mp-reference-history" aria-labelledby="parking-history-heading">
-          <h2 id="parking-history-heading">Your Parking Requests</h2>
-          {parkReqs.map((r) => <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}><strong>{loc(r.location_id)?.name || 'Yard'}</strong><div className="small muted">{fmtDate(r.from_date)} to {fmtDate(r.to_date)}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div>)}
+          <h2 id="parking-history-heading">Parking</h2>
+          {parkReqs.map((r) => <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}><div className="benefit-request-head"><RequestEquipment machine={machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div><div className="request-location"><BenefitIcon type="parking" /><span>{loc(r.location_id)?.name || 'Yard'}</span></div><div className="request-dates"><BenefitIcon type="history" /><span>{fmtDate(r.from_date)} to {fmtDate(r.to_date)}</span></div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /></div>)}
         </section>
       )}
-      {(opReqs || []).some((r) => !activeOperatorRequests.includes(r)) && (
+      {(opReqs || []).length > 0 && (
         <section className="mp-reference-history" aria-labelledby="operator-history-heading">
-          <h2 id="operator-history-heading">Your Operator Requests</h2>
-          {opReqs.filter((r) => !activeOperatorRequests.includes(r)).map((r) => (
+          <h2 id="operator-history-heading">Operators</h2>
+          {opReqs.map((r) => (
             <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-              <strong>{r.skill || mach(r.equipment_id) || 'Operator Request'}</strong>
+              <div className="benefit-request-head"><RequestEquipment machine={machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} /></div>
+              {r.skill && <div className="small muted">{r.skill}</div>}
               <div className="small muted">{r.shift || 'Day'} · {r.duration || 'Long term'} · Operators: {r.operator_count ?? 1}{r.start_date ? ` · Starts ${fmtDate(r.start_date)}` : ''}</div>
               {['requested', 'matching'].includes(r.status) && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'operator', reloadOperators)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
-              <RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={OP_LABEL[r.status] || r.status} />
+              <RequestTimestamp value={r.created_at} />
             </div>
           ))}
         </section>
       )}
       {(techReqs || []).length > 0 && (
         <section className="mp-reference-history" aria-labelledby="expert-history-heading">
-          <h2 id="expert-history-heading">Your Expert Service Requests</h2>
+          <h2 id="expert-history-heading">Expert service</h2>
           {techReqs.map((r) => (
             <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-              <strong>{r.problem_type || 'General Service'}{mach(r.equipment_id) ? ` · ${mach(r.equipment_id)}` : ''}</strong>
+              <div className="benefit-request-head"><RequestEquipment machine={machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} /></div>
+              <div className="request-problem">{r.problem_type || 'General Service'}</div>
               <div className="small muted">Urgency: {r.urgency || 'Planned'}{r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}</div>
               {r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
-              <RequestTimestamp value={r.created_at} /><StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} />
+              <RequestTimestamp value={r.created_at} />
             </div>
           ))}
         </section>
       )}
 
+      </>}
       {/* Sheets / Modals */}
       {sheet?.type === 'parking' && (
         <ParkSheet
