@@ -5140,7 +5140,7 @@ label.row:has(input[type=checkbox]:not([role])) {
 .gst-choice-label { color: var(--navy); font-size: var(--text-label); font-weight: var(--font-bold); }
 .gst-switch-copy { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .gst-switch-copy small { color: #52627a; font-size: var(--text-caption); font-weight: var(--font-bold); }
-.gst-switch { position: relative; display: inline-flex; align-items: center; width: 3.7rem; height: 2rem; padding: .18rem; border: 0; border-radius: 999px; background: #cbd5e1; cursor: pointer; transition: background .2s ease, box-shadow .2s ease; }
+.gst-switch { position: relative; display: inline-flex; flex-shrink: 0; align-items: center; width: 3.7rem; height: 2rem; padding: .18rem; border: 0; border-radius: 999px; background: #cbd5e1; cursor: pointer; transition: background .2s ease, box-shadow .2s ease; }
 .gst-switch span { display: block; width: 1.64rem; height: 1.64rem; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(13, 27, 46, .2); transform: translateX(0); transition: transform .2s ease; }
 .gst-switch.is-on { background: #176b4d; box-shadow: 0 0 0 2px rgba(23, 107, 77, .12); }
 .gst-switch.is-on span { transform: translateX(1.7rem); }
