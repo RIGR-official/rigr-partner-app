@@ -1,6 +1,10 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Enter the actual city name.": "शहर का वास्तविक नाम लिखें।",
+  "Enter the city name.": "शहर का नाम लिखें।",
+  "Enter city name": "शहर का नाम लिखें",
+  "City name": "शहर का नाम",
   'Equipment not available': 'मशीन की जानकारी उपलब्ध नहीं है',
   'Operators': 'ऑपरेटर',
   "No parking locations available right now.": "अभी कोई पार्किंग उपलब्ध नहीं है।",

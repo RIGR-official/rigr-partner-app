@@ -7377,3 +7377,5 @@ h4 {
 .request-location svg, .request-dates svg { width: 18px; height: 18px; flex: none; margin-top: .1rem; }
 .request-location { color: var(--navy); font-weight: var(--font-medium); }
 .request-problem { order: 1; color: var(--navy); font-size: var(--text-label); font-weight: var(--font-medium); }
+.machine-custom-city { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr); grid-column: 1 / -1; align-items: center; gap: .25rem .75rem; margin-top: .625rem; min-width: 0; }
+.machine-custom-city > input { width: 100%; }

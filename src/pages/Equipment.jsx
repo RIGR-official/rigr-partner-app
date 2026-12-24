@@ -767,6 +767,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const [m, setM] = useState(null);
   const [make, setMake] = useState(EQUIPMENT_BRANDS[0]);
   const [customMake, setCustomMake] = useState('');
+  const [cityIsOther, setCityIsOther] = useState(false);
   const [photos, setPhotos] = useState([]);
   const [selectedPhotos, setSelectedPhotos] = useState([]);
   const [selectedPhotoErrors, setSelectedPhotoErrors] = useState(new Map());
@@ -794,6 +795,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const reload = async () => {
     if (isNew) {
       setM(blank);
+      setCityIsOther(false);
       setMake(EQUIPMENT_BRANDS[0]);
       setCustomMake('');
       setAssignedOwnerId(profile.id);
@@ -805,7 +807,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       db.from('equipment_proofs').select({ eq: { equipment_id: id } }),
     ]);
     if (!row) { nav(backTo, { replace: true }); return; }
-    setM(row);
+    setM(row.city === 'Other' ? { ...row, city: '' } : row);
+    setCityIsOther(row.city === 'Other' || (!!row.city && !CITIES.includes(row.city)));
     const rawMake = String(row.make_model || '').replace(/\s*\(\d{4}\)\s*$/, '').trim();
     const matched = EQUIPMENT_BRANDS.find((b) => b !== 'Other' && rawMake.toLowerCase().startsWith(b.toLowerCase()));
     if (matched) { setMake(matched); setCustomMake(''); }
@@ -888,7 +891,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     if (isNew && isAdmin && !(renderOwnerPicker ? assignedOwnerId : machineOwner)) return 'Choose an approved customer to assign this machine to.';
     if (requireDetails && !String(m.type || '').trim()) return 'Select the vehicle type.';
     if (!m.year) return 'Select the model year.';
-    if (!String(m.city || '').trim()) return 'Select the city.';
+    if (!String(m.city || '').trim()) return cityIsOther ? 'Enter the city name.' : 'Select the city.';
+    if (String(m.city).trim().toLowerCase() === 'other') return 'Enter the actual city name.';
     if (requireDetails && (!Number.isFinite(Number(m.monthly_rate)) || Number(m.monthly_rate) <= 0)) return 'Enter a monthly rental rate greater than zero.';
     if (requireDetails && !String(m.reg_number || '').trim()) return 'Enter the registration number.';
     if (requireDetails && !validRegistration(formatRegistration(m.reg_number))) return 'Enter a valid registration number, for example HR55AB1234.';
@@ -1401,7 +1405,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             </div>
             <div>
               <label htmlFor="ci" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>City</label>
-              <select id="ci" required value={m.city || ''} onChange={set('city')}><option value="">Select city</option>{m.city && !CITIES.includes(m.city) && <option value={m.city}>{m.city}</option>}{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
+              <select id="ci" required value={cityIsOther ? 'Other' : m.city || ''} onChange={event => { const other = event.target.value === 'Other'; setCityIsOther(other); setM({ ...m, city: other ? '' : event.target.value }); }}><option value="">Select city</option>{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
+              {cityIsOther && <div className="machine-custom-city"><label htmlFor="ci-other">City name</label><input id="ci-other" value={m.city || ''} onChange={set('city')} required maxLength={100} autoComplete="address-level2" placeholder="Enter city name" /></div>}
             </div>
           </div>
         </section>
