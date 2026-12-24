@@ -7303,3 +7303,14 @@ h4 {
 
 /* Keep navigation outlines light at every viewport. */
 .tabbar > a svg[stroke="currentColor"] { stroke-width: 1.7; }
+
+/* Compact Equipment header without shrinking touch targets. */
+.equipment-company { margin: 0 0 .5rem; gap: .625rem; }
+.equipment-company-icon { width: 42px; height: 42px; border-radius: 11px; }
+.equipment-company-icon svg { width: 26px; height: 26px; }
+.equipment-company > div { gap: .1rem; }
+.equipment-company + .equipment-toolbar { margin-top: .5rem; }
+.equipment-toolbar + .equipment-filters { margin-top: .625rem; }
+.equipment-filters { padding: .625rem; gap: .625rem; }
+.equipment-filters label { margin-bottom: .2rem; }
+.equipment-filters + .eq-card { margin-top: .75rem; }
