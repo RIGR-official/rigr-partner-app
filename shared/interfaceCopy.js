@@ -1,6 +1,8 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Preparing…': 'तैयार हो रहा है…',
+  'Upload failed': 'अपलोड नहीं हुआ',
   'Add photos': 'फ़ोटो जोड़ें',
   'Take photo': 'फ़ोटो लें',
   'Upload photos': 'फ़ोटो अपलोड करें',

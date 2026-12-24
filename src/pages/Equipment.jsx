@@ -13,6 +13,9 @@ import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, sta
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
+import MachinePhotoPreview from '../components/MachinePhotoPreview.jsx';
+import { prepareMachinePhoto } from '../lib/machinePhoto.js';
+import { uploadPhotoPool } from '../../shared/photoUploadPool.js';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', rejected: 'Needs changes' };
 const BRAND_VEHICLES = {
@@ -764,6 +767,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const [selectedPhotos, setSelectedPhotos] = useState([]);
   const ownerDraft = useRef(null);
   const [photoProgress, setPhotoProgress] = useState(null);
+  const [photoUploads, setPhotoUploads] = useState([]);
   const photoUploadInFlight = useRef(false);
   const [proofs, setProofs] = useState([]);
   const [proofFiles, setProofFiles] = useState({});
@@ -943,37 +947,45 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     } catch (x) { setErr(x.message); setBusy(''); return null; }
   };
 
-  const uploadMachinePhoto = async (machine, file) => {
-    const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, { upsert: false, minimumBytes: 1 });
+  const uploadMachinePhoto = async (machine, file, onPrepared) => {
+    const photo = await prepareMachinePhoto(file);
+    onPrepared?.();
+    const filename = photo === file ? file.name.replace(/[^a-zA-Z0-9._-]/g, '_') : 'photo.jpg';
+    const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${filename}`, photo, { upsert: false, minimumBytes: 1, contentType: photo.type || file.type });
     const [row] = await db.from('equipment_photos').insert({ equipment_id: machine.id, path, original_name: file.name });
     return row;
   };
-  const addPhotos = async (files) => {
+  const addPhotos = async (files, retryJob = null) => {
     const list = [...files];
     if (!list.length || busy || photoUploadInFlight.current) return;
-    if (photos.length + list.length > 8) { setErr('You can add up to 8 photos.'); return; }
+    const failedCount = photoUploads.filter(job => job.status === 'failed' && job.id !== retryJob?.id).length;
+    if (photos.length + failedCount + list.length > 8) { setErr('You can add up to 8 photos.'); return; }
     photoUploadInFlight.current = true;
-    setBusy('photo'); setErr('');
+    setBusy('photo'); setErr(''); setMsg('');
     setPhotoProgress({ completed: 0, total: list.length });
+    const jobs = retryJob ? [{ ...retryJob, status: 'preparing', error: '' }] : list.map(file => ({ id: crypto.randomUUID(), file, status: 'preparing' }));
+    setPhotoUploads(current => retryJob ? current.map(job => job.id === retryJob.id ? jobs[0] : job) : [...current, ...jobs]);
     const errors = new Set();
-    const uploadAndSave = async (file) => {
+    let uploadedCount = 0;
+    const uploadAndSave = async (job) => {
       try {
-        await uploadMachinePhoto(m, file);
+        const row = await uploadMachinePhoto(m, job.file, () => setPhotoUploads(current => current.map(item => item.id === job.id ? { ...item, status: 'uploading' } : item)));
+        uploadedCount++;
+        setPhotos((current) => current.some(photo => photo.id === row.id) ? current : [...current, row]);
+        setPhotoUploads(current => current.filter(item => item.id !== job.id));
       } catch (error) {
-        errors.add(error.message || 'A photo could not be uploaded. Please try again.');
+        const message = error.message || 'A photo could not be uploaded. Please try again.';
+        errors.add(message);
+        setPhotoUploads(current => current.map(item => item.id === job.id ? { ...item, status: 'failed', error: message } : item));
       } finally {
         setPhotoProgress((progress) => ({ ...progress, completed: progress.completed + 1 }));
       }
     };
     try {
-      const parallelUploads = 3;
-      for (let offset = 0; offset < list.length; offset += parallelUploads) {
-        await Promise.all(list.slice(offset, offset + parallelUploads).map(uploadAndSave));
-      }
-      if (m.status === 'live') setMsg('Sent to RIGR for review.');
-      await reload();
+      await uploadPhotoPool(jobs, uploadAndSave);
+      if (m.status === 'live' && uploadedCount > 0) setMsg('Sent to RIGR for review.');
     } catch (error) {
-      errors.add(error.message || 'Could not refresh the photos.');
+      errors.add(error.message || 'Could not upload the photos.');
     } finally {
       photoUploadInFlight.current = false;
       setPhotoProgress(null);
@@ -1120,11 +1132,14 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         onDraftCreated?.(draft);
       }
       const draft = ownerDraft.current;
-      for (const file of selectedPhotos) {
-        await uploadMachinePhoto(draft, file);
+      const photoResults = await uploadPhotoPool(selectedPhotos, async (file) => {
+        const row = await uploadMachinePhoto(draft, file);
         setSelectedPhotos((current) => current.filter((photo) => photo !== file));
-        setPhotos((current) => [...current, file]);
-      }
+        setPhotos((current) => current.some(photo => photo.id === row.id) ? current : [...current, row]);
+        return row;
+      });
+      const photoFailure = photoResults.find(result => result.status === 'rejected');
+      if (photoFailure) throw photoFailure.reason;
       for (const [kind, file] of Object.entries(proofFiles)) {
         const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
         const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name });
@@ -1383,6 +1398,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                   {p.flagged && <span className="chip warn">Under review</span>}
                 </div>
               ))}
+              {photoUploads.map(job => <MachinePhotoPreview key={job.id} job={job} busy={!!busy} onRetry={() => addPhotos([job.file], job)} onRemove={() => setPhotoUploads(current => current.filter(item => item.id !== job.id))} />)}
             </div>
             {photos.length < 8 && <MachinePhotoPicker disabled={!!busy} onFiles={addPhotos} />}
             {photoProgress && <p className="hint" role="status">{photoProgress.completed} of {photoProgress.total} photos processed</p>}

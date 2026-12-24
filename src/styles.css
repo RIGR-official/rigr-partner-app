@@ -7061,6 +7061,14 @@ h4 {
 .machine-photo-action:focus-within { outline: 3px solid var(--orange); outline-offset: 3px; }
 .machine-photo-action:has(input:disabled) { opacity: .55; cursor: wait; }
 
+.machine-photo-preview { min-width: 0; }
+.machine-photo-upload-state { position: absolute; inset: auto 0 0; padding: .3rem; background: rgb(26 43 74 / 90%); color: #fff; font-size: .6875rem; line-height: 1.4; text-align: center; }
+.machine-photo-upload-error { margin: .35rem 0; color: #982c13; font-size: .6875rem; line-height: 1.4; overflow-wrap: anywhere; }
+.machine-photo-retry-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
+.machine-photo-retry-actions button { min-height: 44px; padding: .35rem .5rem; border: 1px solid #687488; border-radius: 8px; background: #fff; color: var(--navy); font-size: .75rem; cursor: pointer; }
+.machine-photo-retry-actions button:disabled { opacity: .55; cursor: wait; }
+.machine-photo-retry-actions button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+
 /* Ownership proof: the two accepted document combinations stay visible. */
 .ownership-proof { display: grid; gap: 1rem; min-width: 0; padding: 1rem; border: 1px solid #cbd0d7; border-radius: 16px; background: #fff; color: var(--navy); }
 .ownership-proof svg { display: block; width: 22px; height: 22px; flex: none; }

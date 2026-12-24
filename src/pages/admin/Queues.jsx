@@ -5,7 +5,9 @@ import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
-import { compressImage } from '../../lib/img.js';
+import { prepareMachinePhoto } from '../../lib/machinePhoto.js';
+import { uploadPhotoPool } from '../../../shared/photoUploadPool.js';
+import { machineDocumentOptions } from '../../../shared/machineDocuments.js';
 import { normMobile, validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
@@ -571,12 +573,36 @@ export function Machines({ me, highlightedRequest }) {
 }
 function FileAdder({ m, me }) {
   const [busy, setBusy] = useState(false);
-  const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path, original_name: f.name }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alertError(e.message); } setBusy(false); };
-  const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path, original_name: f.name }); } catch (e) { alertError(e.message); } setBusy(false); };
+  const addPhoto = async (files) => {
+    if (!files.length || busy) return;
+    setBusy(true);
+    try {
+      const results = await uploadPhotoPool(files, async (file) => {
+        const photo = await prepareMachinePhoto(file);
+        const name = photo === file ? file.name.replace(/[^a-zA-Z0-9._-]/g, '_') : 'photo.jpg';
+        const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${crypto.randomUUID()}-${name}`, photo, { upsert: false, minimumBytes: 1, contentType: photo.type || file.type });
+        await db.from('equipment_photos').insert({ equipment_id: m.id, path, original_name: file.name });
+      });
+      if (results.some(result => result.status === 'fulfilled')) await audit(me, 'admin_add_photo', m.id);
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    } catch (e) { alertError(e.message); }
+    finally { setBusy(false); }
+  };
+  const addProof = async (kind, file) => {
+    if (!file || busy) return;
+    setBusy(true);
+    try {
+      const options = machineDocumentOptions(file);
+      const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, options);
+      await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path, original_name: file.name });
+    } catch (e) { alertError(e.message); }
+    finally { setBusy(false); }
+  };
   return (
     <div className="adm-mc-files small">
-      <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhoto([...e.target.files])} /></label>
-      {['rc', 'insurance', 'invoice'].map((k) => <label key={k} className="btn small">+ {k.toUpperCase()}<input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} /></label>)}
+      <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple disabled={busy} onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; void addPhoto(files); }} /></label>
+      {['rc', 'insurance', 'invoice'].map((k) => <label key={k} className="btn small">+ {k.toUpperCase()}<input className="sr" type="file" accept="image/*,application/pdf" disabled={busy} onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; void addProof(k, file); }} /></label>)}
     </div>
   );
 }
