@@ -1,3 +1,4 @@
+import { useTopbarScroll } from './lib/useTopbarScroll.js';
 import { Component, Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useRows } from './lib/auth.jsx';
@@ -130,7 +131,7 @@ function Shell() {
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
           <Brand to="/app/equipment" />
           {isAdmin && (
-            <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
+            <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: 'var(--text-caption)', fontWeight: 'var(--font-bold)' }}>
               {isSuperAdmin ? 'Super Admin' : 'Admin'}
             </span>
           )}
@@ -178,25 +179,6 @@ function useLiquidScroll(key) {
     mo.observe(document.body, { childList: true, subtree: true });
     return () => { io.disconnect(); mo.disconnect(); };
   }, [key]);
-}
-
-function useTopbarScroll() {
-  useEffect(() => {
-    let lastY = window.scrollY || document.documentElement.scrollTop || 0;
-    const onScroll = () => {
-      const y = window.scrollY || document.documentElement.scrollTop || 0;
-      const hidden = y > 8 && y > lastY + 3;
-      const visible = y <= 8 || y < lastY - 3;
-      if (hidden || visible) document.querySelectorAll('.topbar').forEach((bar) => bar.classList.toggle('topbar-hidden', hidden));
-      lastY = y;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      document.removeEventListener('scroll', onScroll, true);
-    };
-  }, []);
 }
 
 function usePullToRefresh(routeKey) {
@@ -256,7 +238,7 @@ export default function App() {
   const loc = useLocation();
   const reloading = usePullToRefresh(loc.key);
   useLiquidScroll(loc.pathname);
-  useTopbarScroll();
+  useTopbarScroll(loc.pathname);
   return (
     <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">
       {reloading && <div className={`pull-refresh-status is-${reloading}`} role="status" aria-label="Refreshing"><span className="pull-refresh-spinner" aria-hidden="true" /></div>}

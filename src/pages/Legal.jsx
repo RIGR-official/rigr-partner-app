@@ -2,12 +2,24 @@ import { BackBtn } from '../components/ui.jsx';
 
 // PLACEHOLDER WORDING. These pages must be replaced with text approved by RIGR's lawyer before launch.
 const Page = ({ title, backTo = '/', children }) => (
-  <main className="wrap nobar stack" style={{ maxWidth: 720, margin: '0 auto' }}>
-    <BackBtn to={backTo} />
-    <h1>{title}</h1>
-    <div className="alert-error small" role="note">Draft wording. To be reviewed and replaced by RIGR's legal counsel before launch.</div>
-    {children}
-  </main>
+  <div className="legal-page" role={backTo.startsWith('/app') ? undefined : 'main'}>
+    <header className="legal-toolbar" aria-label="Page navigation">
+      <BackBtn to={backTo} />
+      <span>{title}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6v20h12V6zM14 2v5h5M9 12h6M9 16h6" /></svg>
+    </header>
+    <article className="legal-document" aria-labelledby="legal-page-title">
+      <div className="legal-intro">
+        <span className="legal-document-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6v20h12V6zM14 2v5h5M9 12h6M9 16h6" /></svg></span>
+        <div><span className="legal-eyebrow">RIGR policies</span><h1 id="legal-page-title">{title}</h1></div>
+      </div>
+      <aside className="legal-draft" role="note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" /></svg>
+        <p>Draft wording. To be reviewed and replaced by RIGR's legal counsel before launch.</p>
+      </aside>
+      <div className="legal-copy">{children}</div>
+    </article>
+  </div>
 );
 
 export function Terms({ backTo }) {

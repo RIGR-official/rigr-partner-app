@@ -1,5 +1,5 @@
 /* RIGR service worker: fast repeat loads, offline shell, and phone notifications. Never caches data, documents or API calls. */
-const CACHE = 'rigr-shell-v2';
+const CACHE = 'rigr-shell-v3-fonts';
 const PUSH_ACCOUNT_CACHE = 'rigr-push-account-v1';
 const PUSH_ACCOUNT_KEY = '/__rigr_push_account__';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png']).catch(() => {})).then(() => self.skipWaiting())); });
@@ -24,7 +24,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request; const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;         // Supabase and other hosts are never cached
   if (url.pathname.startsWith('/api/')) return;                                     // server functions are never cached
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) { // hashed files: cache first
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/')) { // versioned static files: cache first
     e.respondWith((async () => {
       const cache = await caches.open(CACHE);
       const hit = await cache.match(req);

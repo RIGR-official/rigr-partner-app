@@ -250,7 +250,7 @@ function Composer({ onSend, withTitle = false, replyTo = null, onCancel, authors
         <span className="field-error">{t(unsent.reason)}</span>
         <div data-no-translate>{unsent.title && <strong>{unsent.title}</strong>}<div>{unsent.text}</div></div>
       </div>}
-      {replyTo && replyTo !== outgoing?.replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>{t('Replying to')} <b data-no-translate>@{replyTo.alias}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: '1.35rem', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
+      {replyTo && replyTo !== outgoing?.replyTo && <div className="row between small" style={{ padding: '0 .35rem' }}><span>{t('Replying to')} <b data-no-translate>@{replyTo.alias}</b></span><button type="button" className="linkbtn" onClick={onCancel} aria-label="Cancel reply" title="Cancel reply" style={{ fontSize: 'var(--text-section)', lineHeight: 1, padding: '.1rem .35rem', textDecoration: 'none' }}>×</button></div>}
       {withTitle && <input aria-label="Title" placeholder="Title (max 25 characters)" maxLength={25} value={title} onChange={(e) => { setTitle(e.target.value); setErr(''); setBlockedDraft(null); }} />}
       <div className="row" style={{ alignItems: 'center', gap: '.4rem' }}>
         <textarea
@@ -406,14 +406,14 @@ export function Room() {
       <div className="row between" style={{ gap: '.6rem' }}>
         <div className="row" style={{ gap: '.6rem', minWidth: 0 }}>
           <BackBtn to="/app/community" />
-          <h1 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.2 }}>{roomDisplayName(room)}</h1>
+          <h1 style={{ margin: 0, fontSize: 'var(--text-section)', lineHeight: 1.2 }}>{roomDisplayName(room)}</h1>
         </div>
         {!isGeneral && (
           <select
             aria-label="Sort posts"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: '.82rem', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
+            style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: 'var(--text-label)', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 'var(--font-bold)' }}
           >
             <option value="last_activity">Most Active</option>
             <option value="created_at">Newest</option>
@@ -431,7 +431,7 @@ export function Room() {
             onClick={() => openChannel('General Chat')}
           >
             <div>
-              <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--navy)' }}>General Chat</div>
+              <div style={{ fontWeight: 'var(--font-bold)', fontSize: 'var(--text-body)', color: 'var(--navy)' }}>General Chat</div>
               <div className="small muted" style={{ marginTop: 2 }}>Open discussion for all members</div>
             </div>
             <Chip kind="orange">Open</Chip>
@@ -1065,7 +1065,7 @@ function Thread() {
         {(isAdmin || iAmOP) && (
           <div className="row" style={{ gap: '.25rem' }}>
             {isAdmin && <button type="button" className="thread-pause-btn" onClick={toggleMute}>{muted ? 'Resume' : 'Pause'}</button>}
-            <button type="button" onClick={delThread} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: '.8rem', fontWeight: 700, background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', cursor: 'pointer' }}>{t('Delete')}</button>
+            <button type="button" onClick={delThread} style={{ padding: '.35rem .8rem', borderRadius: 999, fontSize: 'var(--text-caption)', fontWeight: 'var(--font-bold)', background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', cursor: 'pointer' }}>{t('Delete')}</button>
           </div>
         )}
       </div>
@@ -1073,12 +1073,12 @@ function Thread() {
       {showThreadCard && <ChannelHeading title={thread.title} message={thread.body} />}
       {location.state?.messageHeld && !msgs && <p className="small" role="status">Message saved for review.</p>}
       <div className="row wrap-r between" style={{ gap: '.5rem', alignItems: 'center' }}>
-        <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 600 }}>
+        <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 'var(--font-semibold)' }}>
           <span>Sort by:</span>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: '.82rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 700 }}
+            style={{ width: 'auto', minHeight: 34, height: 34, padding: '0 .6rem', fontSize: 'var(--text-label)', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', color: 'var(--navy)', fontWeight: 'var(--font-bold)' }}
           >
             <option value="helpful">Helpful</option>
             <option value="new">Newest</option>
@@ -1090,7 +1090,7 @@ function Thread() {
           placeholder="Search comments"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          style={{ width: 'auto', flex: 1, minWidth: 140, maxWidth: 220, minHeight: 34, height: 34, padding: '0 .8rem', fontSize: '.82rem', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff' }}
+          style={{ width: 'auto', flex: 1, minWidth: 140, maxWidth: 220, minHeight: 34, height: 34, padding: '0 .8rem', fontSize: 'var(--text-label)', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff' }}
         />
       </div>
       {messageError ? (

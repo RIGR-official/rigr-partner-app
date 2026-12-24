@@ -6,6 +6,35 @@ import { enablePush, hasPhonePush } from '../lib/push.js';
 import { getLang, loadInterfaceTranslations, setLang, t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
 
+const profileIconPaths = {
+  account: 'M20 21v-2a7 7 0 0 0-14 0v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  language: 'M3 5h12M9 3v2M5 5c1 5 4 8 8 10M13 5c-1 5-4 8-8 10M14 21l4-10 4 10M15.5 17h5',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
+  check: 'M5 12l4 4L19 6',
+  checkAll: 'M2 12l4 4L16 6M11 15l2 2 9-10',
+  checkCircle: 'M22 11v1a10 10 0 1 1-6-9M22 4L12 14l-3-3',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
+  document: 'M14 2H6v20h12V6zM14 2v5h5M9 12h6M9 16h6',
+  chevron: 'M9 5l7 7-7 7',
+  clock: 'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
+  request: 'M8 2v4M16 2v4M3 9h18M3 4h18v18H3zM8 15l3 3 5-5',
+  chat: 'M21 11a9 9 0 0 1-9 9H4l-3 2V11a10 10 0 0 1 20 0zM7 10h10M7 14h6',
+  equipment: 'M3 7h12v11H3zM15 11h4l3 4v3h-7M7 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM18 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  logout: 'M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 8l4 4-4 4M8 12h10',
+};
+
+function ProfileIcon({ name, className = '' }) {
+  return <svg className={`me-icon ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={profileIconPaths[name] || profileIconPaths.bell} /></svg>;
+}
+
+function notificationIcon(kind) {
+  if (kind?.startsWith('request_')) return 'request';
+  if (kind?.startsWith('registration_')) return 'document';
+  if (kind?.startsWith('equipment_')) return 'equipment';
+  if (['reply', 'mention', 'chat'].includes(kind)) return 'chat';
+  return 'bell';
+}
+
 function notificationTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -16,6 +45,14 @@ function notificationTime(value) {
   if (daysAgo === 0) return date.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
   if (daysAgo === 1) return 'Yesterday';
   return fmtDate(value);
+}
+
+function notificationCategory(kind) {
+  if (kind?.startsWith('request_')) return 'Request update';
+  if (kind?.startsWith('registration_')) return 'Registration update';
+  if (kind?.startsWith('equipment_')) return 'Equipment update';
+  if (['reply', 'mention', 'chat'].includes(kind)) return 'Chat updates';
+  return 'RIGR update';
 }
 
 // Chat activity is displayed in six-hour windows in Me (roughly four digest
@@ -161,7 +198,7 @@ export default function Me() {
     nav('/', { replace: true });
   };
   return (
-    <div className="me-page stack" style={{ gap: '.85rem', paddingBottom: '5.5rem' }}>
+    <div className="me-page me-profile-card">
       {confirmEl}
       {toastEl}
       <div className="me-heading">
@@ -169,11 +206,11 @@ export default function Me() {
         <div>
           <h1>{t('Profile')}</h1>
         </div>
-        <Chip kind="ok">● Active</Chip>
+        <Chip kind="ok"><ProfileIcon name="checkCircle" />Active</Chip>
       </div>
 
       <section className="me-section me-account">
-        <span className="me-label">Account UID</span>
+        <h2 className="me-label"><span className="me-section-icon"><ProfileIcon name="account" /></span>Account</h2>
         <div className="me-account-row">
           <span className="me-avatar">{initials || 'R'}</span>
           <div className="me-account-name"><strong data-no-translate>{displayName}</strong><span data-no-translate>{handle}</span></div>
@@ -182,24 +219,24 @@ export default function Me() {
       {!alias && <UsernamePicker profile={profile} refresh={refresh} setToast={setToast} />}
 
       <section className="me-section me-language">
-        <span className="me-label">App Language</span>
-        <div className="me-language-row"><span className="me-language-icon" aria-hidden="true">अ</span><div><strong>Translate Application</strong><small>Switch the entire app between English and Hindi</small></div></div>
-        <div className="me-language-toggle">
-          <button className={getLang() === 'en' ? 'active' : ''} disabled={savingLanguage} onClick={() => changeLanguage('en')}>English</button>
-          <button className={getLang() === 'hi' ? 'active' : ''} disabled={savingLanguage} onClick={() => changeLanguage('hi')}>हिन्दी</button>
+        <h2 className="me-label"><span className="me-section-icon"><ProfileIcon name="language" /></span>App Language</h2>
+        <p className="me-description">Use RIGR in English or Hindi.</p>
+        <div className="me-language-toggle" role="group" aria-label="App language">
+          <button type="button" className={getLang() === 'en' ? 'active' : ''} aria-pressed={getLang() === 'en'} disabled={savingLanguage} onClick={() => changeLanguage('en')}><ProfileIcon name="check" className={getLang() === 'en' ? '' : 'is-hidden'} /><span>English</span></button>
+          <button type="button" className={getLang() === 'hi' ? 'active' : ''} aria-pressed={getLang() === 'hi'} disabled={savingLanguage} onClick={() => changeLanguage('hi')}><ProfileIcon name="check" className={getLang() === 'hi' ? '' : 'is-hidden'} /><span>हिन्दी</span></button>
         </div>
       </section>
 
       <section className="me-section me-notifications">
-        <div className="me-section-head row wrap-r">
-          <span className="me-label">Notifications <b className="me-count">{(notes || []).filter((n) => !n.read).length}</b></span>
-          {notes?.length > 0 && <div className="row wrap-r">
-            {notes.some((n) => !n.read) && <button type="button" className="me-mark" disabled={clearing} onClick={markAll}>Mark All Read</button>}
-            <button type="button" className="me-mark" disabled={clearing} onClick={() => clearNotifications()}>{clearing ? 'Clearing…' : 'Clear All'}</button>
+        <div className="me-section-head">
+          <h2 className="me-label"><span className="me-section-icon"><ProfileIcon name="bell" /></span>Notifications <b className="me-count" aria-label={`${(notes || []).filter((n) => !n.read).length} unread notifications`}>{(notes || []).filter((n) => !n.read).length}</b></h2>
+          {notes?.length > 0 && <div className="me-note-actions">
+            {notes.some((n) => !n.read) && <button type="button" className="me-mark" disabled={clearing} onClick={markAll}><ProfileIcon name="checkAll" />Mark All Read</button>}
+            <button type="button" className="me-mark" disabled={clearing} onClick={() => clearNotifications()}><ProfileIcon name="trash" />{clearing ? 'Clearing…' : 'Clear All'}</button>
           </div>}
         </div>
         {!notes ? null : (() => {
-          return displayNotes.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Nothing yet.</p> : (
+          return displayNotes.length === 0 ? <div className="me-empty-notes"><ProfileIcon name="bell" /><div><strong>No notifications</strong><p>New updates will appear here.</p></div></div> : (
             <div className="me-note-list">
               {displayNotes.map((n) => {
                 const latestKind = n.digest ? n.latest_kind : n.kind;
@@ -221,9 +258,11 @@ export default function Me() {
                     else if (!n.read) void markNotificationRead(n.id);
                   }}
                 >
-                  <span className="me-note-dot">●</span>
-                  <span className="me-note-body"><strong>{n.digest ? `${n.items.length} new chat notification${n.items.length === 1 ? '' : 's'}` : n.text}</strong><small>{n.digest ? 'Chat updates' : n.kind === 'registration_correction' ? 'Registration update' : n.kind || 'RIGR update'}</small></span>
-                  <span className="me-note-time"><time dateTime={n.created_at}>{notificationTime(n.created_at)}</time></span>
+                  <span className="me-note-symbol" aria-hidden="true"><ProfileIcon name={notificationIcon(n.digest ? 'chat' : latestKind)} />{!n.read && <i className="me-unread-dot" />}</span>
+                  <span className="me-note-body">
+                    <strong>{n.digest ? `${n.items.length} new chat notification${n.items.length === 1 ? '' : 's'}` : n.text}</strong>
+                    <span className="me-note-meta"><small>{notificationCategory(n.digest ? 'chat' : n.kind)}</small><span className="me-note-time"><ProfileIcon name="clock" /><time dateTime={n.created_at}>{notificationTime(n.created_at)}</time></span></span>
+                  </span>
                 </Link>
                 <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.digest ? 'chat updates' : n.text}`} disabled={clearing} onClick={() => clearNotifications(n.digest ? n.items.map((item) => item.id) : n.id)}>Clear</button>
                 </div>
@@ -237,18 +276,20 @@ export default function Me() {
           {notesLoading ? 'Loading…' : 'Load older notifications'}
         </button>}
         {pushEnabledFor === profile.id
-          ? <p className="small muted" role="status">Phone notifications are on for this device.</p>
-          : <button className="me-push" onClick={doPush} disabled={pushBusy}>{pushBusy ? 'Turning on notifications…' : 'Turn On Phone Notifications'}</button>}
+          ? <p className="me-push-status" role="status"><ProfileIcon name="checkCircle" />Phone notifications are on for this device.</p>
+          : <button className="me-push" onClick={doPush} disabled={pushBusy}><ProfileIcon name="bell" />{pushBusy ? 'Turning on notifications…' : 'Turn On Phone Notifications'}</button>}
       </section>
 
-      <button className="me-logout" onClick={out}>
-        <svg className="me-logout-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M14 8l4 4-4 4M8 12h10" /></svg>
-        {t('Log out')}
-      </button>
-      <p className="me-signed-in">Signed In As {handle}</p>
-      <Link to="/app/me/terms" className="me-logout" style={{ textDecoration: 'none' }}>
-        {t('Terms and Conditions')}
-      </Link>
+      <div className="me-footer">
+        <button className="me-logout" onClick={out}>
+          <ProfileIcon name="logout" />
+          {t('Log out')}
+        </button>
+        <p className="me-signed-in"><ProfileIcon name="account" /><span>Signed in as <span data-no-translate>{handle}</span></span></p>
+        <Link to="/app/me/terms" className="me-terms">
+          <ProfileIcon name="document" />{t('Terms and Conditions')}<ProfileIcon name="chevron" />
+        </Link>
+      </div>
     </div>
   );
 }
@@ -289,7 +330,7 @@ function UsernamePicker({ profile, refresh, setToast }) {
 
   return (
     <section className="card stack">
-      <h2 style={{ margin: 0, fontSize: '1.05rem' }}>{t('Choose a username')}</h2>
+      <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>{t('Choose a username')}</h2>
       <p className="small muted" style={{ margin: 0 }}>{t('Select one of these available names. It cannot be changed later.')}</p>
       {offers === null ? <Spinner /> : offers.length === 0 ? (
         <p className="small muted" role="status">{t('No usernames are available right now. Please try again later.')}</p>

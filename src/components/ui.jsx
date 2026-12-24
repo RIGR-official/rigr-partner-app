@@ -33,7 +33,7 @@ export function Sheet({ title, onClose, closeDisabled = false, className = '', c
         <div className="sheet-handle" aria-hidden="true" />
         <div className="row between" style={{ marginBottom: '.4rem' }}>
           <h2 style={{ margin: 0 }}>{title}</h2>
-          <button type="button" className="linkbtn" onClick={handleClose} disabled={closeDisabled} aria-label="Close" style={{ textDecoration: 'none', fontSize: '1.1rem', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+          <button type="button" className="linkbtn" onClick={handleClose} disabled={closeDisabled} aria-label="Close" style={{ textDecoration: 'none', fontSize: 'var(--text-subheading)', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
         </div>
         {children}
       </div>
@@ -128,8 +128,13 @@ export function TabBar({ unread = 0, profileUnread = 0, isAdmin = false, isSuper
         ['/app/me', 'Me', 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0-0-8 4 4 0 0 0 0 8z'],
       ];
   const activeIdx = tabs.findIndex(([to]) => (to.includes('?') ? `${loc.pathname}${loc.search}` === to : loc.pathname.startsWith(to) && !loc.search.includes('tab=users')));
+  const showAddMachine = loc.pathname === '/app/equipment';
   return (
     <nav className="tabbar" aria-label="Main" data-admin={isAdmin ? '1' : undefined} style={{ '--tab-idx': Math.max(0, activeIdx), '--tab-count': tabs.length }}>
+      {showAddMachine && <div className="machine-add-dock">
+        <svg className="machine-add-dock-shape" viewBox="0 0 144 52" preserveAspectRatio="none" aria-hidden="true"><path d="M0 52C18 52 26 46 34 30C42 12 53 0 72 0C91 0 102 12 110 30C118 46 126 52 144 52Z" /></svg>
+        <Link className="machine-add-action" to="/app/equipment/new" aria-label={t('Add machine')} title={t('Add machine')}><span className="machine-add-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span></Link>
+      </div>}
       {activeIdx >= 0 && <span className="tabbar-slider" aria-hidden="true" />}
       {tabs.map(([to, label, d, customIcon], i) => (
         <NavLink key={to} to={to} className={() => (i === activeIdx ? 'active' : '')}>
@@ -207,7 +212,7 @@ export function useConfirm() {
         <p className="small muted" style={{ margin: 0 }}>{req.message}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
           <button type="button" className="btn" style={{ whiteSpace: 'nowrap' }} onClick={() => close(false)}>Cancel</button>
-          <button type="button" className="btn primary" style={{ whiteSpace: 'nowrap', fontSize: '.86rem' }} onClick={() => close(true)}>{req.okText}</button>
+          <button type="button" className="btn primary" style={{ whiteSpace: 'nowrap', fontSize: 'var(--text-label)' }} onClick={() => close(true)}>{req.okText}</button>
         </div>
       </div>
     </Sheet>

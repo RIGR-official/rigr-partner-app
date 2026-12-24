@@ -5,7 +5,9 @@ import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
-import { compressImage } from '../../lib/img.js';
+import { prepareMachinePhoto } from '../../lib/machinePhoto.js';
+import { uploadPhotoPool } from '../../../shared/photoUploadPool.js';
+import { machineDocumentOptions } from '../../../shared/machineDocuments.js';
 import { normMobile, validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
@@ -328,7 +330,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         </select>
         {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
-          <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
+          <span className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>KYC Documents</span>
           <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} onError={setAddErr}
             hasGstCertificate={hasGstCertificate} onToggleGstCertificate={() => {
               setHasGstCertificate(!hasGstCertificate);
@@ -336,7 +338,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
             }} />
           <p className="small muted">Maximum 1 MB per file.</p>
         </div>
-        <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
+        <label className="row" style={{ fontWeight: 'var(--font-regular)', fontSize: 'var(--text-label)' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
         </fieldset>
         {addErr && <div className="field-error" role="alert">{addErr}</div>}
         <button className="btn primary block" disabled={!!addStage || (!draftVendor.current && !availableAliases.length) || !requiredDocsReady}>{addStage || 'Add Vendor'}</button>
@@ -347,8 +349,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   if (!rows && !ownersError) return <Spinner />;
   return (
     <div className="stack">{dlg}{authorityConfirmation}
-      <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
-        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>{t('Owner approvals')}</h1>
+      <div className="row between" style={{ alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: 'var(--text-section)' }}>{t('Owner approvals')}</h1>
         {['admin', 'super_admin'].includes(me.role) && (
           <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>
         )}
@@ -571,12 +573,36 @@ export function Machines({ me, highlightedRequest }) {
 }
 function FileAdder({ m, me }) {
   const [busy, setBusy] = useState(false);
-  const addPhoto = async (files) => { setBusy(true); try { for (const f of files) { const b = await compressImage(f, 1600, 0.8); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${Date.now()}.jpg`, b); await db.from('equipment_photos').insert({ equipment_id: m.id, path, original_name: f.name }); } await audit(me, 'admin_add_photo', m.id); } catch (e) { alertError(e.message); } setBusy(false); };
-  const addProof = async (kind, f) => { if (!f) return; setBusy(true); try { const b = f.type === 'application/pdf' ? f : await compressImage(f, 2000, 0.85); const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${Date.now()}`, b); await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path, original_name: f.name }); } catch (e) { alertError(e.message); } setBusy(false); };
+  const addPhoto = async (files) => {
+    if (!files.length || busy) return;
+    setBusy(true);
+    try {
+      const results = await uploadPhotoPool(files, async (file) => {
+        const photo = await prepareMachinePhoto(file);
+        const name = photo === file ? file.name.replace(/[^a-zA-Z0-9._-]/g, '_') : 'photo.jpg';
+        const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${crypto.randomUUID()}-${name}`, photo, { upsert: false, minimumBytes: 1, contentType: photo.type || file.type });
+        await db.from('equipment_photos').insert({ equipment_id: m.id, path, original_name: file.name });
+      });
+      if (results.some(result => result.status === 'fulfilled')) await audit(me, 'admin_add_photo', m.id);
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    } catch (e) { alertError(e.message); }
+    finally { setBusy(false); }
+  };
+  const addProof = async (kind, file) => {
+    if (!file || busy) return;
+    setBusy(true);
+    try {
+      const options = machineDocumentOptions(file);
+      const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, options);
+      await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path, original_name: file.name });
+    } catch (e) { alertError(e.message); }
+    finally { setBusy(false); }
+  };
   return (
     <div className="adm-mc-files small">
-      <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple onChange={(e) => addPhoto([...e.target.files])} /></label>
-      {['rc', 'insurance', 'invoice'].map((k) => <label key={k} className="btn small">+ {k.toUpperCase()}<input className="sr" type="file" accept="image/*,application/pdf" onChange={(e) => addProof(k, e.target.files[0])} /></label>)}
+      <label className="btn small">{busy ? '...' : '+ Photos'}<input className="sr" type="file" accept="image/*" multiple disabled={busy} onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; void addPhoto(files); }} /></label>
+      {['rc', 'insurance', 'invoice'].map((k) => <label key={k} className="btn small">+ {k.toUpperCase()}<input className="sr" type="file" accept="image/*,application/pdf" disabled={busy} onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; void addProof(k, file); }} /></label>)}
     </div>
   );
 }
@@ -1032,24 +1058,24 @@ export function Chat({ me, heldQueue }) {
           <article key={r.id} style={{ background: '#fff', border: '1px solid #dbdbdb', borderRadius: 12, overflow: 'hidden' }}>
             <div className="row between" style={{ padding: '.7rem .9rem', alignItems: 'center' }}>
               <div className="row" style={{ gap: '.6rem', alignItems: 'center', minWidth: 0 }}>
-                <span style={{ width: 34, height: 34, borderRadius: '999px', background: 'linear-gradient(135deg, #f97316, #ec4899)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '.78rem', flexShrink: 0 }}>
+                <span style={{ width: 34, height: 34, borderRadius: '999px', background: 'linear-gradient(135deg, #f97316, #ec4899)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-caption)', flexShrink: 0 }}>
                   {String(authorName).slice(0, 2).toUpperCase()}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: '.86rem', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
+                  <div style={{ fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
                   <RequestTimestamp value={r.created_at} label="Reported" />
                   <RequestTimestamp value={m?.created_at} label="Posted" />
                 </div>
               </div>
-              <span style={{ fontSize: '.72rem', fontWeight: 600, color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
+              <span style={{ fontSize: 'var(--text-caption)', fontWeight: 'var(--font-semibold)', color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
             </div>
-            <div style={{ padding: '0 .9rem .75rem', fontSize: '.92rem', color: '#262626', wordBreak: 'break-word', lineHeight: 1.45 }}>
+            <div style={{ padding: '0 .9rem .75rem', fontSize: 'var(--text-label)', color: '#262626', wordBreak: 'break-word', lineHeight: 1.45 }}>
               {body}
-              <div style={{ fontSize: '.75rem', color: '#8e8e8e', marginTop: '.35rem' }}>Reported by {who(owners, r.reporter_id)}</div>
+              <div style={{ fontSize: 'var(--text-caption)', color: '#8e8e8e', marginTop: '.35rem' }}>Reported by {who(owners, r.reporter_id)}</div>
             </div>
             <div style={{ display: 'flex', borderTop: '1px solid #efefef' }}>
-              <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Dismiss</button>
-              {m && <button type="button" onClick={async () => { await remove(messageTable, m); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Delete</button>}
+              <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Dismiss</button>
+              {m && <button type="button" onClick={async () => { await remove(messageTable, m); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Delete</button>}
             </div>
           </article>
         );
@@ -1282,7 +1308,7 @@ function RoleSelect({ value, onChange }) {
   const label = (opts.find(([v]) => v === value) || opts[1])[1];
   return (
     <div style={{ position: 'relative' }}>
-      <button type="button" aria-label="New admin role" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '.55rem .85rem', borderRadius: 10, border: `1px solid ${open ? '#f97316' : '#cbd5e1'}`, background: '#fff', color: '#0f172a', fontWeight: 600, fontSize: '.9rem', cursor: 'pointer', transition: 'border-color .15s ease' }}>
+      <button type="button" aria-label="New admin role" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '.55rem .85rem', borderRadius: 10, border: `1px solid ${open ? '#f97316' : '#cbd5e1'}`, background: '#fff', color: '#0f172a', fontWeight: 'var(--font-semibold)', fontSize: 'var(--text-label)', cursor: 'pointer', transition: 'border-color .15s ease' }}>
         <span>{label}</span>
         <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform .2s ease' }}><path d="M6 8l4 4 4-4" /></svg>
       </button>
@@ -1370,10 +1396,10 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
           </div>
           <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((city) => <option key={city} value={city}>{city}</option>)}</select>
           <div className="stack" style={{ gap: '.35rem' }}>
-            <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
+            <span className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>KYC Documents</span>
             {Object.entries(KYC_LABEL).map(([kind, label]) => {
               const existing = documents.find((doc) => doc.kind === kind);
-              return <label key={kind} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
+              return <label key={kind} className="row between" style={{ fontSize: 'var(--text-label)', fontWeight: 'var(--font-medium)', padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
                 <span>{files[kind] ? `✓ ${files[kind].name}` : existing ? `${label} · Replace` : `${label} · Add`}</span>
                 <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setFiles((current) => ({ ...current, [kind]: e.target.files?.[0] || null }))} />
                 <span className="small muted">{existing ? 'Replace' : 'Upload'}</span>
@@ -1526,7 +1552,7 @@ export function Users({ me }) {
                 style={{ textAlign: 'left', padding: 0, textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: '.65rem' }}
                 onClick={() => { const next = open ? null : rowKey; setSelected(next); if (next !== null) { reloadProfiles(); reloadDocs(); } }}
               >
-                <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '.85rem', flexShrink: 0 }}>
+                <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', flexShrink: 0 }}>
                   {String(label).slice(0, 2).toUpperCase()}
                 </span>
                 <span className="staff-member-info">

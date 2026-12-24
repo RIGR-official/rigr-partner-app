@@ -54,7 +54,7 @@ export default function ChooseUsername() {
     <div className="stack username-gate" style={{ maxWidth: 520, margin: '0 auto', paddingBottom: '5.5rem' }}>
       {toastEl}
       <div className="card stack" style={{ gap: '.45rem' }}>
-        <h1 style={{ margin: 0, fontSize: '1.45rem' }}>Choose Your Username</h1>
+        <h1 style={{ margin: 0, fontSize: 'var(--text-large)' }}>Choose Your Username</h1>
         <p className="muted" style={{ margin: 0 }}>Choose one name to use in the vendor community.</p>
         <p className="small muted" style={{ margin: 0 }}>Only these five names are available for this login.</p>
       </div>

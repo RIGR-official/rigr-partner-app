@@ -1,0 +1,23 @@
+[
+  {
+    "family": "Inter",
+    "file": "inter-latin-070f0abd.woff2",
+    "bytes": 52028,
+    "sha256": "070f0abdf8ffcf70b655a91440422ea8005bafdb0a0a58657a0e21299eb8096a",
+    "cssSource": "https://fonts.googleapis.com/css2?family=Inter%3Awght%40400..700&display=swap&text=+%21%22%23%24%25%26%27%28%29*%2B%2C-.%2F0123456789%3A%3B%3C%3D%3E%3F%40ABCDEFGHIJKLMNOPQRSTUVWXYZ%5B%5C%5D%5E_%60abcdefghijklmnopqrstuvwxyz%7B%7C%7D%7E%C2%A0%C2%A1%C2%A2%C2%A3%C2%A4%C2%A5%C2%A6%C2%A7%C2%A8%C2%A9%C2%AA%C2%AB%C2%AC%C2%AD%C2%AE%C2%AF%C2%B0%C2%B1%C2%B2%C2%B3%C2%B4%C2%B5%C2%B6%C2%B7%C2%B8%C2%B9%C2%BA%C2%BB%C2%BC%C2%BD%C2%BE%C2%BF%C3%80%C3%81%C3%82%C3%83%C3%84%C3%85%C3%86%C3%87%C3%88%C3%89%C3%8A%C3%8B%C3%8C%C3%8D%C3%8E%C3%8F%C3%90%C3%91%C3%92%C3%93%C3%94%C3%95%C3%96%C3%97%C3%98%C3%99%C3%9A%C3%9B%C3%9C%C3%9D%C3%9E%C3%9F%C3%A0%C3%A1%C3%A2%C3%A3%C3%A4%C3%A5%C3%A6%C3%A7%C3%A8%C3%A9%C3%AA%C3%AB%C3%AC%C3%AD%C3%AE%C3%AF%C3%B0%C3%B1%C3%B2%C3%B3%C3%B4%C3%B5%C3%B6%C3%B7%C3%B8%C3%B9%C3%BA%C3%BB%C3%BC%C3%BD%C3%BE%C3%BF%C4%B1%C5%92%C5%93%CA%BC%E2%80%90%E2%80%91%E2%80%92%E2%80%93%E2%80%94%E2%80%98%E2%80%99%E2%80%9A%E2%80%9C%E2%80%9D%E2%80%9E%E2%80%A2%E2%80%A6%E2%82%AC%E2%82%B9%E2%84%A2%E2%86%90%E2%86%91%E2%86%92%E2%86%93%E2%86%94%E2%88%92",
+    "binarySource": "https://fonts.gstatic.com/l/font?kit=UcC73FwrK3iLTeHuS_nVMrMxCp50SjIq14BPdGYQvfcxnVL7ObFrppmttcDkSAO-LbJ8GF4GihISRcsGQWBCN6yF9owxwVpp0Eu5DopTJQ365wjSKnC1-AAeejX8I45FInBO7VjFvLzecXia-DBbY1WXlcBImUglFy4U1pAGam1WHb_RtmzuNzUO7CF2GYaIvhkUcr_I8XM368Mv5JqBnNgwHP_6u4k2B7SbculfG4IuIA3wk6w3ywQtyGeCmxDu7EYdYbV5GhssyYXQ4hJbwBkBSQr_gr_PMkFtt24aw9pS7gQ0_jZD_t04eT_PIiyPKDpRFwNYMbR3g8eWdN9Wdt5SqunWcFwZfDX9mbgzhxm7epeeDjD9bShnrmZUDPyyiOx68owTBKuIihWizOZOqXFhj8z2QvgUWL-D-QA5_6oelHLDWDLF_66MFwLYe3USr41Pr-KzOa6ATBGYAzr5cRtLTEAJltZlxVQZkyu2y8id779j29Tp8pI8JGNZ3wMWx2XBaxKAYS8AYLEEwMUQZoQImSF777nTBMNSF7mOp3aUcbN8pIjCM618yknzekJKVnYPPpiRn4k-GxupnITJ-E43yTQI4Dy5nIN2bXyaYEIrkY3kdnY38tQciqBHpt6mbnBHc0kPLBmbGbP3LOW7AL7_iHjv5OGUTNxP6i0UHF-TqMjUf6-jiy75R3sDBLP9i8MHfalQtW0d6BURq2HnhKlXV312S4Bs8_YYhosSe2WxHgrXZw-mFTR8MYAeOxaF_IAZxk7pkoDjB8SgA_WqRwmRLIZBqtgmCEgzY2VSta6V8Lkjlq3xb-IJEwnITMjP_w-TSbwWmKUyhbGGMRKeKl2mVIlKGZANsbOLzwYQVAf9nOCGcGfMdJktvmDGUVx13oI6SY_b1_sjVGYAF0DUvwsAxopMJ4XDsz8YU6J688aL2gXyAlWbT_C9I3pV&skey=c491285d6722e4fa&v=v21",
+    "unicodeRange": "U+20-7e, U+a0-ff, U+106-109, U+11c-11d, U+122-125, U+128-129, U+131, U+134-137, U+139-13c, U+143-146, U+152-157, U+15a-15f, U+162-163, U+168-169, U+16e-16f, U+174-17a, U+1d7-1d8, U+1db-1dc, U+1f4-1f5, U+1f8-1ff, U+228-229, U+2bc, U+300-303, U+308, U+30a, U+327, U+385, U+1e08-1e09, U+1e10-1e11, U+1e26-1e29, U+1e2e-1e31, U+1e3e-1e3f, U+1e4c-1e4f, U+1e54-1e55, U+1e78-1e79, U+1e7c-1e7d, U+1e80-1e85, U+1e8c-1e8d, U+1e90-1e91, U+1e97-1e99, U+1ea4-1ea7, U+1eaa-1eab, U+1ebc-1ec1, U+1ec4-1ec5, U+1ed0-1ed3, U+1ed6-1ed7, U+1ef2-1ef3, U+1ef8-1ef9, U+1fed, U+2010-2014, U+2018-201a, U+201c-201e, U+2022, U+2026, U+20ac, U+20b9, U+2122, U+2190-2194, U+2212",
+    "weights": "400 700",
+    "characters": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿıŒœʼ‐‑‒–—‘’‚“”„•…€₹™←↑→↓↔−"
+  },
+  {
+    "family": "Noto Sans Devanagari",
+    "file": "noto-sans-devanagari-6c354352.woff2",
+    "bytes": 120056,
+    "sha256": "6c354352c14e6c5507f8c0fc8985134407d09f12c1577f5706ca58e62fb4cd2f",
+    "cssSource": "https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari%3Awght%40400..700&display=swap",
+    "binarySource": "https://fonts.gstatic.com/s/notosansdevanagari/v33/TuG7UUFzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b8QQCQmHN5TV_9qo.woff2",
+    "unicodeRange": "U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A",
+    "weights": "400 700"
+  }
+]
