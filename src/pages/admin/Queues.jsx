@@ -349,8 +349,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   if (!rows && !ownersError) return <Spinner />;
   return (
     <div className="stack">{dlg}{authorityConfirmation}
-      <div className="row between" style={{ alignItems: 'center', gap: '.5rem' }}>
-        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: '1.25rem' }}>{t('Owner approvals')}</h1>
+      <div className="row between" style={{ alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: 'var(--text-section)' }}>{t('Owner approvals')}</h1>
         {['admin', 'super_admin'].includes(me.role) && (
           <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>
         )}
