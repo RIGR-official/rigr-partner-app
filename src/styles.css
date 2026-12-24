@@ -830,8 +830,6 @@ a.card:hover {
 }
 
 
-
-
 .tabbar .equipment-nav-icon {
   --equipment-icon-mask: url('/icons/equipment-nav.png');
   background-color: #fff;
@@ -7090,6 +7088,22 @@ h4 {
 .machine-photo-retry-actions button:disabled { opacity: .55; cursor: wait; }
 .machine-photo-retry-actions button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 
+/* Upload results stay beside the document or photo that triggered them. */
+.upload-feedback { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; padding: .65rem .75rem; border: 1px solid; border-radius: 10px; font-size: var(--text-label); line-height: var(--leading-body); text-transform: none; }
+.upload-feedback > svg { width: 20px; height: 20px; flex: none; margin-top: .1rem; }
+.upload-feedback-copy { display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
+.upload-feedback-filename { font-weight: var(--font-semibold); }
+.machine-photo-upload-error { text-transform: none; }
+.upload-feedback.is-success { color: #18583e; background: #edf7f1; border-color: #a4c9b7; }
+.upload-feedback.is-pending { color: #795000; background: #fff8e6; border-color: #d6b86a; }
+.upload-feedback.is-error { color: #982c13; background: #fff3ed; border-color: #d99b8b; }
+.upload-feedback button { justify-self: start; min-height: 44px; padding: .35rem .75rem; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: var(--font-semibold); cursor: pointer; }
+.upload-feedback button:disabled { opacity: .55; cursor: wait; }
+.upload-feedback button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+.ownership-document-feedback { grid-column: 1 / -1; min-width: 0; }
+.ownership-document-status.is-success { color: #18583e; font-weight: var(--font-semibold); }
+.ownership-document-status.is-pending { color: #795000; font-weight: var(--font-semibold); }
+
 /* Ownership proof: the two accepted document combinations stay visible. */
 .ownership-proof { display: grid; gap: 1rem; min-width: 0; padding: 1rem; border: 1px solid #cbd0d7; border-radius: 16px; background: #fff; color: var(--navy); }
 .ownership-proof svg { display: block; width: 22px; height: 22px; flex: none; }
@@ -7189,7 +7203,7 @@ h4 {
 .machine-form-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: .75rem; margin-top: .25rem; }
 .machine-form-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: .6rem; min-width: 0; min-height: 46px; padding: .7rem .5rem; border-radius: 11px; font-size: var(--text-label); }
 .machine-form-actions .btn > span { font-size: var(--text-section); line-height: 1; }
-
+.machine-form-actions .btn.primary { background: #c45100; border-color: #c45100; color: #fff; }
 @media (max-width: 359px) {
   .machine-form-section { padding: .875rem; }
   .machine-form-section > div:not(.machine-form-section-heading):not(.grid2),
@@ -7253,26 +7267,6 @@ h4 {
   /* The active link owns its background, so the highlight follows actual label widths. */
   .tabbar .tabbar-slider { display: none; }
 }
-
-.machine-form-actions .btn.primary { background: #c45100; border-color: #c45100; color: #fff; }
-
-/* Upload results stay beside the document or photo that triggered them. */
-.upload-feedback { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; padding: .65rem .75rem; border: 1px solid; border-radius: 10px; font-size: var(--text-label); line-height: var(--leading-body); text-transform: none; }
-.upload-feedback > svg { width: 20px; height: 20px; flex: none; margin-top: .1rem; }
-.upload-feedback-copy { display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
-.upload-feedback-filename { font-weight: var(--font-semibold); }
-.machine-photo-upload-error { text-transform: none; }
-.upload-feedback.is-success { color: #18583e; background: #edf7f1; border-color: #a4c9b7; }
-.upload-feedback.is-pending { color: #795000; background: #fff8e6; border-color: #d6b86a; }
-.upload-feedback.is-error { color: #982c13; background: #fff3ed; border-color: #d99b8b; }
-.upload-feedback button { justify-self: start; min-height: 44px; padding: .35rem .75rem; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: var(--font-semibold); cursor: pointer; }
-.upload-feedback button:disabled { opacity: .55; cursor: wait; }
-.upload-feedback button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
-.ownership-document-feedback { grid-column: 1 / -1; min-width: 0; }
-.ownership-document-status.is-success { color: #18583e; font-weight: var(--font-semibold); }
-.ownership-document-status.is-pending { color: #795000; font-weight: var(--font-semibold); }
-
-
 /* Equipment identity and action dock preserve the existing navigation grid. */
 .equipment-company { display: flex; align-items: center; gap: .75rem; min-width: 0; margin: .25rem 0 1.25rem; color: var(--navy); }
 .equipment-company-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 13px; background: var(--navy); color: #fff; }
@@ -7283,7 +7277,6 @@ h4 {
 .equipment-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .equipment-toolbar-actions { flex: 0 1 10rem; }
 .equipment-sort { width: 100%; min-height: 44px; padding: .5rem .6rem; }
-
 .machine-add-dock { position: absolute; width: 144px; height: 52px; left: 50%; bottom: calc(100% - 1px); transform: translateX(-50%); isolation: isolate; pointer-events: none; }
 .machine-add-dock-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--navy); z-index: -1; }
 .tabbar .machine-add-action { display: grid; place-items: center; min-height: 44px; width: 44px; height: 44px; padding: 0; margin: 5px auto 0; background: #c45100; color: #fff; border-radius: 50%; text-decoration: none; pointer-events: auto; }
@@ -7300,10 +7293,8 @@ h4 {
   .machine-add-dock-shape { display: none; }
 }
 
-
 /* Keep navigation outlines light at every viewport. */
 .tabbar > a svg[stroke="currentColor"] { stroke-width: 1.7; }
-
 /* Compact Equipment header without shrinking touch targets. */
 .equipment-company { margin: 0 0 .5rem; gap: .625rem; }
 .equipment-company-icon { width: 42px; height: 42px; border-radius: 11px; }
@@ -7314,3 +7305,11 @@ h4 {
 .equipment-filters { padding: .625rem; gap: .625rem; }
 .equipment-filters label { margin-bottom: .2rem; }
 .equipment-filters + .eq-card { margin-top: .75rem; }
+/* A little more room for the first machine card. */
+.equipment-company { margin-bottom: .25rem; gap: .5rem; }
+.equipment-company-icon { width: 38px; height: 38px; border-radius: 10px; }
+.equipment-company-icon svg { width: 24px; height: 24px; }
+.equipment-company + .equipment-toolbar { margin-top: .25rem; }
+.equipment-toolbar + .equipment-filters { margin-top: .4rem; }
+.equipment-filters { padding: .5rem; gap: .5rem; }
+.equipment-filters label { margin-bottom: .125rem; }
