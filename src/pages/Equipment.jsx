@@ -722,6 +722,24 @@ function OpSheet({ machine, onClose }) {
 // ------------------------------------------------------------------ add / edit
 const OWNERSHIP_DOCUMENTS = [['rc', 'Registration certificate (RC)'], ['insurance', 'Insurance copy (business name)'], ['invoice', 'Purchase invoice']];
 
+function MachineFormIcon({ kind }) {
+  const icons = {
+    machine: <><path d="M3 17h10l2 3H3zM6 17v-5h6v5M12 12l3-7 4 2-3 7M19 7l2 8-3 2" /><circle cx="6" cy="20" r="1" /><circle cx="12" cy="20" r="1" /></>,
+    rate: <><path d="M13 3h6a2 2 0 0 1 2 2v6L10 22 2 14zM10 8h5M10 10h5M11 8c4 0 4 4 0 4h-1l4 4" /></>,
+    photo: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8" cy="8" r="1.5" /><path d="m3 17 5-5 4 4 4-6 5 7" /></>,
+    save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2M7 3v6h9V3M7 21v-8h10v8" /></>,
+    remove: <><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" /></>,
+    arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
+    pause: <><path d="M8 5v14M16 5v14" strokeWidth="3" /></>,
+    play: <path d="m8 4 12 8-12 8z" />,
+    settings: <><path d="m9 3 1-1h4l1 3 3 1 3 1v4l-2 1-1 3 1 3-3 3-3-1-3 1-2 2-3-3 1-3-1-3-3-1V9l3-1 1-3z" /><circle cx="12" cy="12" r="3" /></>,
+    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" /></>,
+  };
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {icons[kind] || <><path d="M14 3H5v18h14V8zM14 3v5h5M9 12h6M9 16h4" /></>}
+  </svg>;
+}
+
 export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onAdded, onSubmitting, returnTo = '/app/equipment' }) {
   useLang();
   const location = useLocation();
@@ -1128,17 +1146,20 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
 
 
   return (
-    <div className="stack">
+    <div className="stack machine-form-page">
       {confirmEl}
-      {!onCancel && <div className="row" style={{ gap: '.5rem', alignItems: 'center', marginBottom: '-.25rem' }}>
+      {!onCancel && <div className="row machine-form-heading">
         <BackBtn to={backTo} />
         <h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1>
       </div>}
+      {isNew && !onCancel && <ol className="machine-form-progress" aria-label="Add machine progress">
+        {['Details', 'Photos', 'Documents'].map((label, index) => <li key={label} aria-current={index === 0 ? 'step' : undefined}><span aria-hidden="true">{index + 1}</span>{label}</li>)}
+      </ol>}
       {!isNew && isAdmin && mfa?.aal2 && m.owner_id && <MachineOwnerDetails key={m.owner_id} ownerId={m.owner_id} />}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
-      <form id="eq-form" onSubmit={onCancel ? addForOwner : finishingNewMachine ? (event) => event.preventDefault() : save} className="card stack" style={{ gap: '1.15rem', borderRadius: 20, padding: '1.25rem', boxShadow: '0 10px 30px rgba(13,27,46,0.07)', border: '1px solid #e2e8f0' }} noValidate>
+      <form id="eq-form" onSubmit={onCancel ? addForOwner : finishingNewMachine ? (event) => event.preventDefault() : save} className="stack machine-details-form" noValidate>
         <fieldset disabled={!!onCancel && (!!busy || !!ownerDraft.current)} className="equipment-details-fields">
-        {requireDetails && <p className="hint" style={{ margin: 0 }}>{onCancel ? 'Complete the machine details and attach the required photos and ownership documents.' : 'All fields in Machine Details, Rental Rate and Ownership Details are required. Save these details to continue to photos and documents.'}</p>}
+        {requireDetails && <p className="hint machine-form-instruction">{onCancel ? 'Complete all fields and add photos and ownership documents.' : 'Enter details to get started.'}</p>}
         {isNew && isAdmin && (renderOwnerPicker ? renderOwnerPicker(assignedOwnerId, setAssignedOwnerId) : <div className="stack" style={{ gap: '.4rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#1a2b4a' }}>Assign to customer</h2>
           <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 700 }}>Customer username</label>
@@ -1192,11 +1213,11 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           </div>
           {machineOwner && <p className="hint" style={{ margin: 0 }}>This machine will be approved and added to @{machineOwner.username || machineOwner.business_name || 'customer'}’s Equipment section.</p>}
         </div>)}
-        <div className="stack" style={{ gap: '.75rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#ea580c' }}>Machine Details</h2>
+        <section className="machine-form-section" aria-labelledby="machine-details-title">
+          <div className="machine-form-section-heading"><h2 id="machine-details-title"><MachineFormIcon kind="machine" />Machine details</h2>{requireDetails && <span>All fields required</span>}</div>
           <div className="grid2">
             <div>
-              <label htmlFor="mk" className="small muted" style={{ fontWeight: 700 }}>Brand (Make)</label>
+              <label htmlFor="mk" className="small muted" style={{ fontWeight: 700 }}>Brand</label>
               <select
                 id="mk"
                 required={requireDetails}
@@ -1225,30 +1246,30 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           )}
           <div className="grid2">
             <div>
-              <label htmlFor="yr" className="small muted" style={{ fontWeight: 700 }}>Model (Year)</label>
+              <label htmlFor="yr" className="small muted" style={{ fontWeight: 700 }}>Model year</label>
               <select id="yr" required={requireDetails} value={String(m.year || '')} onChange={set('year')}>
                 <option value="">Select year</option>
                 {MODEL_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
             </div>
             <div>
-              <label htmlFor="ci" className="small muted" style={{ fontWeight: 700 }}>Location (City)</label>
+              <label htmlFor="ci" className="small muted" style={{ fontWeight: 700 }}>City</label>
               <select id="ci" required value={m.city || ''} onChange={set('city')}><option value="">Select city</option>{m.city && !CITIES.includes(m.city) && <option value={m.city}>{m.city}</option>}{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div className="stack" style={{ gap: '.6rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#059669' }}>Rental Rate</h2>
+        <section className="machine-form-section" aria-labelledby="machine-rate-title">
+          <div className="machine-form-section-heading"><h2 id="machine-rate-title"><MachineFormIcon kind="rate" />Rental rate</h2></div>
           <div>
             <label htmlFor="rt" className="small muted" style={{ fontWeight: 700 }}>Monthly rate (₹)</label>
             <input id="rt" required={requireDetails} type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
             <p className="hint" style={{ margin: '.25rem 0 0' }}>Diesel and transport excluded.</p>
           </div>
-        </div>
+        </section>
 
-        <div className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#2563eb' }}>Ownership Details</h2>
+        <section className="machine-form-section" aria-labelledby="machine-ownership-title">
+          <div className="machine-form-section-heading"><h2 id="machine-ownership-title"><MachineFormIcon kind="document" />Ownership details</h2></div>
           <div className="grid2">
             <div>
               <label htmlFor="rg" className="small muted" style={{ fontWeight: 700 }}>Registration no.</label>
@@ -1262,7 +1283,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           <div className="grid2">
             <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" min={localDateValue()} value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
           </div>
-        </div>
+        </section>
 
         </fieldset>
         {onCancel && isNew && (
@@ -1489,9 +1510,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         </>
       )}
       {isNew ? (
-        <div className="row">
+        <div className="row machine-form-actions">
           <button type="button" className="btn grow" disabled={!!busy} onClick={onCancel || (() => nav(backTo))}>{t('Cancel')}</button>
-          <button type="submit" form="eq-form" className="btn primary grow" disabled={!!busy}>{busy === 'save' ? 'Saving…' : t('Save')}</button>
+          <button type="submit" form="eq-form" className="btn primary grow" disabled={!!busy}>{busy === 'save' ? 'Saving…' : onCancel ? t('Save') : <>{t('Save & continue')}<span aria-hidden="true">→</span></>}</button>
         </div>
       ) : finishingNewMachine ? (
         <button type="button" className="btn primary block" disabled={!canSubmit || !!busy} onClick={submit}>

@@ -1,7 +1,17 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Details': 'जानकारी',
+  'Photos': 'फ़ोटो',
+  'Documents': 'दस्तावेज़',
+  'Brand': 'ब्रांड',
+  'Enter details to get started.': 'शुरू करने के लिए जानकारी भरें।',
+  'All fields required': 'सभी जानकारी ज़रूरी है',
+  'Save & continue': 'सेव करें और आगे बढ़ें',
   'Today or a future date': 'आज या आगे की तारीख',
+  'Model year': 'मॉडल वर्ष',
+  'Complete all fields, then save to add photos and documents.': 'सभी जानकारी भरकर सेव करें, फिर फ़ोटो और दस्तावेज़ जोड़ें।',
+  'Complete all fields and add photos and ownership documents.': 'सभी जानकारी भरें और फ़ोटो व मालिकाना हक के दस्तावेज़ जोड़ें।',
   'Serial / Chassis No.': 'सीरियल / चेसिस नंबर',
   'Enter the serial / chassis number.': 'सीरियल / चेसिस नंबर दर्ज करें।',
   'Enter a valid serial / chassis number using letters, numbers, hyphens or slashes.': 'अक्षरों, अंकों, हाइफ़न या स्लैश का उपयोग करके सही सीरियल / चेसिस नंबर दर्ज करें।',
