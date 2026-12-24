@@ -264,6 +264,7 @@ export default function App() {
         <Route path="community/:roomId" element={<Room />} />
         <Route path="orders" element={<Orders />} />
         <Route path="parking" element={<Parking />} />
+        <Route path="parking/requests" element={<Parking requestsOnly />} />
         <Route path="me" element={<Me />} />
         <Route path="me/terms" element={<Terms backTo="/app/me" />} />
         <Route path="choose-username" element={<ChooseUsername />} />
