@@ -7319,3 +7319,9 @@ h4 {
 
 /* White labels on filled primary actions, including scoped page overrides. */
 #root .btn.primary, #root .lp-btn-login, #root .mp-reference-orange-btn, #root .mp-reference-request b, #root .mp-tab.active { color: #fff; }
+
+/* Let the mobile Profile surface meet the screen edges. */
+@media (max-width: 899px) {
+  .shell:has(.me-page) > main.wrap { padding: 0; max-width: none; }
+  .me-page.me-profile-card { max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; padding: 1rem; min-height: 100%; }
+}
