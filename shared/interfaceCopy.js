@@ -1,6 +1,7 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Pending Review': 'समीक्षा बाकी है',
   'Your company': 'आपकी कंपनी',
   'Latest': 'सबसे नया',
   'Photos selected': 'फ़ोटो चुन ली गई हैं',

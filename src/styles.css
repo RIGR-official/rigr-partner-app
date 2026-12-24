@@ -7313,3 +7313,6 @@ h4 {
 .equipment-toolbar + .equipment-filters { margin-top: .4rem; }
 .equipment-filters { padding: .5rem; gap: .5rem; }
 .equipment-filters label { margin-bottom: .125rem; }
+/* Give live listings a clear, high-contrast status badge. */
+.eq-thumb-status .chip.ok { background: #176b4d; color: #fff; border-color: #176b4d; }
+.eq-thumb-status .chip.warn { background: #f2b600; color: #1a2b4a; border-color: #f2b600; }

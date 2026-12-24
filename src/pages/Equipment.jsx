@@ -548,8 +548,8 @@ export default function EquipmentList() {
               >
                 {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
                 <span className="eq-thumb-status">
-                  <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'green' : m.status === 'pending' ? 'warn' : ''}>
-                    {m.disabled_by_admin || m.disabled_by_owner ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending' : STATUS_LABEL[m.status]}
+                  <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'ok' : m.status === 'pending' ? 'warn' : ''}>
+                    {m.disabled_by_admin || m.disabled_by_owner ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending Review' : STATUS_LABEL[m.status]}
                   </Chip>
                 </span>
               </div>
