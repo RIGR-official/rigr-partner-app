@@ -769,6 +769,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const [photoProgress, setPhotoProgress] = useState(null);
   const [photoUploads, setPhotoUploads] = useState([]);
   const photoUploadInFlight = useRef(false);
+  const photoRemovalInFlight = useRef(false);
   const [proofs, setProofs] = useState([]);
   const [proofFiles, setProofFiles] = useState({});
   const [busy, setBusy] = useState('');
@@ -994,15 +995,28 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     }
   };
   const removePhoto = async (p) => {
-    if (busy || photoProgress) return;
-    setBusy(`remove-photo-${p.id}`); setErr('');
+    if (busy || photoProgress || photoRemovalInFlight.current || p.locked) return;
+    const index = photos.findIndex(photo => photo.id === p.id);
+    photoRemovalInFlight.current = true;
+    setBusy(`remove-photo-${p.id}`); setErr(''); setMsg('');
+    setPhotos(current => current.filter(photo => photo.id !== p.id));
     try {
-      await db.from('equipment_photos').delete({ eq: { id: p.id } });
-      await db.removeFiles('machine-photos', [p.path]).catch(() => {});
+      const removed = await db.from('equipment_photos').delete({ eq: { id: p.id, equipment_id: id } });
+      if (!removed?.some(photo => photo.id === p.id)) throw new Error('The photo could not be removed. Refresh and try again.');
+      // The listing is updated once its record is deleted. Storage cleanup must
+      // never hold the form open, and must never run after an unconfirmed delete.
+      void db.removeFiles('machine-photos', [p.path]).catch(() => {});
       if (m.status === 'live') setMsg('Sent to RIGR for review.');
-      await reload();
-    } catch (error) { setErr(error.message || 'Could not remove the photo.'); }
-    finally { setBusy(''); }
+    } catch (error) {
+      setPhotos(current => {
+        if (current.some(photo => photo.id === p.id)) return current;
+        const restored = [...current];
+        restored.splice(Math.max(0, Math.min(index, restored.length)), 0, p);
+        return restored;
+      });
+      setErr(error.message || 'Could not remove the photo. Please try again.');
+    }
+    finally { photoRemovalInFlight.current = false; setBusy(''); }
   };
   const addProof = async (kind, file) => {
     if (!file) return; setBusy(kind); setErr(''); setMsg('');
@@ -1401,6 +1415,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               {photoUploads.map(job => <MachinePhotoPreview key={job.id} job={job} busy={!!busy} onRetry={() => addPhotos([job.file], job)} onRemove={() => setPhotoUploads(current => current.filter(item => item.id !== job.id))} />)}
             </div>
             {photos.length < 8 && <MachinePhotoPicker disabled={!!busy} onFiles={addPhotos} />}
+            {busy.startsWith('remove-photo-') && <p className="hint" role="status">Removing photo…</p>}
             {photoProgress && <p className="hint" role="status">{photoProgress.completed} of {photoProgress.total} photos processed</p>}
             <p className="hint">{m.status === 'live' ? 'Photos approved by RIGR are permanent. New photos go for review and can be removed until approved.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>
