@@ -29,7 +29,7 @@ The existing product is a mobile-first web app with English and Hindi interfaces
 
 ## Brand Commitments
 
-Preserve the established RIGR identity and existing brand assets unless the user explicitly approves a replacement. Use short, direct language vendors can understand at a glance.
+Preserve the established RIGR identity and existing brand assets unless the user explicitly approves a replacement. Use short, direct language vendors can understand at a glance. Use self-hosted Inter for English and Noto Sans Devanagari for Hindi, with shared type-size and weight tokens across the app.
 
 ## Evidence on Hand
 
