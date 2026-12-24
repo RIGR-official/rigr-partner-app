@@ -829,10 +829,7 @@ a.card:hover {
   background-color: #000;
 }
 
-.tabbar a.active:has(.community-nav-icon) {
-  background: #fff4e6;
-  box-shadow: inset 0 0 0 1px #f4c48e;
-}
+
 
 
 .tabbar .equipment-nav-icon {
