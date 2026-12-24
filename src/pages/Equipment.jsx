@@ -844,8 +844,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     if (requireDetails && (!Number.isFinite(Number(m.monthly_rate)) || Number(m.monthly_rate) <= 0)) return 'Enter a monthly rental rate greater than zero.';
     if (requireDetails && !String(m.reg_number || '').trim()) return 'Enter the registration number.';
     if (requireDetails && !validRegistration(formatRegistration(m.reg_number))) return 'Enter a valid registration number, for example HR55AB1234.';
-    if (requireDetails && !String(m.serial_number || '').trim()) return 'Enter the serial number.';
-    if (requireDetails && !validSerial(formatSerial(m.serial_number))) return 'Enter a valid serial number using letters, numbers, hyphens or slashes.';
+    if (requireDetails && !String(m.serial_number || '').trim()) return 'Enter the serial / chassis number.';
+    if (requireDetails && !validSerial(formatSerial(m.serial_number))) return 'Enter a valid serial / chassis number using letters, numbers, hyphens or slashes.';
     if (requireDetails && !m.insurance_expiry) return 'Enter the insurance expiry date.';
     const expiryError = insuranceExpiryError(m.insurance_expiry);
     if (expiryError) return expiryError;
@@ -864,7 +864,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     ));
     if (!duplicate) return '';
     if (reg && normalizeIdentifier(duplicate.reg_number) === reg) return 'This registration number is already used on another machine.';
-    return 'This serial number is already used on another machine.';
+    return 'This serial / chassis number is already used on another machine.';
   };
   const save = async (e, skipConfirm = false) => {
     e?.preventDefault(); const v = valid(); if (v) { setErr(v); return null; }
@@ -890,7 +890,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         const dupReg = reg && (existing || []).some((x) => x.id !== id && (x.reg_number || '').trim().toLowerCase() === reg);
         if (dupReg) { setErr('This registration number is already used on another machine.'); setBusy(''); return null; }
         const dupSer = ser && (existing || []).some((x) => x.id !== id && (x.serial_number || '').trim().toLowerCase() === ser);
-        if (dupSer) { setErr('This serial number is already used on another machine.'); setBusy(''); return null; }
+        if (dupSer) { setErr('This serial / chassis number is already used on another machine.'); setBusy(''); return null; }
       }
       let row;
       if (isNew) {
@@ -1255,7 +1255,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               <input id="rg" required={requireDetails} value={m.reg_number || ''} onChange={(e) => setM({ ...m, reg_number: formatRegistration(e.target.value) })} placeholder="e.g. HR55AB1234" maxLength={15} autoCapitalize="characters" disabled={m.status === 'live'} />
             </div>
             <div>
-              <label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial no.</label>
+              <label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial / Chassis No.</label>
               <input id="sn" required={requireDetails} value={m.serial_number || ''} onChange={(e) => setM({ ...m, serial_number: formatSerial(e.target.value) })} placeholder="e.g. JCB2026A1234" maxLength={40} autoCapitalize="characters" disabled={m.status === 'live'} />
             </div>
           </div>

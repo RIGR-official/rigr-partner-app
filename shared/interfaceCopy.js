@@ -2,6 +2,10 @@
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
   'Today or a future date': 'आज या आगे की तारीख',
+  'Serial / Chassis No.': 'सीरियल / चेसिस नंबर',
+  'Enter the serial / chassis number.': 'सीरियल / चेसिस नंबर दर्ज करें।',
+  'Enter a valid serial / chassis number using letters, numbers, hyphens or slashes.': 'अक्षरों, अंकों, हाइफ़न या स्लैश का उपयोग करके सही सीरियल / चेसिस नंबर दर्ज करें।',
+  'This serial / chassis number is already used on another machine.': 'यह सीरियल / चेसिस नंबर पहले से किसी दूसरी मशीन पर इस्तेमाल हो रहा है।',
   'RIGR policies': 'RIGR की नीतियाँ',
   "Profile": "प्रोफ़ाइल",
   "Active": "सक्रिय",
