@@ -822,12 +822,7 @@ a.card:hover {
 .tabbar .community-nav-icon {
   --community-icon-mask: url('/icons/community-nav.png');
   background-color: #fff;
-  mask:
-    var(--community-icon-mask) center / contain no-repeat,
-    var(--community-icon-mask) calc(50% - .75px) center / contain no-repeat,
-    var(--community-icon-mask) calc(50% + .75px) center / contain no-repeat,
-    var(--community-icon-mask) center calc(50% - .75px) / contain no-repeat,
-    var(--community-icon-mask) center calc(50% + .75px) / contain no-repeat;
+  mask: var(--community-icon-mask) center / contain no-repeat;
 }
 
 .tabbar a.active .community-nav-icon {
@@ -848,12 +843,7 @@ a.card:hover {
 
 .tabbar a.active .equipment-nav-icon {
   background-color: #000;
-  mask:
-    var(--equipment-icon-mask) center / contain no-repeat,
-    var(--equipment-icon-mask) calc(50% - .45px) center / contain no-repeat,
-    var(--equipment-icon-mask) calc(50% + .45px) center / contain no-repeat,
-    var(--equipment-icon-mask) center calc(50% - .45px) / contain no-repeat,
-    var(--equipment-icon-mask) center calc(50% + .45px) / contain no-repeat;
+  mask: var(--equipment-icon-mask) center / contain no-repeat;
 }
 
 .tabbar a.active svg,
@@ -6824,8 +6814,8 @@ label.row:has(input[type=checkbox]:not([role])) {
     height: 24px;
   }
 
-  .tabbar a svg[stroke="currentColor"] {
-    stroke-width: 2.5;
+  .tabbar > a svg[stroke="currentColor"] {
+    stroke-width: 1.7;
   }
 
   .tabbar a.active,
@@ -7312,3 +7302,7 @@ h4 {
   .machine-add-dock { top: auto; bottom: 1.25rem; width: 100%; height: auto; }
   .machine-add-dock-shape { display: none; }
 }
+
+
+/* Keep navigation outlines light at every viewport. */
+.tabbar > a svg[stroke="currentColor"] { stroke-width: 1.7; }
