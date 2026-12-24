@@ -65,7 +65,7 @@ export default function Admin() {
       <header className="topbar">
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
           <Brand to={null} />
-          <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
+          <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: 'var(--text-caption)', fontWeight: 'var(--font-bold)' }}>
             {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
           </span>
         </div>
@@ -73,7 +73,7 @@ export default function Admin() {
           <button
             type="button"
             onClick={handleOut}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem', padding: '.35rem .8rem', borderRadius: 999, border: '1px solid rgba(255,255,255,0.28)', background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: '.8rem', fontWeight: 600, cursor: 'pointer' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem', padding: '.35rem .8rem', borderRadius: 999, border: '1px solid rgba(255,255,255,0.28)', background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: 'var(--text-caption)', fontWeight: 'var(--font-semibold)', cursor: 'pointer' }}
           >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

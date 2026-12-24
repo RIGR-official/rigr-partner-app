@@ -330,7 +330,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
         </select>
         {aliasError && <button type="button" className="btn small" onClick={reloadAliases}>Retry loading usernames</button>}
         <div className="stack" style={{ gap: '.35rem' }}>
-          <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
+          <span className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>KYC Documents</span>
           <StaffVendorDocuments files={kycFiles} setFiles={setKycFiles} onError={setAddErr}
             hasGstCertificate={hasGstCertificate} onToggleGstCertificate={() => {
               setHasGstCertificate(!hasGstCertificate);
@@ -338,7 +338,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
             }} />
           <p className="small muted">Maximum 1 MB per file.</p>
         </div>
-        <label className="row" style={{ fontWeight: 400, fontSize: '.88rem' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
+        <label className="row" style={{ fontWeight: 'var(--font-regular)', fontSize: 'var(--text-label)' }}><input type="checkbox" checked={f.digest_opt_in} onChange={(e) => setF({ ...f, digest_opt_in: e.target.checked })} /> Weekly WhatsApp Update</label>
         </fieldset>
         {addErr && <div className="field-error" role="alert">{addErr}</div>}
         <button className="btn primary block" disabled={!!addStage || (!draftVendor.current && !availableAliases.length) || !requiredDocsReady}>{addStage || 'Add Vendor'}</button>
@@ -1058,24 +1058,24 @@ export function Chat({ me, heldQueue }) {
           <article key={r.id} style={{ background: '#fff', border: '1px solid #dbdbdb', borderRadius: 12, overflow: 'hidden' }}>
             <div className="row between" style={{ padding: '.7rem .9rem', alignItems: 'center' }}>
               <div className="row" style={{ gap: '.6rem', alignItems: 'center', minWidth: 0 }}>
-                <span style={{ width: 34, height: 34, borderRadius: '999px', background: 'linear-gradient(135deg, #f97316, #ec4899)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '.78rem', flexShrink: 0 }}>
+                <span style={{ width: 34, height: 34, borderRadius: '999px', background: 'linear-gradient(135deg, #f97316, #ec4899)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-caption)', flexShrink: 0 }}>
                   {String(authorName).slice(0, 2).toUpperCase()}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: '.86rem', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
+                  <div style={{ fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
                   <RequestTimestamp value={r.created_at} label="Reported" />
                   <RequestTimestamp value={m?.created_at} label="Posted" />
                 </div>
               </div>
-              <span style={{ fontSize: '.72rem', fontWeight: 600, color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
+              <span style={{ fontSize: 'var(--text-caption)', fontWeight: 'var(--font-semibold)', color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
             </div>
-            <div style={{ padding: '0 .9rem .75rem', fontSize: '.92rem', color: '#262626', wordBreak: 'break-word', lineHeight: 1.45 }}>
+            <div style={{ padding: '0 .9rem .75rem', fontSize: 'var(--text-label)', color: '#262626', wordBreak: 'break-word', lineHeight: 1.45 }}>
               {body}
-              <div style={{ fontSize: '.75rem', color: '#8e8e8e', marginTop: '.35rem' }}>Reported by {who(owners, r.reporter_id)}</div>
+              <div style={{ fontSize: 'var(--text-caption)', color: '#8e8e8e', marginTop: '.35rem' }}>Reported by {who(owners, r.reporter_id)}</div>
             </div>
             <div style={{ display: 'flex', borderTop: '1px solid #efefef' }}>
-              <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Dismiss</button>
-              {m && <button type="button" onClick={async () => { await remove(messageTable, m); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: '.82rem', fontWeight: 600, color: '#262626', cursor: 'pointer' }}>Delete</button>}
+              <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Dismiss</button>
+              {m && <button type="button" onClick={async () => { await remove(messageTable, m); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Delete</button>}
             </div>
           </article>
         );
@@ -1308,7 +1308,7 @@ function RoleSelect({ value, onChange }) {
   const label = (opts.find(([v]) => v === value) || opts[1])[1];
   return (
     <div style={{ position: 'relative' }}>
-      <button type="button" aria-label="New admin role" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '.55rem .85rem', borderRadius: 10, border: `1px solid ${open ? '#f97316' : '#cbd5e1'}`, background: '#fff', color: '#0f172a', fontWeight: 600, fontSize: '.9rem', cursor: 'pointer', transition: 'border-color .15s ease' }}>
+      <button type="button" aria-label="New admin role" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '.55rem .85rem', borderRadius: 10, border: `1px solid ${open ? '#f97316' : '#cbd5e1'}`, background: '#fff', color: '#0f172a', fontWeight: 'var(--font-semibold)', fontSize: 'var(--text-label)', cursor: 'pointer', transition: 'border-color .15s ease' }}>
         <span>{label}</span>
         <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="#64748b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform .2s ease' }}><path d="M6 8l4 4 4-4" /></svg>
       </button>
@@ -1396,10 +1396,10 @@ function EditVendorSheet({ me, profile, documents, onClose, onSaved }) {
           </div>
           <select aria-label="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{CITIES.map((city) => <option key={city} value={city}>{city}</option>)}</select>
           <div className="stack" style={{ gap: '.35rem' }}>
-            <span className="small muted" style={{ fontWeight: 700 }}>KYC Documents</span>
+            <span className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>KYC Documents</span>
             {Object.entries(KYC_LABEL).map(([kind, label]) => {
               const existing = documents.find((doc) => doc.kind === kind);
-              return <label key={kind} className="row between" style={{ fontSize: '.85rem', fontWeight: 500, padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
+              return <label key={kind} className="row between" style={{ fontSize: 'var(--text-label)', fontWeight: 'var(--font-medium)', padding: '.35rem .6rem', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer' }}>
                 <span>{files[kind] ? `✓ ${files[kind].name}` : existing ? `${label} · Replace` : `${label} · Add`}</span>
                 <input type="file" accept="image/*,.pdf" className="sr" onChange={(e) => setFiles((current) => ({ ...current, [kind]: e.target.files?.[0] || null }))} />
                 <span className="small muted">{existing ? 'Replace' : 'Upload'}</span>
@@ -1552,7 +1552,7 @@ export function Users({ me }) {
                 style={{ textAlign: 'left', padding: 0, textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: '.65rem' }}
                 onClick={() => { const next = open ? null : rowKey; setSelected(next); if (next !== null) { reloadProfiles(); reloadDocs(); } }}
               >
-                <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '.85rem', flexShrink: 0 }}>
+                <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', flexShrink: 0 }}>
                   {String(label).slice(0, 2).toUpperCase()}
                 </span>
                 <span className="staff-member-info">

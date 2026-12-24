@@ -330,7 +330,7 @@ function UsernamePicker({ profile, refresh, setToast }) {
 
   return (
     <section className="card stack">
-      <h2 style={{ margin: 0, fontSize: '1.05rem' }}>{t('Choose a username')}</h2>
+      <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>{t('Choose a username')}</h2>
       <p className="small muted" style={{ margin: 0 }}>{t('Select one of these available names. It cannot be changed later.')}</p>
       {offers === null ? <Spinner /> : offers.length === 0 ? (
         <p className="small muted" role="status">{t('No usernames are available right now. Please try again later.')}</p>

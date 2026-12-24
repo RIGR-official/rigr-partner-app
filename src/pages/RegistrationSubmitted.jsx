@@ -53,7 +53,7 @@ export default function RegistrationSubmitted() {
       <section className="auth-card registration-success-card stack" aria-labelledby="registration-result">
         <div className="registration-success-tick" aria-hidden="true">
           {approved ? <svg viewBox="0 0 48 48" fill="none"><path d="m13 24 7 7 16-17" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            : <span style={{ fontSize: '2.5rem' }}>{pending ? '◷' : rejected ? '!' : '…'}</span>}
+            : <span style={{ fontSize: 'var(--text-display)' }}>{pending ? '◷' : rejected ? '!' : '…'}</span>}
         </div>
         <h1 id="registration-result">{approved ? 'Registration approved' : pending ? 'Registration pending review'
           : rejected ? 'Registration needs changes' : checking ? 'Checking registration status' : 'Registration not submitted'}</h1>

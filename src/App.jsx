@@ -131,7 +131,7 @@ function Shell() {
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
           <Brand to="/app/equipment" />
           {isAdmin && (
-            <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: '.72rem', fontWeight: 700 }}>
+            <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: 'var(--text-caption)', fontWeight: 'var(--font-bold)' }}>
               {isSuperAdmin ? 'Super Admin' : 'Admin'}
             </span>
           )}

@@ -33,7 +33,7 @@ export function Sheet({ title, onClose, closeDisabled = false, className = '', c
         <div className="sheet-handle" aria-hidden="true" />
         <div className="row between" style={{ marginBottom: '.4rem' }}>
           <h2 style={{ margin: 0 }}>{title}</h2>
-          <button type="button" className="linkbtn" onClick={handleClose} disabled={closeDisabled} aria-label="Close" style={{ textDecoration: 'none', fontSize: '1.1rem', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+          <button type="button" className="linkbtn" onClick={handleClose} disabled={closeDisabled} aria-label="Close" style={{ textDecoration: 'none', fontSize: 'var(--text-subheading)', minWidth: 36, minHeight: 36, borderRadius: '50%', background: '#f1f5f9', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
         </div>
         {children}
       </div>
@@ -207,7 +207,7 @@ export function useConfirm() {
         <p className="small muted" style={{ margin: 0 }}>{req.message}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
           <button type="button" className="btn" style={{ whiteSpace: 'nowrap' }} onClick={() => close(false)}>Cancel</button>
-          <button type="button" className="btn primary" style={{ whiteSpace: 'nowrap', fontSize: '.86rem' }} onClick={() => close(true)}>{req.okText}</button>
+          <button type="button" className="btn primary" style={{ whiteSpace: 'nowrap', fontSize: 'var(--text-label)' }} onClick={() => close(true)}>{req.okText}</button>
         </div>
       </div>
     </Sheet>

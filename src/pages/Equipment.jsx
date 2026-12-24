@@ -79,7 +79,7 @@ function MachineOwnerDetails({ ownerId }) {
   const displayPhone = /^\d{12}$/.test(phone || '') && phone.startsWith('91') ? `+${phone}` : phone;
   return (
     <section className="card stack equipment-preview-summary" aria-label="Owner details" style={{ gap: '.65rem' }}>
-      <h2 style={{ margin: 0, fontSize: '1rem' }}>Owner details</h2>
+      <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>Owner details</h2>
       {error ? <p className="small muted" role="status">Could not load owner details.</p> : rows === null ? <Spinner /> : (
         <dl className="equipment-specs">
           <div className="equipment-spec-row">
@@ -317,7 +317,7 @@ export default function EquipmentList() {
               <p className="equipment-preview-meta small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
             </div>
             {preview.monthly_rate && (
-              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', whiteSpace: 'nowrap' }}>
                 {fmtMoney(preview.monthly_rate)}/mo
               </span>
             )}
@@ -333,7 +333,7 @@ export default function EquipmentList() {
         </div>
 
         <div className="card stack equipment-preview-summary" style={{ gap: '.65rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
+          <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>Specifications</h2>
           <dl className="equipment-specs">
             {specs.map(([label, val]) => (
               <div key={label} className="equipment-spec-row">
@@ -485,7 +485,7 @@ export default function EquipmentList() {
               <p className="equipment-preview-meta small muted" style={{ margin: '.2rem 0 0' }}>{[preview.type, preview.city].filter(Boolean).join(' · ') || 'Equipment'}</p>
             </div>
             {preview.monthly_rate && (
-              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 700, fontSize: '.85rem', whiteSpace: 'nowrap' }}>
+              <span className="equipment-preview-rate" style={{ background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa', borderRadius: 999, padding: '.3rem .75rem', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', whiteSpace: 'nowrap' }}>
                 {fmtMoney(preview.monthly_rate)}/mo
               </span>
             )}
@@ -499,7 +499,7 @@ export default function EquipmentList() {
         </div>
 
         <div className="card stack" style={{ gap: '.65rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1rem' }}>Specifications</h2>
+          <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>Specifications</h2>
           <dl className="equipment-specs">
             {specs.map(([label, val]) => (
               <div key={label} className="equipment-spec-row">
@@ -580,7 +580,7 @@ export default function EquipmentList() {
               <div className="eq-card-footer">
                 {live && <div className="eq-availability">
                   <button type="button" className={`switch ${isAvail ? 'is-on' : ''}`} onClick={() => toggle(m)} role="switch" aria-checked={isAvail} aria-label={`${m.make_model} availability`}><i /></button>
-                  <span style={{ fontWeight: 700, color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
+                  <span style={{ fontWeight: 'var(--font-bold)', color: m.disabled_by_admin ? '#dc2626' : 'var(--navy)' }}>{m.disabled_by_admin ? 'Disabled by RIGR' : (isAvail ? t('Available') : 'Unavailable')}</span>
                 </div>}
                 <div className="row" style={{ gap: '.55rem' }}>
                   {isAdmin && <button type="button" className={`btn small ${m.disabled_by_admin ? '' : 'danger'}`} onClick={() => toggleAdminDisable(m)}>{m.disabled_by_admin ? t('Enable') : t('Disable')}</button>}
@@ -1195,8 +1195,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         <fieldset disabled={!!onCancel && (!!busy || !!ownerDraft.current)} className="equipment-details-fields">
         {requireDetails && <p className="hint machine-form-instruction">{onCancel ? 'Complete all fields and add photos and ownership documents.' : 'Enter details to get started.'}</p>}
         {isNew && isAdmin && (renderOwnerPicker ? renderOwnerPicker(assignedOwnerId, setAssignedOwnerId) : <div className="stack" style={{ gap: '.4rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#1a2b4a' }}>Assign to customer</h2>
-          <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 700 }}>Customer username</label>
+          <h2 style={{ margin: 0, fontSize: 'var(--text-subheading)', fontWeight: 'var(--font-bold)', color: '#1a2b4a' }}>Assign to customer</h2>
+          <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Customer username</label>
           <div ref={ownerPickerRef} className="machine-owner-picker">
             <button
               id="machine-owner"
@@ -1251,7 +1251,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           <div className="machine-form-section-heading"><h2 id="machine-details-title"><MachineFormIcon kind="machine" />Machine details</h2>{requireDetails && <span>All fields required</span>}</div>
           <div className="grid2">
             <div>
-              <label htmlFor="mk" className="small muted" style={{ fontWeight: 700 }}>Brand</label>
+              <label htmlFor="mk" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Brand</label>
               <select
                 id="mk"
                 required={requireDetails}
@@ -1265,7 +1265,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               </select>
             </div>
             <div>
-              <label htmlFor="ty" className="small muted" style={{ fontWeight: 700 }}>Vehicle type</label>
+              <label htmlFor="ty" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Vehicle type</label>
               <select id="ty" required={requireDetails} value={m.type || ''} onChange={set('type')}>
                 <option value="">Select machine</option>
                 {EQUIPMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
@@ -1274,20 +1274,20 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           </div>
           {make === 'Other' && (
             <div>
-              <label htmlFor="mk-other" className="small muted" style={{ fontWeight: 700 }}>Brand name</label>
+              <label htmlFor="mk-other" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Brand name</label>
               <input id="mk-other" required={requireDetails} value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} />
             </div>
           )}
           <div className="grid2">
             <div>
-              <label htmlFor="yr" className="small muted" style={{ fontWeight: 700 }}>Model year</label>
+              <label htmlFor="yr" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Model year</label>
               <select id="yr" required={requireDetails} value={String(m.year || '')} onChange={set('year')}>
                 <option value="">Select year</option>
                 {MODEL_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
             </div>
             <div>
-              <label htmlFor="ci" className="small muted" style={{ fontWeight: 700 }}>City</label>
+              <label htmlFor="ci" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>City</label>
               <select id="ci" required value={m.city || ''} onChange={set('city')}><option value="">Select city</option>{m.city && !CITIES.includes(m.city) && <option value={m.city}>{m.city}</option>}{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
             </div>
           </div>
@@ -1296,7 +1296,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         <section className="machine-form-section" aria-labelledby="machine-rate-title">
           <div className="machine-form-section-heading"><h2 id="machine-rate-title"><MachineFormIcon kind="rate" />Rental rate</h2></div>
           <div>
-            <label htmlFor="rt" className="small muted" style={{ fontWeight: 700 }}>Monthly rate (₹)</label>
+            <label htmlFor="rt" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Monthly rate (₹)</label>
             <input id="rt" required={requireDetails} type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
             <p className="hint" style={{ margin: '.25rem 0 0' }}>Diesel and transport excluded.</p>
           </div>
@@ -1306,16 +1306,16 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           <div className="machine-form-section-heading"><h2 id="machine-ownership-title"><MachineFormIcon kind="document" />Ownership details</h2></div>
           <div className="grid2">
             <div>
-              <label htmlFor="rg" className="small muted" style={{ fontWeight: 700 }}>Registration no.</label>
+              <label htmlFor="rg" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Registration no.</label>
               <input id="rg" required={requireDetails} value={m.reg_number || ''} onChange={(e) => setM({ ...m, reg_number: formatRegistration(e.target.value) })} placeholder="e.g. HR55AB1234" maxLength={15} autoCapitalize="characters" disabled={m.status === 'live'} />
             </div>
             <div>
-              <label htmlFor="sn" className="small muted" style={{ fontWeight: 700 }}>Serial / Chassis No.</label>
+              <label htmlFor="sn" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Serial / Chassis No.</label>
               <input id="sn" required={requireDetails} value={m.serial_number || ''} onChange={(e) => setM({ ...m, serial_number: formatSerial(e.target.value) })} placeholder="e.g. JCB2026A1234" maxLength={40} autoCapitalize="characters" disabled={m.status === 'live'} />
             </div>
           </div>
           <div className="grid2">
-            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" min={localDateValue()} value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
+            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" min={localDateValue()} value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
           </div>
         </section>
 
