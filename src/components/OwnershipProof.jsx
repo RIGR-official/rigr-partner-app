@@ -13,18 +13,19 @@ export function OwnershipIcon({ kind = 'document' }) {
   </svg>;
 }
 
-export function OwnershipDocument({ kind, status, filename, badges, children }) {
+export function OwnershipDocument({ kind, status, statusTone, filename, badges, feedback, children }) {
   const labels = { rc: 'Registration certificate', insurance: 'Insurance', invoice: 'Purchase invoice' };
   return <div className="ownership-document" data-document-kind={kind}>
     <span className="ownership-document-icon"><OwnershipIcon kind={kind} /></span>
     <div className="ownership-document-copy">
       <strong>{labels[kind]}</strong>
       {kind === 'insurance' && <span className="ownership-document-note">In the business name</span>}
-      <span className="ownership-document-status" role="status">{status}</span>
+      <span className={`ownership-document-status${statusTone ? ` is-${statusTone}` : ''}`} role="status">{status}</span>
       {filename && <span className="ownership-document-filename" data-no-translate>{filename}</span>}
       {badges && <div className="ownership-document-badges">{badges}</div>}
     </div>
     <div className="ownership-document-actions">{children}</div>
+    {feedback && <div className="ownership-document-feedback">{feedback}</div>}
   </div>;
 }
 
