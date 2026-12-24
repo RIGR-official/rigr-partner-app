@@ -5,6 +5,7 @@ import { machineDocumentOptions } from '../../shared/machineDocuments.js';
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
 import { sortEquipment } from '../../shared/equipmentSort.js';
+import { insuranceExpiryError, localDateValue } from '../../shared/insuranceExpiry.js';
 import { EQUIPMENT_TYPES, CITIES, INDIAN_CITIES, RIGR_WHATSAPP } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
@@ -846,6 +847,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     if (requireDetails && !String(m.serial_number || '').trim()) return 'Enter the serial number.';
     if (requireDetails && !validSerial(formatSerial(m.serial_number))) return 'Enter a valid serial number using letters, numbers, hyphens or slashes.';
     if (requireDetails && !m.insurance_expiry) return 'Enter the insurance expiry date.';
+    const expiryError = insuranceExpiryError(m.insurance_expiry);
+    if (expiryError) return expiryError;
     if (m.monthly_rate !== '' && !(Number(m.monthly_rate) > 0)) return 'Enter the monthly rate as a number.';
     return '';
   };
@@ -1257,7 +1260,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             </div>
           </div>
           <div className="grid2">
-            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
+            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 700 }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" min={localDateValue()} value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
           </div>
         </div>
 

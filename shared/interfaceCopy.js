@@ -1,6 +1,7 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Today or a future date': 'आज या आगे की तारीख',
   'RIGR policies': 'RIGR की नीतियाँ',
   "Profile": "प्रोफ़ाइल",
   "Active": "सक्रिय",
