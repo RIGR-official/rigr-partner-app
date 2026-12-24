@@ -399,12 +399,15 @@ export default function EquipmentList() {
           </div>
         </Sheet>
       )}
+      {!isAdmin && <div className="equipment-company" aria-label={t('Your company')}>
+        <span className="equipment-company-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V7l10-4v18M14 10h6v11M2 21h20M8 8h2M8 12h2M8 16h2M17 14h1M17 17h1" /></svg></span>
+        <div><strong data-no-translate>{profile.business_name?.trim() || t('Your company')}</strong>{profile.business_name?.trim() && <span>{t('Your company')}</span>}</div>
+      </div>}
       <div className="equipment-toolbar">
         <h1 style={{ margin: 0 }}>{t('Equipment')}</h1>
         <div className="equipment-toolbar-actions">
-        <Link className="btn primary small" to="/app/equipment/new">+ {t('Add machine')}</Link>
         <select className="equipment-sort" aria-label="Sort machines" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="latest">Sort: Latest</option>
+          <option value="latest">Latest</option>
           <option value="price-high">Price ↑</option>
           <option value="price-low">Price ↓</option>
           <option value="alphabetical">Alphabetical</option>
