@@ -1,6 +1,21 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Choose one option': 'एक विकल्प चुनें',
+  'Option 1': 'विकल्प 1',
+  'Option 2': 'विकल्प 2',
+  'RC only': 'केवल RC',
+  'Insurance + Invoice': 'बीमा + बिल',
+  'Registration certificate': 'रजिस्ट्रेशन प्रमाणपत्र',
+  'Insurance': 'बीमा',
+  'Purchase invoice': 'खरीद का बिल',
+  'In the business name': 'व्यवसाय के नाम पर',
+  'Not uploaded': 'अपलोड नहीं किया',
+  'Ready to upload': 'अपलोड के लिए तैयार',
+  'Replacement selected': 'नया दस्तावेज़ चुना गया',
+  'Awaiting review': 'समीक्षा बाकी है',
+  'Uploading…': 'अपलोड हो रहा है…',
+  'Up to 5 MB each': 'प्रत्येक फ़ाइल अधिकतम 5 MB',
   'Details': 'जानकारी',
   'Photos': 'फ़ोटो',
   'Documents': 'दस्तावेज़',

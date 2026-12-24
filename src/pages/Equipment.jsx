@@ -11,6 +11,7 @@ import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../components/ui.jsx';
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
+import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', rejected: 'Needs changes' };
 const BRAND_VEHICLES = {
@@ -1333,23 +1334,17 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               <p className="hint" style={{ margin: 0 }}>Add at least 3 clear photos of the whole machine. No phone numbers.</p>
             </section>
 
-            <section className="stack" style={{ gap: '.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '.85rem' }}>
-              <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#2563eb' }}>Proof of Ownership</h2>
-              <p className="hint">PDF, JPG, PNG, or WebP. Maximum 5 MB per document.</p>
-              <p className="small muted" style={{ margin: 0 }}>Upload either one RC, or both the insurance copy and purchase invoice.</p>
-              {OWNERSHIP_DOCUMENTS.map(([kind, label]) => {
+            <OwnershipProof renderDocument={(kind) => {
+                const label = OWNERSHIP_DOCUMENTS.find(([key]) => key === kind)[1];
                 const file = proofFiles[kind];
                 return (
-                  <div key={kind} className="row between" style={{ gap: '.5rem', borderBottom: '1px solid #eef2f6', padding: '.35rem 0' }}>
-                    <div className="small" style={{ minWidth: 0 }}>
-                      <strong>{label}</strong>
-                      <div className="muted" style={{ overflowWrap: 'anywhere' }}>{file ? file.name : 'Not added'}</div>
-                    </div>
-                    <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
-                      <label className="btn small" style={{ marginBottom: 0 }}>
+                  <OwnershipDocument key={kind} kind={kind} status={file ? 'Ready to upload' : 'Not uploaded'} filename={file?.name}>
+                      <label className="ownership-upload">
+                        <OwnershipIcon kind="upload" />
                         {file ? 'Replace' : 'Upload'}
                         <input
                           className="sr"
+                          aria-label={`${file ? 'Replace' : 'Upload'} ${label}`}
                           type="file"
                           accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
                           disabled={!!busy}
@@ -1366,7 +1361,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                       {file && (
                         <button
                           type="button"
-                          className="btn small"
+                          className="ownership-remove"
                           aria-label={`Remove ${label}`}
                           disabled={!!busy}
                           onClick={() => setProofFiles((current) => {
@@ -1375,14 +1370,12 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                             return next;
                           })}
                         >
-                          Remove
+                          <OwnershipIcon kind="remove" />
                         </button>
                       )}
-                    </div>
-                  </div>
+                  </OwnershipDocument>
                 );
-              })}
-            </section>
+              }} />
           </>
         )}
         {err && <div className="field-error" role="alert">{err}</div>}
@@ -1411,46 +1404,27 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             <p className="hint">{m.status === 'live' ? 'Photos approved by RIGR are permanent. New photos go for review and can be removed until approved.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>
 
-          <section className="card stack">
-            <h2>Proof of ownership</h2>
-            <p className="hint">PDF, JPG, PNG, or WebP. Maximum 5 MB per document.</p>
-            {err && <div className="field-error" role="alert">{err}</div>}
-            <p className="small muted" style={{ marginBottom: 0 }}>Upload either one RC, or both the insurance copy and purchase invoice. All three documents are not required.</p>
-            <div className="small" style={{ color: 'var(--navy)', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '.55rem .7rem' }}>
-              <strong>Accepted combinations:</strong> RC alone <span className="muted">or</span> Insurance + Invoice
-            </div>
-            {OWNERSHIP_DOCUMENTS.map(([k, label]) => {
+          <OwnershipProof error={err} renderDocument={(k) => {
+              const label = OWNERSHIP_DOCUMENTS.find(([key]) => key === k)[1];
               const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const pending = proofs.filter((x) => x.kind === `${k}_pending`).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const replacement = proofFiles[k];
               const fname = p?.original_name || p?.path?.split('/').pop() || '';
 
   return (
-                <div key={k} className="stack" style={{ gap: '.4rem', padding: '.6rem 0', borderBottom: k === 'invoice' ? 'none' : '1px solid #eef2f6' }}>
-                  <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--navy)' }}>{label}</div>
-                  <div className="row between" style={{ gap: '.5rem' }}>
-                    <div className="small" style={{ minWidth: 0, color: p ? 'var(--ok)' : 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {replacement ? `Replacement selected: ${replacement.name}` : pending ? `Uploaded: ${pending.original_name || 'Document'} — awaiting review` : p ? `● ${fname || 'Uploaded'}` : 'Not added'}
-                    </div>
-                    <div className="row" style={{ gap: '.35rem', flex: 'none' }}>
+                <OwnershipDocument key={k} kind={k}
+                  status={replacement ? 'Replacement selected' : pending ? 'Awaiting review' : p ? 'Uploaded' : 'Not uploaded'}
+                  filename={replacement?.name || (pending ? pending.original_name || pending.path?.split('/').pop() : fname)}
+                  badges={<>
                       {p && m.status === 'live' && <span className="chip ok">Locked</span>}
                       {pending && <span className="chip warn">Replacement under review</span>}
-                      <label
-                        className="btn small"
-                        style={{
-                          marginBottom: 0,
-                          minHeight: 34,
-                          padding: '0 .7rem',
-                          fontSize: '.8rem',
-                          borderRadius: 10,
-                          border: '1px solid #d7deea',
-                          background: '#f1f5f9',
-                          color: 'var(--navy)',
-                        }}
-                      >
-                        {busy === k ? '...' : p ? 'Replace' : 'Upload'}
+                  </>}>
+                      <label className="ownership-upload">
+                        <OwnershipIcon kind="upload" />
+                        {busy === k ? 'Uploading…' : p ? 'Replace' : 'Upload'}
                         <input
                           className="sr"
+                          aria-label={`${p ? 'Replace' : 'Upload'} ${label}`}
                           type="file"
                           accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
                           disabled={!!busy}
@@ -1460,40 +1434,37 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                       {replacement ? (
                         <button
                           type="button"
+                          className="ownership-remove"
                           aria-label={`Cancel replacement for ${label}`}
                           disabled={!!busy}
                           onClick={() => clearProofFile(k)}
-                          style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', fontWeight: 700, cursor: 'pointer' }}
                         >
-                          ✕
+                          <OwnershipIcon kind="close" />
                         </button>
                       ) : pending ? (
                         <button
                           type="button"
+                          className="ownership-remove"
                           aria-label={`Remove pending ${label}`}
                           disabled={busy === `${k}_pending`}
                           onClick={() => removeProof(`${k}_pending`)}
-                          style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', fontWeight: 700, cursor: 'pointer' }}
                         >
-                          ✕
+                          <OwnershipIcon kind="remove" />
                         </button>
                       ) : p && m.status !== 'live' && (
                         <button
                           type="button"
+                          className="ownership-remove"
                           aria-label={`Remove ${label}`}
                           disabled={busy === k}
                           onClick={() => removeProof(k)}
-                          style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #fecdd3', background: '#fff1f2', color: '#be123c', fontWeight: 700, cursor: 'pointer' }}
                         >
-                          ✕
+                          <OwnershipIcon kind="remove" />
                         </button>
                       )}
-                    </div>
-                  </div>
-                </div>
+                </OwnershipDocument>
               );
-            })}
-          </section>
+            }} />
 
           <section className="card stack">
             <h2>Go live checklist</h2>
