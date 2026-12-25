@@ -1,0 +1,79 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { t, useLang } from '../lib/i18n.js';
+
+export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange }) {
+  useLang();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const dialog = useRef(null);
+  const trigger = useRef(null);
+  const searchInput = useRef(null);
+  const titleId = useId();
+  const query = search.trim().toLocaleLowerCase();
+  const matches = options.filter(option => `${option} ${t(option)}`.toLocaleLowerCase().includes(query));
+  const close = () => { setOpen(false); setSearch(''); };
+  const choose = option => { onChange(option); close(); };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const element = dialog.current;
+    const previousOverflow = document.body.style.overflow;
+    element.showModal();
+    document.body.style.overflow = 'hidden';
+    searchInput.current?.focus();
+    return () => {
+      element.close();
+      document.body.style.overflow = previousOverflow;
+      trigger.current?.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  const moveFocus = event => {
+    if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (event.target === searchInput.current && !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    const buttons = [...dialog.current.querySelectorAll('[role="option"]')];
+    if (!buttons.length) return;
+    const current = buttons.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : event.key === 'ArrowDown' ? (current + 1) % buttons.length : current < 0 ? buttons.length - 1 : (current - 1 + buttons.length) % buttons.length;
+    event.preventDefault();
+    buttons[next].focus();
+  };
+
+  return <div className="equipment-filter-location">
+    <label htmlFor={id}>{t(label)}</label>
+    <button ref={trigger} id={id} className="machine-owner-trigger" type="button" aria-haspopup="dialog"
+      aria-expanded={open} aria-controls={`${id}-picker`} onClick={() => setOpen(true)}>
+      <span>{t(value || allLabel)}</span>
+      <svg className="machine-owner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    </button>
+    <dialog ref={dialog} id={`${id}-picker`} className="equipment-filter-dialog" aria-labelledby={titleId}
+      onCancel={close} onKeyDown={moveFocus} onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
+      }}>
+      <div className="equipment-filter-handle" aria-hidden="true" />
+      <header className="equipment-filter-heading">
+        <h2 id={titleId}>{t(title)}</h2>
+        <button type="button" className="equipment-filter-close" aria-label={t('Close')} onClick={close}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+        </button>
+      </header>
+      <div className="equipment-filter-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
+        <input ref={searchInput} type="search" aria-label={t(searchLabel)} placeholder={t(searchLabel)}
+          value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" />
+      </div>
+      <div className="equipment-filter-options" role="listbox" aria-label={t(label)}>
+        {(open ? ['', ...matches] : []).map(option => <button key={option} type="button" role="option" aria-selected={option === value}
+          className="equipment-filter-option" onClick={() => choose(option)}>
+          <span>{t(option || allLabel)}</span>
+          {option === value && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}
+        </button>)}
+        {!matches.length && <p className="equipment-filter-empty" role="status">{t(emptyLabel)}</p>}
+      </div>
+    </dialog>
+  </div>;
+}

@@ -1,6 +1,12 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Select location": "स्थान चुनें",
+  "Select machine": "मशीन चुनें",
+  "Search locations": "स्थान खोजें",
+  "Search machines": "मशीन खोजें",
+  "No matching locations.": "कोई स्थान नहीं मिला।",
+  "No matching machines.": "कोई मशीन नहीं मिली।",
   "Previous photo": "पिछली फ़ोटो",
   "Next photo": "अगली फ़ोटो",
   "View machine": "मशीन देखें",

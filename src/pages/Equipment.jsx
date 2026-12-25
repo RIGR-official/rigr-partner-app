@@ -13,6 +13,7 @@ import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, sta
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
+import EquipmentFilter from '../components/EquipmentFilter.jsx';
 import EquipmentPhotoCarousel from '../components/EquipmentPhotoCarousel.jsx';
 import MachinePhotoPreview from '../components/MachinePhotoPreview.jsx';
 import UploadFeedback from '../components/UploadFeedback.jsx';
@@ -107,38 +108,6 @@ export function readiness(m, photos, proofs) {
   };
 }
 
-function EquipmentLocationFilter({ cities, value, onChange }) {
-  const [search, setSearch] = useState('');
-  const [open, setOpen] = useState(false);
-  const trigger = useRef(null);
-  const query = search.trim().toLowerCase();
-  const matches = cities.filter((city) => city.toLowerCase().includes(query));
-  const close = () => { setOpen(false); setSearch(''); };
-  const choose = (city) => { onChange(city); close(); trigger.current?.focus(); };
-
-  return <div className="equipment-filter-location"
-    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
-    onKeyDown={(event) => { if (open && event.key === 'Escape') { close(); trigger.current?.focus(); } }}>
-    <label htmlFor="equipment-city">Location</label>
-    <button ref={trigger} id="equipment-city" className="machine-owner-trigger" type="button"
-      aria-expanded={open} aria-controls="equipment-city-options" onClick={() => open ? close() : setOpen(true)}>
-      <span>{value || 'All locations'}</span>
-      <svg className="machine-owner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-    </button>
-    {open && <div className="machine-owner-menu" id="equipment-city-options">
-      <div className="machine-owner-search-wrap">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
-        <input type="search" aria-label="Search locations" placeholder="Search locations" autoFocus value={search} onChange={(event) => setSearch(event.target.value)} />
-      </div>
-      <div className="machine-owner-options">
-        {!query && <button type="button" className="machine-owner-option" aria-pressed={!value} onClick={() => choose('')}>All locations</button>}
-        {matches.map((city) => <button type="button" key={city} className="machine-owner-option" aria-pressed={city === value} onClick={() => choose(city)}>{city}</button>)}
-        {!matches.length && query && <p className="machine-owner-empty">No matching locations.</p>}
-      </div>
-    </div>}
-  </div>;
-}
-
 // ------------------------------------------------------------------ list
 export default function EquipmentList() {
   useLang();
@@ -160,6 +129,7 @@ export default function EquipmentList() {
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const locations = [...new Set([...INDIAN_CITIES, ...(machines || []).map((machine) => machine.city).filter(Boolean)])].sort();
+  const machineTypes = [...new Set([...EQUIPMENT_TYPES, ...(machines || []).map(machine => machine.type).filter(Boolean)])];
   const sortedMachines = useMemo(() => sortEquipment((machines || []).filter((machine) =>
     (!cityFilter || machine.city === cityFilter) &&
     (!machineFilter || machine.type === machineFilter),
@@ -417,14 +387,10 @@ export default function EquipmentList() {
         </div>
       </div>
       <div className="equipment-filters">
-        <EquipmentLocationFilter cities={locations} value={cityFilter} onChange={setCityFilter} />
-        <div>
-          <label htmlFor="equipment-machine-type">Machine</label>
-          <select id="equipment-machine-type" value={machineFilter} onChange={(event) => setMachineFilter(event.target.value)}>
-            <option value="">All machines</option>
-            {EQUIPMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-          </select>
-        </div>
+        <EquipmentFilter id="equipment-city" label="Location" title="Select location" allLabel="All locations"
+          searchLabel="Search locations" emptyLabel="No matching locations." options={locations} value={cityFilter} onChange={setCityFilter} />
+        <EquipmentFilter id="equipment-machine-type" label="Machine" title="Select machine" allLabel="All machines"
+          searchLabel="Search machines" emptyLabel="No matching machines." options={machineTypes} value={machineFilter} onChange={setMachineFilter} />
       </div>
       {machines.length > 0 && !sortedMachines.length && (
         <div className="card center stack">
