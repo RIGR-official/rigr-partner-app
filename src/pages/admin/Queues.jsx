@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EquipmentForm } from '../Equipment.jsx';
 import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
+import OwnerApprovalList, { OwnerListIcon } from '../../components/admin/OwnerApprovalList.jsx';
+import OwnerDocumentChecks, { OwnerReviewIcon } from '../../components/admin/OwnerDocumentChecks.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
@@ -20,69 +22,6 @@ import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendor
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 
-function DocumentExtractionChecks({ ownerId, documents, onChecked, onViewed }) {
-  const [results, setResults] = useState(null);
-  const [verification, setVerification] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const load = async () => {
-    setBusy(true); setError(''); onChecked(undefined);
-    try {
-      const [extraction, attempts] = await Promise.allSettled([
-        db.from('kyc_document_extractions').select({ eq: { owner_id: ownerId } }),
-        db.from('vendor_review_attempts').select({ columns: 'id,owner_id,submitted_at,verification_report', eq: { owner_id: ownerId }, order: ['submitted_at', false], limit: 1 }),
-      ]);
-      const rows = extraction.status === 'fulfilled' ? extraction.value : [];
-      const pan = rows.find(row => documents.some(doc => doc.kind === 'pan' && doc.id === row.document_id && doc.path === row.source_path));
-      if (pan && attempts.status === 'fulfilled' && attempts.value[0]?.verification_report?.panRead) {
-        const [second] = await db.from('vendor_pan_reads').select({ eq: { owner_id: ownerId, model: pan.model, content_hash: pan.content_hash } });
-        if (second) pan.second = second;
-      }
-      setResults(rows);
-      if (attempts.status === 'fulfilled') onChecked(attempts.value[0]?.id || null);
-      if (attempts.status === 'fulfilled' && attempts.value[0]) onViewed();
-      setVerification(attempts.status === 'fulfilled' ? attempts.value[0]?.verification_report : null);
-      if (extraction.status === 'rejected' || attempts.status === 'rejected') setError('Some checks are unavailable. Review the original documents manually.');
-    }
-    catch { setError('Could not load verification evidence. Retry before deciding.'); }
-    finally { setBusy(false); }
-  };
-  return <div className="stack small">
-    <button type="button" className="btn small" disabled={busy} onClick={load}>{busy ? 'Loading checks…' : 'Verification checks'}</button>
-    {error && <p role="status">{error}</p>}
-    {verification && <div className="card">
-      <strong>{verification.flow === 'gst' ? 'GST application' : 'Non-GST application'}</strong>
-      {verification.reasonCodes?.map(code => <p key={code}><strong>{code.toLowerCase().replaceAll('_', ' ')}</strong></p>)}
-      {verification.panRead && <p>Additional PAN read · {verification.panRead.replaceAll('_', ' ')}</p>}
-      {Object.entries(verification.comparisons || {}).map(([key, value]) =>
-        <p key={key}>{key.replaceAll('_', ' ')} · {value.replaceAll('_', ' ')}</p>)}
-      {verification.previous_issue && <p>Previous correction requested. {verification.previous_issue}</p>}
-      {verification.current_issue && <p>Current review issue. {verification.current_issue}</p>}
-      {Object.entries(verification.checks || {}).map(([key, status]) =>
-        <p key={key}>{key.replaceAll('_', ' ')} · {status.replaceAll('_', ' ')}</p>)}
-    </div>}
-    {results && <>
-      <p className="muted">Extracted text is advisory. It does not verify identity or document authenticity. PAN-holder and trade names may differ.</p>
-      {documents.map(doc => {
-        const result = results.find(row => row.document_id === doc.id && row.source_path === doc.path);
-        return <div key={doc.id} className="card">
-          <strong>{KYC_LABEL[doc.kind] || doc.kind}</strong>
-          {!result ? <p>Not extracted or document replaced — manual review required.</p> : <>
-            <p>{result.extracted.readable ? 'Text extracted' : 'Unreadable'} · Manual review required</p>
-            <p>Extraction · {result.model} {result.cache_hit ? '(cached)' : ''}</p>
-            {result.second?.holder_name && <p>Additional PAN reading · {result.second.holder_name}</p>}
-            {result.extracted.holder_name && <p>Document holder: {result.extracted.holder_name}</p>}
-            {result.extracted.business_name && <p>Business/trade name: {result.extracted.business_name}</p>}
-            {result.extracted.pan && <p>PAN: {result.extracted.pan}</p>}
-            {result.extracted.gstin && <p>GSTIN: {result.extracted.gstin}</p>}
-            {result.extracted.account_number && <p>Bank account ending: {result.extracted.account_number.slice(-4)}</p>}
-            <p>At extraction: {result.checks.issues.length ? result.checks.issues.map(issue => issue.replaceAll('_', ' ')).join('; ') : 'No field differences found'}. Recheck if registration details changed.</p>
-          </>}
-        </div>;
-      })}
-    </>}
-  </div>;
-}
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
 const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
 const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
@@ -162,10 +101,45 @@ const who = (owners, id) => {
 };
 
 // ------------------------------------------------------------------ owners
-export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
+export function Owners({ me, registrationOnly = false, onRegistrationClose, highlightedRequest, onReviewed }) {
   const { rows, error: ownersError, reload } = useRows('profiles', { eq: { status: 'pending' } });
-  const { rows: docs } = useRows('kyc_documents');
+  const { rows: docs, error: documentsError, reload: reloadDocuments } = useRows('kyc_documents', { limit: 1000 });
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
+  const [search, setSearch] = useState('');
+  const [reviewId, setReviewId] = useState(null);
+  const [decisionBusy, setDecisionBusy] = useState('');
+  const [decisionNotice, setDecisionNotice] = useState('');
+  const reviewButtons = useRef(new Map());
+  const lastNotificationOwner = useRef(null);
+  const reviewHeading = useRef(null);
+  const listHeading = useRef(null);
+  const selectedOwner = rows?.find(owner => owner.id === reviewId);
+  useEffect(() => {
+    if (!highlightedRequest) { lastNotificationOwner.current = null; return; }
+    if (lastNotificationOwner.current !== highlightedRequest && rows?.some(owner => owner.id === highlightedRequest)) {
+      lastNotificationOwner.current = highlightedRequest;
+      setInspected(previous => { const next = { ...previous }; delete next[highlightedRequest]; return next; });
+      setSearch(''); setReviewId(highlightedRequest);
+    }
+  }, [highlightedRequest, rows]);
+  useEffect(() => {
+    if (reviewId && rows && !ownersError && !selectedOwner) {
+      setReviewId(null); setDecisionNotice(t('This owner is no longer awaiting review.'));
+    }
+  }, [reviewId, rows, ownersError, selectedOwner]);
+  useEffect(() => {
+    if (!reviewId || !selectedOwner) return;
+    reviewHeading.current?.focus({ preventScroll: true });
+    reviewHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [reviewId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeReview = () => {
+    const previous = reviewId; setReviewId(null);
+    requestAnimationFrame(() => (reviewButtons.current.get(previous) || listHeading.current)?.focus({ preventScroll: true }));
+  };
+  const openReview = ownerId => {
+    setInspected(previous => { const next = { ...previous }; delete next[ownerId]; return next; });
+    setDecisionNotice(''); setReviewId(ownerId);
+  };
   const [availableAliases, setAvailableAliases] = useState([]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [rej, setRej] = useState({});
@@ -204,7 +178,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const finish = async (p, approve) => {
     const reason = (rej[p.id] || '').trim();
     if (deciding.current.has(p.id) || (!approve && !reason)) return;
-    deciding.current.add(p.id);
+    deciding.current.add(p.id); setDecisionBusy(p.id);
     try {
       if (approve && p.business_type && requiresRepresentativeProof(p.business_type, p.representative_role)) {
         if (!await confirmAuthority('Confirm signing authority', 'Confirm that the uploaded proof authorizes this applicant to act for the business.', 'Continue')) return;
@@ -225,9 +199,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       }
       await audit(me, approve ? 'approve_owner' : 'reject_owner', p.id);
       notify(p.id, approve ? 'Your RIGR account is approved. Welcome!' : 'Your RIGR account needs changes. Please open the app.');
-      reload();
+      setReviewId(null); setDecisionNotice(t(approve ? 'Owner approved.' : 'Owner sent back for correction.'));
+      reload(); onReviewed?.();
+      requestAnimationFrame(() => listHeading.current?.focus({ preventScroll: true }));
     } catch (error) { alertError(error.message); }
-    finally { deciding.current.delete(p.id); }
+    finally { deciding.current.delete(p.id); setDecisionBusy(''); }
   };
   const addVendor = async (e) => {
     e.preventDefault();
@@ -348,39 +324,83 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   if (registrationOnly) return registrationSheet;
   if (!rows && !ownersError) return <Spinner />;
   return (
-    <div className="stack">{dlg}{authorityConfirmation}
-      <div className="row between" style={{ alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
-        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: 'var(--text-section)' }}>{t('Owner approvals')}</h1>
-        {['admin', 'super_admin'].includes(me.role) && (
-          <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>
-        )}
-      </div>
-      {addOk && <div className="alert-ok small">{addOk}</div>}
+    <div className="stack owner-approvals-workspace">{dlg}{authorityConfirmation}
+      {selectedOwner ? <div className="owner-review-heading" ref={reviewHeading} tabIndex={-1} aria-label={t('Owner review')}>
+        <BackBtn onClick={closeReview} disabled={!!decisionBusy} label="Owner approvals" />
+      </div> : <div className="owner-approvals-toolbar">
+        <h2 ref={listHeading} tabIndex={-1}>{t('Owner approvals')} <span className="owner-count" data-no-translate>{rows?.length ?? '…'}</span></h2>
+        <label className="owner-search"><OwnerListIcon kind="search" /><input type="search" aria-label={t('Search owners')} placeholder={t('Search owners')}
+          value={search} onChange={event => setSearch(event.target.value)} /></label>
+        {['admin', 'super_admin'].includes(me.role) && <button type="button" className="btn primary owner-new-registration"
+          onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>}
+      </div>}
+      {addOk && <div className="alert-ok small" role="status">{addOk}</div>}
+      {decisionNotice && <div className="alert-ok small" role="status">{decisionNotice}</div>}
       {registrationSheet}
+      {documentsError && !selectedOwner && <div className="owner-data-warning" role="status">{t('Document status is unavailable. Open Review to check this owner.')} <button type="button" className="btn small" onClick={reloadDocuments}>{t('Retry documents')}</button></div>}
       {ownersError && <div className="field-error" role="alert">Could not load pending registrations. <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
-      {rows?.length === 0 && !ownersError ? <Empty /> : rows?.map((p) => {
-        const pan = validPan(p.pan);
-        const hasGstin = Boolean(String(p.gstin || '').trim());
-        const g = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
-        const mine = (docs || []).filter((d) => d.owner_id === p.id);
-        const businessType = businessKyc[p.business_type];
-        const authorityRequired = !!businessType && requiresRepresentativeProof(p.business_type, p.representative_role);
-        const authority = mine.find(doc => doc.kind === 'authority');
-        return (
-          <article data-notification-ref={p.id} key={p.id} className="card stack">
-            <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
-            <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
-            <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
-            {businessType && <p className="small">{businessType.label} · {p.representative_name} · {p.representative_role === 'principal' ? businessType.role : 'Authorized representative'}</p>}
-            {authorityRequired && <div className="row wrap-r small"><button type="button" className="btn small" disabled={!authority} onClick={() => openDoc('owner-docs', authority.path)}>Signing authority proof</button><span>{businessType.proof}</span></div>}
-            <DocumentExtractionChecks key={p.registration_attempts} onViewed={() => audit(me, 'view_verification_checks', p.id)} onChecked={id => setInspected(old => ({ ...old, [p.id]: id }))} ownerId={p.id} documents={mine.filter(doc => doc.kind !== 'authority')} />
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => finish(p, true)}>Approve</button>
-              <input aria-label="Reason" maxLength={500} placeholder="Review note or reason for correction" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
-              <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>Send back</button></div>
-          </article>
-        );
-      })}
+      {!selectedOwner && !ownersError && <OwnerApprovalList owners={rows || []} documents={docs} documentsError={documentsError}
+        search={search} onSearch={setSearch} onReview={openReview} reviewButtons={reviewButtons} highlightedRequest={highlightedRequest} />}
+      {selectedOwner && <OwnerReviewCard key={selectedOwner.id} p={selectedOwner} alias={alias} me={me}
+        rej={rej} setRej={setRej} setInspected={setInspected} finish={finish} openDoc={openDoc} decisionBusy={decisionBusy === selectedOwner.id} />}
+
     </div>
+  );
+}
+
+function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, openDoc, decisionBusy }) {
+  useLang();
+  const { rows: docs, error: docsError, reload: reloadDocs } = useRows('kyc_documents', { eq: { owner_id: p.id } });
+  const pan = validPan(p.pan);
+  const hasGstin = Boolean(String(p.gstin || '').trim());
+  const gstError = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
+  const mine = docs || [];
+  const businessType = businessKyc[p.business_type];
+  const authorityRequired = requiresRepresentativeProof(p.business_type, p.representative_role);
+  const required = requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired);
+  const kinds = ['pan', 'gst', 'cheque', 'address', 'authority'].filter(kind => required.includes(kind) || mine.some(doc => doc.kind === kind) || (kind === 'authority' && authorityRequired));
+  const canApprove = !!docs && !docsError && pan && !gstError && required.every(kind => mine.some(doc => doc.kind === kind));
+  const assignedAlias = alias?.find(item => item.id === p.alias_id)?.alias;
+  const noteId = 'owner-review-note-' + p.id;
+  return (
+    <article data-notification-ref={p.id} className="owner-review-card owner-review-surface">
+      <header className="owner-review-identity">
+        <div><h2 data-no-translate>{p.business_name || t('Name not provided')}</h2>
+          <p><span data-no-translate>{p.city || t('Not provided')}</span>{businessType && <> · {t(businessType.label)}</>}</p>
+        </div>
+        <span className="owner-status is-pending">{t('Pending review')}</span>
+      </header>
+      <dl className="owner-identity-values">
+        <div><dt>{t('Applicant')}</dt><dd data-no-translate>{p.representative_name || t('Not provided')}</dd></div>
+        <div><dt>{t('PAN')}</dt><dd><span data-no-translate>{p.pan || t('Not provided')}</span><span className={`owner-status ${pan ? 'is-neutral' : 'is-missing'}`}>{t(pan ? 'Format valid' : 'Check PAN format')}</span></dd></div>
+        <div><dt>{t('GST')}</dt><dd><span data-no-translate>{p.gstin || t(mine.some(doc => doc.kind === 'gst') ? 'Not provided' : 'Not registered')}</span>{hasGstin && <span className={`owner-status ${gstError ? 'is-missing' : 'is-neutral'}`}>{t(gstError ? 'Check GST details' : 'Format valid')}</span>}</dd></div>
+      </dl>
+      {gstError && <p className="owner-format-warning" role="status">{gstError}</p>}
+      <details className="owner-contact-details"><summary>{t('Contact and applicant details')}<OwnerReviewIcon kind="chevron" /></summary>
+        <dl className="owner-read-values">
+          <div><dt>{t('Phone')}</dt><dd data-no-translate>{p.mobile || p.contact_mobile || t('Not provided')}</dd></div>
+          <div><dt>{t('Community name')}</dt><dd data-no-translate>{assignedAlias || t(p.alias_id ? 'Unavailable' : 'Not assigned')}</dd></div>
+          {p.email && <div><dt>{t('Email')}</dt><dd data-no-translate>{p.email}</dd></div>}
+          {businessType && <div><dt>{t('Applicant role')}</dt><dd>{t(p.representative_role === 'principal' ? businessType.role : 'Authorized representative')}</dd></div>}
+        </dl>
+      </details>
+      {docsError && <div className="field-error" role="alert">{t('Could not load owner documents.')} <button type="button" className="btn small" onClick={reloadDocs}>{t('Retry')}</button></div>}
+      {!docs && !docsError && <p className="small" role="status">{t('Loading documents…')}</p>}
+      <div className="owner-review-layout">
+        <OwnerDocumentChecks key={p.registration_attempts} ownerId={p.id} documents={mine} kinds={kinds} documentsLoading={!docs && !docsError} documentsError={docsError}
+          onChecked={id => setInspected(previous => ({ ...previous, [p.id]: id }))} onViewed={() => audit(me, 'view_verification_checks', p.id)} onOpen={openDoc} disabled={decisionBusy} />
+        <section className="owner-review-decision" aria-labelledby={'decision-heading-' + p.id}>
+          <h3 id={'decision-heading-' + p.id}>{t('Your decision')}</h3>
+          <label htmlFor={noteId}>{t('Review note')}</label>
+          <textarea id={noteId} maxLength={500} rows={4} disabled={decisionBusy} aria-describedby={noteId + '-help'} placeholder={t('Add a note or explain the correction')}
+            value={rej[p.id] || ''} onChange={event => setRej(previous => ({ ...previous, [p.id]: event.target.value }))} />
+          <p id={noteId + '-help'} className="owner-decision-help">{t('Required when sending back.')}</p>
+          <button type="button" className="btn primary" disabled={decisionBusy || !canApprove} onClick={() => finish(p, true)}>{t('Approve')}</button>
+          <button type="button" className="btn" disabled={decisionBusy || !(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>{t('Send back')}</button>
+          {decisionBusy && <p role="status">{t('Saving decision…')}</p>}
+        </section>
+      </div>
+    </article>
   );
 }
 
