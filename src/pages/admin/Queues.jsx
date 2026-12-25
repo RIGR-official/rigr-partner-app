@@ -1424,9 +1424,11 @@ export function Users({ me }) {
   const profileById = useMemo(() => new Map((profiles || []).map((profile) => [profile.id, profile])), [profiles]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [selected, setSelected] = useState(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [roleMenu, setRoleMenu] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [staffFilter, setStaffFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState(null);
   const [confirm, confirmEl] = useConfirm();
 
@@ -1448,12 +1450,19 @@ export function Users({ me }) {
   const adminCount = groupedProfiles.filter((p) => ['super_admin', 'admin'].includes(p.role)).length;
   const rejectedCount = groupedProfiles.filter((p) => p.status === 'rejected').length;
   const vendorCount = groupedProfiles.filter((p) => !['super_admin', 'admin'].includes(p.role) && p.status !== 'rejected').length;
+  const q = searchQuery.trim().toLowerCase();
   const visibleProfiles = groupedProfiles.filter((p) => {
-    if (staffFilter === 'admins') return ['super_admin', 'admin'].includes(p.role);
-    if (staffFilter === 'rejected') return p.status === 'rejected';
-    if (staffFilter === 'vendors') return !['super_admin', 'admin'].includes(p.role);
+    if (staffFilter === 'admins' && !['super_admin', 'admin'].includes(p.role)) return false;
+    if (staffFilter === 'rejected' && p.status !== 'rejected') return false;
+    if (staffFilter === 'vendors' && ['super_admin', 'admin'].includes(p.role)) return false;
+    if (q) {
+      const hay = [p.business_name, p.mobile, p.contact_mobile, p.email, p.city, p.pan, p.gstin]
+        .filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
+
   const removeUser = async (p) => {
     if (removalInFlight.current) return;
     const label = p.business_name || p.mobile || p.email || 'User';
@@ -1463,10 +1472,9 @@ export function Users({ me }) {
     setRemovingId(p.id);
     try {
       await db.callFn('remove-user', { user_id: p.id });
-      // The endpoint already audits the removal. Update the confirmed local
-      // list immediately, even if a background refresh is slow or fails.
       setRemovedIds((current) => new Set([...current, p.id]));
       setSelected(null);
+      setMobileDetailOpen(false);
       setRoleMenu(null);
       setEditing((current) => current?.id === p.id ? null : current);
       void reloadProfiles();
@@ -1478,9 +1486,140 @@ export function Users({ me }) {
       setRemovingId(null);
     }
   };
+
   const activeRoleUser = roleMenu ? profiles?.find((p) => p.id === roleMenu) : null;
+  const selectedKey = selected && visibleProfiles.some((p, i) => (p.id || `u-${i}`) === selected)
+    ? selected
+    : (visibleProfiles[0] ? (visibleProfiles[0].id || 'u-0') : null);
+  const selectedProfile = selectedKey
+    ? visibleProfiles.find((p, i) => (p.id || `u-${i}`) === selectedKey) || null
+    : null;
+
+  const selectMember = (rowKey) => {
+    setSelected(rowKey);
+    setMobileDetailOpen(true);
+    reloadProfiles();
+    reloadDocs();
+  };
+
+  const renderRoleBadge = (p, rowKey) => {
+    const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
+    const roleLabel = curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor';
+    return (
+      <button
+        type="button"
+        className={`staff-role-pill is-${curRole}`}
+        aria-expanded={roleMenu === rowKey}
+        onClick={(e) => { e.stopPropagation(); setRoleMenu(roleMenu === rowKey ? null : rowKey); }}
+      >
+        <span>{roleLabel}</span>
+        <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+      </button>
+    );
+  };
+
+  const renderStatusBadge = (status) => {
+    const state = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'pending';
+    const label = state === 'approved' ? 'Approved' : state === 'rejected' ? 'Rejected' : 'Pending';
+    return (
+      <span className={`staff-status-badge is-${state}`}>
+        <span className="staff-status-dot" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    );
+  };
+
+  const renderDetailPanel = (p, rowKey) => {
+    if (!p) {
+      return (
+        <aside className="staff-detail-panel is-empty" aria-label="Member details">
+          <p className="muted small">Select a member to view contact details, access level, and KYC documents.</p>
+        </aside>
+      );
+    }
+    const label = p.business_name || p.mobile || p.email || 'User';
+    const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
+    const registrationAttempts = Number(p.registration_attempts || 0) || (['pending', 'approved', 'rejected'].includes(p.status) && ['owner', 'vendor'].includes(p.role) && !p.created_by ? 1 : 0);
+    return (
+      <aside className="staff-detail-panel" aria-label={`Details for ${label}`}>
+        <div className="staff-detail-head">
+          <div className="staff-detail-identity">
+            <span className="staff-avatar is-lg" aria-hidden="true">{String(label).slice(0, 2).toUpperCase()}</span>
+            <div className="staff-detail-title-wrap">
+              <h2>{label}</h2>
+              <div className="staff-detail-badges">
+                {renderStatusBadge(p.status)}
+                {renderRoleBadge(p, rowKey)}
+              </div>
+            </div>
+          </div>
+          <button type="button" className="staff-detail-close" onClick={() => setMobileDetailOpen(false)} aria-label="Back to staff list">×</button>
+        </div>
+
+        <dl className="staff-meta-grid">
+          <div><dt>Mobile</dt><dd className="tabular">{p.mobile || p.contact_mobile || '—'}</dd></div>
+          <div><dt>City</dt><dd>{p.city || '—'}</dd></div>
+          <div className="is-full"><dt>Email</dt><dd>{p.email ? String(p.email).toLowerCase() : '—'}</dd></div>
+          <div><dt>PAN</dt><dd className="tabular">{p.pan || '—'}</dd></div>
+          <div><dt>GST</dt><dd className="tabular">{p.gstin || '—'}</dd></div>
+          <div><dt>Joined</dt><dd className="tabular">{fmtDate(p.created_at)}</dd></div>
+          <div><dt>Attempts</dt><dd className="tabular">{registrationAttempts}</dd></div>
+          {p.created_by && (
+            <div className="is-full">
+              <dt>Added by RIGR</dt>
+              <dd>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${profileById.get(p.created_by).mobile}` : ''}</dd>
+            </div>
+          )}
+          {p.reviewed_by && (
+            <div className="is-full">
+              <dt>Reviewed by</dt>
+              <dd>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${profileById.get(p.reviewed_by).mobile}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</dd>
+            </div>
+          )}
+        </dl>
+
+        {p.status === 'rejected' && (
+          <div className="staff-detail-rejection" role="note">
+            <strong>{p.rejection_source === 'ai' ? 'AI verification' : p.rejection_source === 'admin' ? 'Admin review' : 'Rejection reason'}:</strong>{' '}
+            {p.reject_reason || 'Reason not provided'}
+          </div>
+        )}
+
+        <div className="staff-detail-docs">
+          <h3>KYC Documents</h3>
+          <div className="staff-docs-list">
+            {Object.entries(KYC_LABEL).map(([kind, docLabel]) => {
+              const doc = userDocs.find((item) => item.kind === kind);
+              return (
+                <div key={kind} className="staff-document-row">
+                  <span>{docLabel}</span>
+                  {doc ? (
+                    <button type="button" className="btn small staff-doc-view-btn" onClick={() => openDoc('owner-docs', doc.path)}>View</button>
+                  ) : (
+                    <span className="staff-doc-missing">Missing</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {me.role === 'super_admin' && p.id !== me.id && (
+          <div className="staff-detail-actions">
+            {['owner', 'vendor'].includes(p.role) && (
+              <button type="button" className="btn primary small" onClick={() => setEditing(p)}>Edit vendor</button>
+            )}
+            <button type="button" className="staff-remove-link" disabled={!!removingId} onClick={() => removeUser(p)}>
+              {removingId === p.id ? 'Removing…' : 'Remove'}
+            </button>
+          </div>
+        )}
+      </aside>
+    );
+  };
+
   return (
-    <div className="stack">
+    <div className="staff-workspace">
       {confirmEl}{dlg}
       {editing && <EditVendorSheet me={me} profile={editing} documents={(docs || []).filter((doc) => doc.owner_id === editing.id)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reloadProfiles(); reloadDocs(); }} />}
       {activeRoleUser && (
@@ -1503,105 +1642,155 @@ export function Users({ me }) {
           </div>
         </Sheet>
       )}
+
       <div className="staff-page-heading">
-        <div><h1>{showSettings ? 'Staff Settings' : 'Staff'}</h1></div>
-        {showSettings ? <BackBtn onClick={() => setShowSettings(false)} label="Back to Staff" /> : (
-          <button type="button" className="btn small" onClick={() => setShowSettings(true)}>
-            <span className="staff-settings-icon">⚙</span> Settings
+        <div>
+          <h1>{showSettings ? 'Staff Settings' : 'Staff'}</h1>
+          {!showSettings && <p className="staff-page-subtitle">Manage admins, vendors, access levels, and KYC records</p>}
+        </div>
+        {showSettings ? (
+          <BackBtn onClick={() => setShowSettings(false)} label="Back to Staff" />
+        ) : (
+          <button type="button" className="btn small staff-settings-btn" onClick={() => setShowSettings(true)}>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+            <span>Settings</span>
           </button>
         )}
       </div>
-      {!showSettings && <div className="staff-stats" aria-label="Staff totals">
-        <button type="button" className={`staff-stat staff-stat-total ${staffFilter === 'all' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('all')} aria-pressed={staffFilter === 'all'}>
-          <span>Total Staff</span>
-          <span className="staff-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3" /><path d="M3.5 19c.5-3 2.4-4.5 5.5-4.5s5 1.5 5.5 4.5" /><path d="M16 11a2.5 2.5 0 1 0 0-5M18 14.5c1.8.4 2.7 1.6 3 3.5" /></svg></span>
-          <strong>{profiles.length}</strong>
-        </button>
-        <div className="staff-stat-stack">
-          <button type="button" className={`staff-stat admins ${staffFilter === 'admins' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('admins')} aria-pressed={staffFilter === 'admins'}>
-            <span>Admins</span><strong>{adminCount}</strong>
-          </button>
-          <button type="button" className={`staff-stat vendor ${staffFilter === 'vendors' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('vendors')} aria-pressed={staffFilter === 'vendors'}>
-            <span>Vendor</span><strong>{vendorCount}</strong>
-          </button>
-          <button type="button" className={`staff-stat rejected ${staffFilter === 'rejected' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('rejected')} aria-pressed={staffFilter === 'rejected'}>
-            <span>Rejected</span><strong>{rejectedCount}</strong>
-          </button>
-        </div>
-      </div>}
-      <div key={showSettings ? 'settings' : 'staff'} className="tw-node stack staff-list">
-        {showSettings ? <Settings me={me} onlyParking={false} /> : visibleProfiles.map((p, idx) => {
-        const rowKey = p.id || `u-${idx}`;
-        const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
-        const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
-        const open = selected === rowKey;
-        const registrationAttempts = Number(p.registration_attempts || 0) || (['pending', 'approved', 'rejected'].includes(p.status) && ['owner', 'vendor'].includes(p.role) && !p.created_by ? 1 : 0);
-        const roleColors = curRole === 'super_admin'
-          ? { bg: '#fff7ed', fg: '#17345f', bd: '#fed7aa' }
-          : curRole === 'admin'
-            ? { bg: '#f1f5f9', fg: '#17345f', bd: '#dbe3ed' }
-            : { bg: '#f1f5f9', fg: '#17345f', bd: '#dbe3ed' };
-        const label = p.business_name || p.mobile || p.email || 'User';
-        return (
-          <React.Fragment key={rowKey}>
-          <div className="card stack staff-member-card" style={{ gap: '.65rem', borderRadius: 16, padding: '.9rem', boxShadow: '0 4px 14px rgba(13,27,46,0.05)', overflow: 'visible', position: 'relative', zIndex: roleMenu === rowKey ? 20 : 1 }}>
-            <div className="staff-member-top">
+
+      {showSettings ? (
+        <div key="settings" className="tw-node stack staff-settings-wrap"><Settings me={me} onlyParking={false} /></div>
+      ) : (
+        <>
+          <div className="staff-kpi-strip" role="group" aria-label="Filter staff by group">
+            {[
+              ['all', 'Total Staff', profiles.length],
+              ['admins', 'Admins', adminCount],
+              ['vendors', 'Vendors', vendorCount],
+              ['rejected', 'Rejected', rejectedCount],
+            ].map(([key, label, count]) => (
               <button
+                key={key}
                 type="button"
-                className="linkbtn grow"
-                style={{ textAlign: 'left', padding: 0, textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: '.65rem' }}
-                onClick={() => { const next = open ? null : rowKey; setSelected(next); if (next !== null) { reloadProfiles(); reloadDocs(); } }}
+                className={`staff-kpi-card ${staffFilter === key ? 'is-selected' : ''}`}
+                aria-pressed={staffFilter === key}
+                onClick={() => { setStaffFilter(key); setMobileDetailOpen(false); }}
               >
-                <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', flexShrink: 0 }}>
-                  {String(label).slice(0, 2).toUpperCase()}
-                </span>
-                <span className="staff-member-info">
-                  <strong style={{ display: 'block', color: 'var(--navy)' }}>{label}</strong>
-                  <span className="staff-contact-chips">
-                    {(p.mobile || p.contact_mobile) && <span className="staff-contact-chip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6.6 3.5 9.2 3l2.1 5-2.1 1.7a15.2 15.2 0 0 0 5.1 5.1l1.7-2.1 5 2.1-.5 2.6c-.2 1-1.1 1.7-2.1 1.7A15.5 15.5 0 0 1 4.9 5.6c0-1 .7-1.9 1.7-2.1Z" /></svg>{p.mobile || p.contact_mobile}</span>}
-                    {p.email && <span className="staff-contact-chip"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></svg>{String(p.email).toLowerCase()}</span>}
-                  </span>
-                </span>
+                <span className="staff-kpi-label">{label}</span>
+                <strong className="staff-kpi-value tabular">{count}</strong>
               </button>
-              <div className="staff-member-actions">
-                <span className={`staff-status-badge ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-rejected' : 'is-pending'}`}>{p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending'}</span>
-              </div>
-            </div>
-            <div className="staff-access-row">
-              <span>Access level</span>
-              <span className="staff-access-actions">
-                {me.role === 'super_admin' && p.id !== me.id && <>{['owner', 'vendor'].includes(p.role) && <button type="button" className="staff-edit-member" onClick={() => setEditing(p)}>Edit</button>}<button type="button" className="staff-remove-member" disabled={!!removingId} onClick={() => removeUser(p)}>{removingId === p.id ? 'Removing…' : 'Remove'}</button></>}
-                <button type="button" className="staff-role-pill" aria-expanded={roleMenu === rowKey} onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}>
-                  <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
-                  <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-                </button>
-              </span>
-            </div>
-            {open && (
-              <div className="staff-details-grid small">
-                <div><span className="muted">Business:</span> <b>{p.business_name || '—'}</b></div>
-                <div><span className="muted">Mobile:</span> <b>{p.mobile || '—'}</b></div>
-                <div><span className="muted">Email:</span> <b>{p.email ? String(p.email).toLowerCase() : '—'}</b></div>
-                <div><span className="muted">City:</span> <b>{p.city || '—'}</b></div>
-                <div><span className="muted">PAN:</span> <b>{p.pan || '—'}</b></div>
-                <div><span className="muted">GST:</span> <b>{p.gstin || '—'}</b></div>
-                <div><span className="muted">Status:</span> <b>{p.status || '—'}</b></div>
-                <div><span className="muted">Joined:</span> <b>{fmtDate(p.created_at)}</b></div>
-                <div><span className="muted">Registration attempts:</span> <b>{registrationAttempts}</b></div>
-                {p.status === 'rejected' && <div className="staff-rejection-reason"><span className="muted">Rejection reason:</span> <b>{p.rejection_source === 'ai' ? 'AI verification: ' : p.rejection_source === 'admin' ? 'Admin review: ' : ''}{p.reject_reason || 'Reason not provided'}</b></div>}
-                {p.created_by && <div><span className="muted">Added by RIGR:</span> <b>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${profileById.get(p.created_by).mobile}` : ''}</b></div>}
-                {p.reviewed_by && <div><span className="muted">Reviewed by:</span> <b>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${profileById.get(p.reviewed_by).mobile}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</b></div>}
-                {userDocs.length > 0 && <div className="staff-document-buttons">{Object.entries(KYC_LABEL).map(([kind, label]) => {
-                  const doc = userDocs.find((item) => item.kind === kind);
-                  return <div key={kind} className="staff-document-row"><strong>{label}</strong><button type="button" className="btn small" disabled={!doc} onClick={() => doc && openDoc('owner-docs', doc.path)}>{doc ? 'View' : 'Missing'}</button></div>;
-                })}</div>}
-              </div>
-            )}
+            ))}
           </div>
-          </React.Fragment>
-        );
-      })}
-      </div>
+
+          <div className={`staff-master-detail ${mobileDetailOpen ? 'is-mobile-detail' : ''}`}>
+            <section className="staff-directory-panel" aria-label="Staff directory">
+              <div className="staff-toolbar">
+                <label className="staff-search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search name, mobile, email, GST…"
+                    aria-label="Search staff members"
+                  />
+                </label>
+                <span className="staff-result-count tabular">{visibleProfiles.length} shown</span>
+              </div>
+
+              {visibleProfiles.length === 0 ? (
+                <div className="staff-empty-state">
+                  <strong>No matching members</strong>
+                  <span>{searchQuery ? 'Try clearing your search or choosing another filter.' : 'No members match the selected filter.'}</span>
+                  {(searchQuery || staffFilter !== 'all') && (
+                    <button type="button" className="btn small" onClick={() => { setSearchQuery(''); setStaffFilter('all'); }}>Reset filters</button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Desktop scannable table */}
+                  <div className="staff-table-wrap">
+                    <table className="staff-table">
+                      <thead>
+                        <tr>
+                          <th>Member</th>
+                          <th>Role</th>
+                          <th>Status</th>
+                          <th>Joined</th>
+                          <th className="is-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleProfiles.map((p, idx) => {
+                          const rowKey = p.id || `u-${idx}`;
+                          const label = p.business_name || p.mobile || p.email || 'User';
+                          const isSelected = rowKey === selectedKey;
+                          const contactLine = [p.mobile || p.contact_mobile, p.email ? String(p.email).toLowerCase() : ''].filter(Boolean).join(' · ');
+                          return (
+                            <tr
+                              key={rowKey}
+                              className={isSelected ? 'is-selected' : ''}
+                              onClick={() => selectMember(rowKey)}
+                            >
+                              <td>
+                                <div className="staff-cell-member">
+                                  <span className="staff-avatar" aria-hidden="true">{String(label).slice(0, 2).toUpperCase()}</span>
+                                  <div className="staff-cell-text">
+                                    <strong>{label}</strong>
+                                    {contactLine && <span>{contactLine}</span>}
+                                  </div>
+                                </div>
+                              </td>
+                              <td>{renderRoleBadge(p, rowKey)}</td>
+                              <td>{renderStatusBadge(p.status)}</td>
+                              <td className="tabular staff-cell-date">{fmtDate(p.created_at)}</td>
+                              <td className="is-right">
+                                <button type="button" className="staff-row-view-btn" onClick={(e) => { e.stopPropagation(); selectMember(rowKey); }}>View</button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile unified hairline list */}
+                  <div className="staff-mobile-list">
+                    {visibleProfiles.map((p, idx) => {
+                      const rowKey = p.id || `u-${idx}`;
+                      const label = p.business_name || p.mobile || p.email || 'User';
+                      return (
+                        <button
+                          key={rowKey}
+                          type="button"
+                          className="staff-mobile-row"
+                          onClick={() => selectMember(rowKey)}
+                        >
+                          <span className="staff-avatar" aria-hidden="true">{String(label).slice(0, 2).toUpperCase()}</span>
+                          <span className="staff-mobile-row-body">
+                            <strong>{label}</strong>
+                            {(p.mobile || p.contact_mobile) && <span className="staff-mobile-phone tabular">{p.mobile || p.contact_mobile}</span>}
+                            <span className="staff-mobile-badges">
+                              {renderStatusBadge(p.status)}
+                              <span className="staff-mobile-role-text">{(p.role === 'owner' ? 'vendor' : (p.role || 'vendor')) === 'super_admin' ? 'Super Admin' : (p.role === 'admin' ? 'Admin' : 'Vendor')}</span>
+                            </span>
+                          </span>
+                          <span className="staff-mobile-chevron" aria-hidden="true">›</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </section>
+
+            <div className="staff-detail-column">
+              <button type="button" className="staff-mobile-back" onClick={() => setMobileDetailOpen(false)}>← Back to Staff</button>
+              {renderDetailPanel(selectedProfile, selectedKey)}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
