@@ -7379,3 +7379,4 @@ h4 {
 .request-problem { order: 1; color: var(--navy); font-size: var(--text-label); font-weight: var(--font-medium); }
 .machine-custom-city { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr); grid-column: 1 / -1; align-items: center; gap: .25rem .75rem; margin-top: .625rem; min-width: 0; }
 .machine-custom-city > input { width: 100%; }
+.session-recovery-notice { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem; padding: .5rem .75rem; background: #fff3cd; color: #795200; font-size: var(--text-label); line-height: 1.5; }

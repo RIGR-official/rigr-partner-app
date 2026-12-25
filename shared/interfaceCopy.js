@@ -1,6 +1,11 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Session verification is unavailable until the session database update is applied.": "सेशन डेटाबेस अपडेट लागू होने तक लॉगिन की जाँच उपलब्ध नहीं है।",
+  "Retry session check": "लॉगिन फिर से जाँचें",
+  "Connection interrupted. Your login is kept.": "कनेक्शन टूट गया है। आपका लॉगिन सुरक्षित है।",
+  "Could not reconnect. Your login has been kept. Please retry when connected.": "कनेक्ट नहीं हो पाया। आपका लॉगिन सुरक्षित है। इंटरनेट आने पर फिर कोशिश करें।",
+  "Reconnect to continue": "जारी रखने के लिए फिर कनेक्ट करें",
   "Enter the actual city name.": "शहर का वास्तविक नाम लिखें।",
   "Enter the city name.": "शहर का नाम लिखें।",
   "Enter city name": "शहर का नाम लिखें",
