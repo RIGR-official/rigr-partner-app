@@ -1,6 +1,21 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Select location": "स्थान चुनें",
+  "Select machine": "मशीन चुनें",
+  "Search locations": "स्थान खोजें",
+  "Search machines": "मशीन खोजें",
+  "No matching locations.": "कोई स्थान नहीं मिला।",
+  "No matching machines.": "कोई मशीन नहीं मिली।",
+  "Previous photo": "पिछली फ़ोटो",
+  "Next photo": "अगली फ़ोटो",
+  "View machine": "मशीन देखें",
+  'Selected · Not saved': 'चुन ली गई · अभी सेव नहीं हुई',
+  "Session verification is unavailable until the session database update is applied.": "सेशन डेटाबेस अपडेट लागू होने तक लॉगिन की जाँच उपलब्ध नहीं है।",
+  "Retry session check": "लॉगिन फिर से जाँचें",
+  "Connection interrupted. Your login is kept.": "कनेक्शन टूट गया है। आपका लॉगिन सुरक्षित है।",
+  "Could not reconnect. Your login has been kept. Please retry when connected.": "कनेक्ट नहीं हो पाया। आपका लॉगिन सुरक्षित है। इंटरनेट आने पर फिर कोशिश करें।",
+  "Reconnect to continue": "जारी रखने के लिए फिर कनेक्ट करें",
   "Enter the actual city name.": "शहर का वास्तविक नाम लिखें।",
   "Enter the city name.": "शहर का नाम लिखें।",
   "Enter city name": "शहर का नाम लिखें",
@@ -17,6 +32,7 @@ export const INTERFACE_COPY = {
   'Pending Review': 'समीक्षा बाकी है',
   'Your company': 'आपकी कंपनी',
   'Latest': 'सबसे नया',
+  'Oldest': 'सबसे पुराना',
   'Photos selected': 'फ़ोटो चुन ली गई हैं',
   'Ownership proof selected': 'मालिकाना हक़ का दस्तावेज़ चुन लिया गया है',
   'Selected files upload when you save or send for review.': 'सेव करने या समीक्षा के लिए भेजने पर चुनी हुई फ़ाइलें अपलोड होंगी।',
@@ -164,6 +180,13 @@ export const INTERFACE_COPY = {
   'Message checking is temporarily unavailable. Please try again.': 'अभी मैसेज चेक नहीं हो पाया। कृपया दोबारा कोशिश करें।',
   'This edit cannot be posted.': 'यह बदलाव पोस्ट नहीं किया जा सकता।',
   'Message updated.': 'मैसेज अपडेट हो गया।',
+  'Saved to draft': 'ड्राफ्ट में सेव हो गया',
+  'Waiting to upload': 'अपलोड का इंतज़ार है',
+  'Photos saved to draft. Send for review when ready.': 'फ़ोटो ड्राफ्ट में सेव हो गईं। तैयार होने पर समीक्षा के लिए भेजें।',
+  'Document saved to draft. Send for review when ready.': 'दस्तावेज़ ड्राफ्ट में सेव हो गया। तैयार होने पर समीक्षा के लिए भेजें।',
+  'Uploading in the background. Keep this page open until saved.': 'अपलोड हो रहा है। सेव होने तक यह पेज खुला रखें।',
+  'Wait for the uploads to finish before saving.': 'सेव करने से पहले अपलोड पूरा होने दें।',
+  'Finish or retry the uploads before sending for review.': 'समीक्षा के लिए भेजने से पहले अपलोड पूरा करें या दोबारा कोशिश करें।',
 };
 
 export const INTERFACE_BATCH_SIZE = 24;

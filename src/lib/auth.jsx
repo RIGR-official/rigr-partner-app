@@ -3,89 +3,96 @@ import { db } from './db.js';
 import { STAFF_ROLES } from './staffRoles.js';
 import { AuthContext } from './authContext.js';
 import { getLang, loadInterfaceTranslations, setLang } from './i18n.js';
+import { MAX_SESSION_TIMER_DELAY, isSessionRejection, isTemporarySessionError, sessionIdentity, sessionRequest } from './sessionRecovery.js';
 
 export { useAuth } from './authContext.js';
 
+const emptyAuthState = { loading: false, session: null, profile: null, alias: null, mfa: null };
+
 export function AuthProvider({ children }) {
-  const [state, setState] = useState({ loading: true, session: null, profile: null, alias: null, mfa: null });
+  const [state, setState] = useState({ ...emptyAuthState, loading: true });
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const loadId = useRef(0);
   const verifiedDeadline = useRef(null);
+  const rejectedSession = useRef(null);
+
+  const expire = useCallback(session => {
+    loadId.current++;
+    rejectedSession.current = sessionIdentity(session);
+    verifiedDeadline.current = null;
+    setState(emptyAuthState);
+    void db.auth.expireSession().catch(() => {});
+  }, []);
 
   const load = useCallback(async (recheck = true) => {
     const id = ++loadId.current;
-    const session = await db.auth.getSession().catch(() => null);
-    if (id !== loadId.current) return;
-    if (!session) {
-      verifiedDeadline.current = null;
-      setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
-      return;
-    }
-    let deadline = null;
-    if (db.mode !== 'demo') {
-      try {
-        await db.auth.registerSessionClient();
-        const token = session.access_token;
-        if (!recheck && token && verifiedDeadline.current?.token === token && Date.parse(verifiedDeadline.current.deadline) > Date.now()) {
-          deadline = verifiedDeadline.current.deadline;
-        } else {
-          deadline = await db.auth.sessionDeadline();
-          if (id === loadId.current) verifiedDeadline.current = { token, deadline };
-        }
-      } catch (error) {
-        if (id === loadId.current) {
-          const sessionError = error.code === 'PGRST202'
-            ? 'Session verification is unavailable until the session deadline migration is applied in Supabase.'
-            : error.message || 'Could not verify your session. Please try again.';
-          setState({ loading: false, session: null, profile: null, alias: null, mfa: null, sessionError });
-        }
-        return;
-      }
-      if (id !== loadId.current) return;
-      if (!(Date.parse(deadline) > Date.now())) {
-        setState({ loading: false, session: null, profile: null, alias: null, mfa: null });
-        await db.auth.expireSession().catch(() => {});
-        return;
-      }
-    }
-    let profile;
+    let session;
     try {
-      [profile] = await db.from('profiles').select({ eq: { id: session.user.id } });
-    } catch {
-      if (id === loadId.current) setState({ loading: false, session, profile: null, alias: null, mfa: null, sessionError: 'Could not load your profile. Please retry.' });
-      return;
+      session = await sessionRequest(() => db.auth.getSession());
+      if (id !== loadId.current) return;
+      if (!session) { verifiedDeadline.current = null; setState(emptyAuthState); return; }
+      if (sessionIdentity(session) === rejectedSession.current) { setState(emptyAuthState); return; }
+      let deadline = null;
+      if (db.mode !== 'demo') {
+        const cached = verifiedDeadline.current;
+        if (cached?.identity === sessionIdentity(session) && Date.parse(cached.deadline) <= Date.now()) { expire(session); return; }
+        if (!recheck && cached?.token === session.access_token && Date.parse(cached.deadline) > Date.now()) {
+          deadline = cached.deadline;
+        } else {
+          await db.auth.registerSessionClient();
+          if (id !== loadId.current) return;
+          deadline = await db.auth.sessionDeadline();
+          if (id !== loadId.current) return;
+          if (deadline === null || (Number.isFinite(Date.parse(deadline)) && Date.parse(deadline) <= Date.now())) { expire(session); return; }
+          if (!Number.isFinite(Date.parse(deadline))) throw new Error('Could not verify the session expiry. Please retry.');
+          verifiedDeadline.current = { token: session.access_token, identity: sessionIdentity(session), deadline };
+        }
+      }
+      const [profile] = await sessionRequest(() => db.from('profiles').select({ eq: { id: session.user.id } }));
+      if (id !== loadId.current) return;
+      if (!profile) throw new Error('Your profile could not be loaded. Please retry or contact RIGR support.');
+      let alias = null;
+      if (profile.alias_id) {
+        const [row] = await sessionRequest(() => db.from('alias_pool').select({ eq: { id: profile.alias_id } })).catch(() => []);
+        alias = row?.alias || null;
+      }
+      const mfa = STAFF_ROLES.includes(profile.role) ? await sessionRequest(() => db.auth.mfaState()) : null;
+      if (id === loadId.current) setState({ loading: false, session, profile, alias, mfa, deadline });
+    } catch (error) {
+      if (id !== loadId.current) return;
+      const previous = stateRef.current;
+      const sameSession = !!previous.session && (!session || sessionIdentity(previous.session) === sessionIdentity(session));
+      if (isSessionRejection(error) || (sameSession && previous.deadline && Date.parse(previous.deadline) <= Date.now())) { expire(session || previous.session); return; }
+      const sessionError = error.code === 'PGRST202'
+        ? 'Session verification is unavailable until the session database update is applied.'
+        : 'Could not reconnect. Your login has been kept. Please retry when connected.';
+      const keepScreen = sameSession && previous.profile && Date.parse(previous.deadline) > Date.now() && isTemporarySessionError(error);
+      setState(keepScreen ? { ...previous, loading: false, session: session || previous.session, sessionError }
+        : { ...emptyAuthState, session: session || previous.session, deadline: sameSession ? previous.deadline : null, recovering: true, sessionError });
     }
-    if (!profile) {
-      if (id === loadId.current) setState({ loading: false, session, profile: null, alias: null, mfa: null, sessionError: 'Your profile could not be found. Retry the session check or contact RIGR support.' });
-      return;
-    }
-    const isStaffRole = !!profile && STAFF_ROLES.includes(profile.role);
-    let alias = null;
-    if (profile?.alias_id) {
-      const [a] = await db.from('alias_pool').select({ eq: { id: profile.alias_id } }).catch(() => []);
-      alias = a?.alias || null;
-    }
-    const mfa = isStaffRole ? await db.auth.mfaState().catch(() => null) : null;
-    if (id === loadId.current) setState({ loading: false, session, profile: profile || null, alias, mfa, deadline });
-  }, []);
+  }, [expire]);
 
   useEffect(() => {
     let scheduled;
-    const schedule = () => {
-      clearTimeout(scheduled);
-      scheduled = setTimeout(() => load(false), 25);
-    };
+    const schedule = (recheck = false) => { clearTimeout(scheduled); scheduled = setTimeout(() => load(recheck), 25); };
     schedule();
-    const off1 = db.authOnChange(schedule);
-    const onResume = () => { if (document.visibilityState === 'visible') load(); };
+    const off = db.authOnChange((session, event) => {
+      if (event === 'SIGNED_OUT') {
+        loadId.current++; clearTimeout(scheduled); verifiedDeadline.current = null; setState(emptyAuthState);
+      } else {
+        if (event === 'SIGNED_IN' && sessionIdentity(session) !== sessionIdentity(stateRef.current.session)) {
+          loadId.current++; verifiedDeadline.current = null; setState({ ...emptyAuthState, loading: true });
+        }
+        schedule();
+      }
+    });
+    const onResume = () => { if (document.visibilityState === 'visible') schedule(true); };
+    const onOnline = () => schedule(true);
     document.addEventListener('visibilitychange', onResume);
     window.addEventListener('pageshow', onResume);
-    return () => {
-      loadId.current++;
-      clearTimeout(scheduled);
-      off1();
-      document.removeEventListener('visibilitychange', onResume);
-      window.removeEventListener('pageshow', onResume);
-    };
+    window.addEventListener('online', onOnline);
+    return () => { loadId.current++; clearTimeout(scheduled); off(); document.removeEventListener('visibilitychange', onResume); window.removeEventListener('pageshow', onResume); window.removeEventListener('online', onOnline); };
   }, [load]);
 
   const sessionUserId = state.session?.user?.id;
@@ -98,9 +105,20 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     if (!state.deadline) return undefined;
-    const timer = setTimeout(load, Math.max(0, Date.parse(state.deadline) - Date.now()));
+    const timer = setTimeout(() => {
+      const current = stateRef.current;
+      if (current.deadline !== state.deadline || sessionIdentity(current.session) !== sessionIdentity(state.session)) return;
+      if (Date.parse(state.deadline) <= Date.now()) expire(current.session);
+      else void load(false);
+    }, Math.min(MAX_SESSION_TIMER_DELAY, Math.max(0, Date.parse(state.deadline) - Date.now())));
     return () => clearTimeout(timer);
-  }, [load, state.deadline]);
+  }, [expire, load, state.deadline, state.session]);
+
+  useEffect(() => {
+    if (!state.sessionError) return undefined;
+    const timer = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) void load(); }, 15000);
+    return () => clearInterval(timer);
+  }, [load, state.sessionError]);
 
   const profileLanguage = state.profile?.lang;
   useEffect(() => {
@@ -110,17 +128,14 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => {
     const role = state.profile?.role || 'vendor';
-    return {
-      ...state,
-      refresh: load,
-      role,
-      isStaff: !!state.profile && STAFF_ROLES.includes(role),
-      isAdmin: role === 'admin' || role === 'super_admin',
-      isSuperAdmin: role === 'super_admin',
-      isVendor: role === 'owner' || role === 'vendor',
-    };
+    return { ...state, refresh: load, role, isStaff: !!state.profile && STAFF_ROLES.includes(role), isAdmin: role === 'admin' || role === 'super_admin', isSuperAdmin: role === 'super_admin', isVendor: role === 'owner' || role === 'vendor' };
   }, [state, load]);
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}>
+    {state.recovering && !state.profile ? <main className="wrap"><section className="card stack" role="alert"><h1>Reconnect to continue</h1><p>{state.sessionError}</p><button type="button" className="btn primary" onClick={() => load()}>Retry session check</button><button type="button" className="btn" onClick={() => db.auth.signOut()}>Log out</button></section></main> : <>
+      {state.sessionError && state.profile && <div className="session-recovery-notice" role="status"><span>Connection interrupted. Your login is kept.</span><button type="button" className="btn small" onClick={() => load()}>Retry</button></div>}
+      {children}
+    </>}
+  </AuthContext.Provider>;
 }
 
 // Small hook: load rows now and again whenever the table changes (this is what makes things "appear immediately").

@@ -320,6 +320,19 @@ export const demo = {
   async rpc(name, args = {}) {
     const d = load();
     const me = sessionUser();
+    if (name === 'submit_machine_draft') {
+      const m = d.equipment.find(row => row.id === args.machine_id);
+      const admin = d.profiles.find(p => p.id === me)?.role === 'admin';
+      if (!m || (!admin && m.owner_id !== me)) throw new Error('You cannot submit this machine');
+      if (args.approve && !(admin && m.added_by_admin)) throw new Error('Only RIGR can approve this machine');
+      const photos = d.equipment_photos.filter(p => p.equipment_id === m.id);
+      const kinds = new Set(d.equipment_proofs.filter(p => p.equipment_id === m.id).map(p => p.kind.replace(/_pending$/, '')));
+      if (photos.length < 3 || !(m.monthly_rate > 0) || !(kinds.has('rc') || kinds.has('insurance') && kinds.has('invoice'))) throw new Error('Complete the photos, rental rate and ownership proof first');
+      for (const table of ['equipment_photos','equipment_proofs']) for (const row of d[table]) if (row.equipment_id === m.id) row.is_draft = false;
+      m.status = args.approve ? 'live' : 'pending';
+      if (args.approve) photos.forEach(p => p.locked = true);
+      save(d); return structuredClone(m);
+    }
     if (name === 'cancel_benefit_request') {
       const requests = {
         operator: { table: 'operator_requests', allowed: ['requested', 'matching'], status: 'closed' },

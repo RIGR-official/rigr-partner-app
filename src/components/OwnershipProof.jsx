@@ -29,7 +29,7 @@ export function OwnershipDocument({ kind, status, statusTone, filename, badges, 
   </div>;
 }
 
-export default function OwnershipProof({ renderDocument, error }) {
+export default function OwnershipProof({ renderDocument, error, hasSelectedFiles = false }) {
   const id = useId();
   return <section className="ownership-proof" aria-labelledby={`${id}-title`}>
     <header className="ownership-proof-heading">
@@ -37,6 +37,7 @@ export default function OwnershipProof({ renderDocument, error }) {
       <div><h2 id={`${id}-title`}>Proof of ownership</h2><p>Choose one option</p></div>
     </header>
     <p className="ownership-file-rules"><OwnershipIcon /><span>PDF, JPG, PNG, WebP<br /><strong>Up to 5 MB each</strong></span></p>
+    {hasSelectedFiles && <p className="ownership-selection-help" role="status">Uploading in the background. Keep this page open until saved.</p>}
     {error && <div className="field-error" role="alert">{error}</div>}
     <div className="ownership-option" role="group" aria-labelledby={`${id}-rc`}>
       <span className="ownership-option-label">Option 1</span>

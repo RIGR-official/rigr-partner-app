@@ -13,6 +13,8 @@ import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, sta
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
+import EquipmentFilter from '../components/EquipmentFilter.jsx';
+import EquipmentPhotoCarousel from '../components/EquipmentPhotoCarousel.jsx';
 import MachinePhotoPreview from '../components/MachinePhotoPreview.jsx';
 import UploadFeedback from '../components/UploadFeedback.jsx';
 import { prepareMachinePhoto } from '../lib/machinePhoto.js';
@@ -106,38 +108,6 @@ export function readiness(m, photos, proofs) {
   };
 }
 
-function EquipmentLocationFilter({ cities, value, onChange }) {
-  const [search, setSearch] = useState('');
-  const [open, setOpen] = useState(false);
-  const trigger = useRef(null);
-  const query = search.trim().toLowerCase();
-  const matches = cities.filter((city) => city.toLowerCase().includes(query));
-  const close = () => { setOpen(false); setSearch(''); };
-  const choose = (city) => { onChange(city); close(); trigger.current?.focus(); };
-
-  return <div className="equipment-filter-location"
-    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
-    onKeyDown={(event) => { if (open && event.key === 'Escape') { close(); trigger.current?.focus(); } }}>
-    <label htmlFor="equipment-city">Location</label>
-    <button ref={trigger} id="equipment-city" className="machine-owner-trigger" type="button"
-      aria-expanded={open} aria-controls="equipment-city-options" onClick={() => open ? close() : setOpen(true)}>
-      <span>{value || 'All locations'}</span>
-      <svg className="machine-owner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-    </button>
-    {open && <div className="machine-owner-menu" id="equipment-city-options">
-      <div className="machine-owner-search-wrap">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
-        <input type="search" aria-label="Search locations" placeholder="Search locations" autoFocus value={search} onChange={(event) => setSearch(event.target.value)} />
-      </div>
-      <div className="machine-owner-options">
-        {!query && <button type="button" className="machine-owner-option" aria-pressed={!value} onClick={() => choose('')}>All locations</button>}
-        {matches.map((city) => <button type="button" key={city} className="machine-owner-option" aria-pressed={city === value} onClick={() => choose(city)}>{city}</button>)}
-        {!matches.length && query && <p className="machine-owner-empty">No matching locations.</p>}
-      </div>
-    </div>}
-  </div>;
-}
-
 // ------------------------------------------------------------------ list
 export default function EquipmentList() {
   useLang();
@@ -155,15 +125,16 @@ export default function EquipmentList() {
     // Staff need to see every machine, including draft/pending/rejected items;
     // the Admin review queue is not the only place they manage equipment.
     eq: isAdmin ? undefined : { owner_id: profile.id },
-    order: ['created_at', false], limit: 100,
+    order: ['created_at', sort === 'oldest'], limit: 100,
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const locations = [...new Set([...INDIAN_CITIES, ...(machines || []).map((machine) => machine.city).filter(Boolean)])].sort();
+  const machineTypes = [...new Set([...EQUIPMENT_TYPES, ...(machines || []).map(machine => machine.type).filter(Boolean)])];
   const sortedMachines = useMemo(() => sortEquipment((machines || []).filter((machine) =>
     (!cityFilter || machine.city === cityFilter) &&
     (!machineFilter || machine.type === machineFilter),
   ), sort), [machines, sort, cityFilter, machineFilter]);
-  const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);
+  const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, order: ['created_at', true], limit: 800 }, [machineIds.join(',')], machineIds.length > 0);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const [, setToast, toastEl] = useToast();
@@ -268,7 +239,7 @@ export default function EquipmentList() {
 
   const open = (list, id) => list?.find((r) => r.equipment_id === id && ['requested', 'assigned', 'visited', 'matching'].includes(r.status));
   if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
+    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id && (preview.status === 'draft' || !p.is_draft));
     const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
     const previewOffline = preview.status === 'live' && (preview.disabled_by_admin || preview.disabled_by_owner || !preview.available);
     const specs = [
@@ -408,6 +379,7 @@ export default function EquipmentList() {
         <div className="equipment-toolbar-actions">
         <select className="equipment-sort" aria-label="Sort machines" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="latest">Latest</option>
+          <option value="oldest">Oldest</option>
           <option value="price-high">Price ↑</option>
           <option value="price-low">Price ↓</option>
           <option value="alphabetical">Alphabetical</option>
@@ -416,14 +388,10 @@ export default function EquipmentList() {
         </div>
       </div>
       <div className="equipment-filters">
-        <EquipmentLocationFilter cities={locations} value={cityFilter} onChange={setCityFilter} />
-        <div>
-          <label htmlFor="equipment-machine-type">Machine</label>
-          <select id="equipment-machine-type" value={machineFilter} onChange={(event) => setMachineFilter(event.target.value)}>
-            <option value="">All machines</option>
-            {EQUIPMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-          </select>
-        </div>
+        <EquipmentFilter id="equipment-city" label="Location" title="Select location" allLabel="All locations"
+          searchLabel="Search locations" emptyLabel="No matching locations." options={locations} value={cityFilter} onChange={setCityFilter} />
+        <EquipmentFilter id="equipment-machine-type" label="Machine" title="Select machine" allLabel="All machines"
+          searchLabel="Search machines" emptyLabel="No matching machines." options={machineTypes} value={machineFilter} onChange={setMachineFilter} />
       </div>
       {machines.length > 0 && !sortedMachines.length && (
         <div className="card center stack">
@@ -435,12 +403,12 @@ export default function EquipmentList() {
         <div className="card center stack"><p><strong>No machines yet.</strong></p><p className="muted small">Add a machine. Needs 3 photos, a monthly rate and proof of ownership.</p><Link className="btn primary" to="/app/equipment/new">{t('Add machine')}</Link></div>
       )}
       {sortedMachines.map((m) => {
-        const ph = (photos || []).filter((p) => p.equipment_id === m.id);
+        const ph = (photos || []).filter((p) => p.equipment_id === m.id && (m.status === 'draft' || !p.is_draft));
         const live = m.status === 'live';
         const isAvail = !m.disabled_by_admin && !m.disabled_by_owner && (opt[m.id] ?? m.available);
         const techOpen = open(tech, m.id); const opOpen = open(ops, m.id);
         if (preview) {
-    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id);
+    const previewPhotos = (photos || []).filter((p) => p.equipment_id === preview.id && (preview.status === 'draft' || !p.is_draft));
     const hero = previewPhotos.find((p) => p.path === fullPhoto) || previewPhotos[0];
     const specs = [
       ['Type', preview.type || '—'],
@@ -538,21 +506,15 @@ export default function EquipmentList() {
           >
             {highlightedMachine === m.id && <span className="notification-highlight-label">New update</span>}
             <div className="eq-card-photo">
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => nav(`/app/equipment/${m.id}`)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(`/app/equipment/${m.id}`); } }}
-                className="eq-thumb"
-                aria-label={`View ${m.make_model}`}
-              >
-                {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
+              <EquipmentPhotoCarousel photos={ph} name={m.make_model || m.type || t('Machine')}
+                renderPhoto={photo => <Thumb path={photo.path} alt={m.make_model} />}
+                onOpen={() => nav(`/app/equipment/${m.id}`)}>
                 <span className="eq-thumb-status">
                   <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'ok' : m.status === 'pending' ? 'warn' : ''}>
                     {m.disabled_by_admin || m.disabled_by_owner ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending Review' : STATUS_LABEL[m.status]}
                   </Chip>
                 </span>
-              </div>
+              </EquipmentPhotoCarousel>
             </div>
             <div className="eq-card-right">
               <div
@@ -772,6 +734,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const [selectedPhotos, setSelectedPhotos] = useState([]);
   const [selectedPhotoErrors, setSelectedPhotoErrors] = useState(new Map());
   const ownerDraft = useRef(null);
+  const backgroundWorkers = useRef({});
+  const activeMachineId = useRef(id);
+  activeMachineId.current = id;
   const [photoProgress, setPhotoProgress] = useState(null);
   const [photoUploads, setPhotoUploads] = useState([]);
   const [photoNotice, setPhotoNotice] = useState(null);
@@ -806,6 +771,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       db.from('equipment_photos').select({ eq: { equipment_id: id } }),
       db.from('equipment_proofs').select({ eq: { equipment_id: id } }),
     ]);
+    if (activeMachineId.current !== id) return;
     if (!row) { nav(backTo, { replace: true }); return; }
     setM(row.city === 'Other' ? { ...row, city: '' } : row);
     setCityIsOther(row.city === 'Other' || (!!row.city && !CITIES.includes(row.city)));
@@ -817,6 +783,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     setProofs(machineProofs);
   };
   useEffect(() => {
+    setM(null); setPhotoUploads([]); setProofFiles({});
     setPhotoNotice(null);
     setPhotoError('');
     setPhotoRefreshNeeded(false);
@@ -844,6 +811,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [ownerPickerOpen]);
+  useEffect(() => { if (m) backgroundWorkers.current.photos?.(); }, [photoUploads, photoProgress, busy, isNew, m]);
+  useEffect(() => { if (m) backgroundWorkers.current.proofs?.(); }, [proofFiles, proofFeedback, proofUploadingKind, busy, isNew, m]);
   if (!m) return <Spinner />;
 
   const set = (k) => (e) => setM({ ...m, [k]: e.target.value });
@@ -867,9 +836,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const brandName = () => (make === 'Other' ? customMake.trim() : make);
   const hasReplacements = Object.keys(proofFiles).length > 0;
   const staffApprovesProofs = isAdmin && m.added_by_admin;
-  const queuedPhotos = photoUploads.filter(job => ['queued', 'failed'].includes(job.status));
-  const hasFileChanges = hasReplacements || queuedPhotos.length > 0;
-  const filesNeedReview = m.status === 'live' && ((hasReplacements && !staffApprovesProofs) || (queuedPhotos.length > 0 && !isAdmin));
+  const queuedPhotos = photoUploads;
+  const hasDraftFiles = photos.some(p => p.is_draft) || proofs.some(p => p.is_draft);
+  const transfersPending = photoUploads.length > 0 || Object.keys(proofFiles).length > 0 || !!proofUploadingKind;
   const updateProofFeedback = (kind, feedback) => setProofFeedback(current => ({ ...current, [kind.replace(/_pending$/, '')]: feedback }));
   const requireDetails = isNew || m.status === 'draft';
   const clean = () => {
@@ -919,23 +888,19 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     return 'This serial / chassis number is already used on another machine.';
   };
   const save = async (e, skipConfirm = false) => {
-    e?.preventDefault(); const v = valid(); if (v) { setErr(v); return null; }
+    e?.preventDefault(); if (transfersPending || photoUploadInFlight.current || proofUploadInFlight.current) { setErr('Wait for the uploads to finish before saving.'); return null; } const v = valid(); if (v) { setErr(v); return null; }
     const duplicateError = await duplicateIdentifierError();
     if (duplicateError) { setErr(duplicateError); return null; }
     const label = `${brandName()}${m.year ? ` (${m.year})` : ''}`;
     if (!skipConfirm) {
       const ok = await confirm(
         isNew ? 'Save new machine?' : 'Save machine details?',
-          isNew ? `Save ${label} as a draft?` : filesNeedReview
-            ? `Save the selected files for ${label} and send them for RIGR review?`
-            : hasFileChanges ? `Save details and selected files for ${label}?`
-            : `Update details for ${label}?`,
-          isNew ? 'Save machine' : filesNeedReview ? 'Save & send for review' : 'Save changes',
+          isNew ? `Save ${label} as a draft?` : `Update details for ${label}?`,
+          isNew ? 'Save machine' : 'Save changes',
       );
       if (!ok) return null;
     }
     setBusy('save'); setErr(''); setMsg('');
-    let replacementBeingSaved = null;
     try {
       const reg = (m.reg_number || '').trim().toLowerCase();
       const ser = (m.serial_number || '').trim().toLowerCase();
@@ -954,46 +919,14 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       else {
         [row] = await db.from('equipment').update(clean(), { eq: { id } });
         setM(row || m);
-        const replacements = Object.entries(proofFiles);
-        for (const [kind, file] of replacements) {
-          replacementBeingSaved = { kind, file };
-          setProofUploadingKind(kind);
-          updateProofFeedback(kind, null);
-          const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
-          const targetKind = !staffApprovesProofs && m.status === 'live' ? `${kind}_pending` : kind;
-          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: targetKind, path, original_name: file.name });
-          if (!proof?.id) throw new Error('Could not confirm the document was saved. Please try again.');
-          await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: targetKind }, neq: { id: proof.id } }).catch(() => {});
-          setProofs(current => [...current.filter(item => item.kind !== targetKind), proof]);
-          clearProofFile(kind);
-          updateProofFeedback(kind, staffApprovesProofs
-            ? { tone: 'success', text: 'Document uploaded and approved.' }
-            : ['live', 'pending'].includes(m.status)
-              ? { tone: 'pending', text: 'Document uploaded. Awaiting RIGR review.' }
-              : { tone: 'success', text: 'Document uploaded. Send your machine for review when ready.' });
-          replacementBeingSaved = null;
-          setProofUploadingKind('');
-        }
-        if (queuedPhotos.length && !await addPhotos(queuedPhotos.map(job => job.file), null, queuedPhotos)) {
-          setBusy(''); return null;
-        }
-        if (!hasFileChanges) {
-          setMsg(m.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
-        }
-        try { await reload(); }
-        catch (failure) {
-          if (!hasFileChanges) throw failure;
-          replacements.forEach(([kind]) => updateProofFeedback(kind, { tone: 'error', text: 'Document uploaded, but the latest status could not be refreshed.', retry: 'refresh' }));
-          if (queuedPhotos.length) { setPhotoError('Photos uploaded, but the latest status could not be refreshed.'); setPhotoRefreshNeeded(true); }
-          setBusy(''); return null;
-        }
-        if (!skipConfirm && !hasFileChanges) nav(backTo, { replace: true });
+        setMsg(row?.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
+        await reload();
+        if (!skipConfirm) nav(backTo, { replace: true });
       }
       setBusy(''); return row;
     } catch (x) {
       setProofUploadingKind('');
-      if (replacementBeingSaved) updateProofFeedback(replacementBeingSaved.kind, { tone: 'error', text: x.message || 'Could not upload the document. Please try again.', file: replacementBeingSaved.file, retry: 'upload' });
-      else setErr(x.message);
+      setErr(x.message);
       setBusy(''); return null;
     }
   };
@@ -1003,7 +936,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     onPrepared?.();
     const filename = photo === file ? file.name.replace(/[^a-zA-Z0-9._-]/g, '_') : 'photo.jpg';
     const path = await db.upload('machine-photos', `${machine.owner_id || profile.id}/${machine.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${filename}`, photo, { upsert: false, minimumBytes: 1, contentType: photo.type || file.type });
-    const [row] = await db.from('equipment_photos').insert({ equipment_id: machine.id, path, original_name: file.name });
+    const [row] = await db.from('equipment_photos').insert({ equipment_id: machine.id, path, original_name: file.name, is_draft: true });
     if (!row?.id) throw new Error('Could not confirm the photo was saved. Please try again.');
     return row;
   };
@@ -1019,8 +952,9 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     const jobIds = new Set(savedJobs ? savedJobs.map(job => job.id) : [retryJob?.id]);
     const otherCount = photoUploads.filter(job => !jobIds.has(job.id)).length;
     if (photos.length + otherCount + list.length > 8) { setPhotoError('You can add up to 8 photos.'); return false; }
+    const uploadScope = id;
     photoUploadInFlight.current = true;
-    if (!savedJobs) setBusy('photo');
+    // Upload work has its own state; the vendor can keep entering details.
     setPhotoError(''); setPhotoNotice(null); setPhotoRefreshNeeded(false);
     setPhotoProgress({ completed: 0, total: list.length });
     const jobs = (savedJobs || (retryJob ? [retryJob] : list.map(file => ({ id: crypto.randomUUID(), file })))).map(job => ({ ...job, status: 'preparing', error: '' }));
@@ -1030,29 +964,29 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     const uploadAndSave = async (job) => {
       try {
         const row = await uploadMachinePhoto(m, job.file, () => setPhotoUploads(current => current.map(item => item.id === job.id ? { ...item, status: 'uploading' } : item)));
+        if (activeMachineId.current !== uploadScope) return;
         uploadedCount++;
         setPhotos((current) => current.some(photo => photo.id === row.id) ? current : [...current, row]);
         setPhotoUploads(current => current.filter(item => item.id !== job.id));
       } catch (error) {
         failed = true;
+        if (activeMachineId.current !== uploadScope) return;
         const message = error.message || 'A photo could not be uploaded. Please try again.';
         setPhotoUploads(current => current.map(item => item.id === job.id ? { ...item, status: 'failed', error: message } : item));
       } finally {
-        setPhotoProgress((progress) => ({ ...progress, completed: progress.completed + 1 }));
+        if (activeMachineId.current === uploadScope) setPhotoProgress((progress) => ({ ...progress, completed: progress.completed + 1 }));
       }
     };
     try {
       await uploadPhotoPool(jobs, uploadAndSave);
-      if (uploadedCount > 0) setPhotoNotice(!isAdmin && ['live', 'pending'].includes(m.status)
-        ? { tone: 'pending', text: 'New photos uploaded. Awaiting RIGR review.' }
-        : { tone: 'success', text: 'Photos uploaded.' });
+      if (activeMachineId.current === uploadScope && uploadedCount > 0) setPhotoNotice({ tone: 'success', text: 'Photos saved to draft. Send for review when ready.' });
     } catch (error) {
       failed = true;
       setPhotoError(error.message || 'Could not upload the photos.');
     } finally {
       photoUploadInFlight.current = false;
       setPhotoProgress(null);
-      if (!savedJobs) setBusy('');
+      // Keep unrelated form operations independent of the upload pool.
     }
     return !failed;
   };
@@ -1069,9 +1003,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       // The listing is updated once its record is deleted. Storage cleanup must
       // never hold the form open, and must never run after an unconfirmed delete.
       void db.removeFiles('machine-photos', [p.path]).catch(() => {});
-      setPhotoNotice(!isAdmin && ['live', 'pending'].includes(m.status)
-        ? { tone: 'pending', text: 'Photo removed. Awaiting RIGR review.' }
-        : { tone: 'success', text: 'Photo removed.' });
+      setPhotoNotice({ tone: 'success', text: 'Photo removed.' });
     } catch (error) {
       setPhotos(current => {
         if (current.some(photo => photo.id === p.id)) return current;
@@ -1092,29 +1024,22 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
   const addProof = async (kind, file) => {
     if (!file || busy || proofUploadInFlight.current) return;
+    const uploadScope = id;
     proofUploadInFlight.current = true;
-    setBusy(kind); updateProofFeedback(kind, null);
+    setProofUploadingKind(kind); updateProofFeedback(kind, null);
     try {
       const path = await db.upload('machine-photos', `${m.owner_id || profile.id}/${id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
-      const targetKind = !staffApprovesProofs && m.status === 'live' ? `${kind}_pending` : kind;
-      const [savedProof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: targetKind, path, original_name: file.name });
+      const targetKind = proofs.some(p => p.kind === kind && !p.is_draft) ? `${kind}_pending` : kind;
+      const [savedProof] = await db.from('equipment_proofs').insert({ equipment_id: id, kind: targetKind, path, original_name: file.name, is_draft: true });
       if (!savedProof?.id) throw new Error('Could not confirm the document was saved. Please try again.');
-      setProofs((current) => [...current.filter((proof) => proof.kind !== targetKind), savedProof]);
+      if (activeMachineId.current !== uploadScope) return;
+      setProofs((current) => [...current.filter((proof) => proof.kind !== targetKind || !proof.is_draft), savedProof]);
       clearProofFile(kind);
       // Keep the previous document until its replacement has been saved.
-      await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: targetKind }, neq: { id: savedProof.id } }).catch(() => {});
-      if (staffApprovesProofs) {
-        updateProofFeedback(kind, { tone: 'success', text: 'Document uploaded and approved.' });
-      } else if (['live', 'pending'].includes(m?.status)) {
-        updateProofFeedback(kind, { tone: 'pending', text: 'Document uploaded. Awaiting RIGR review.' });
-      } else {
-        updateProofFeedback(kind, { tone: 'success', text: 'Document uploaded. Send your machine for review when ready.' });
-      }
-      // The insert is already confirmed. A refresh failure must never offer a
-      // second upload of the same file.
-      await reload().catch(() => updateProofFeedback(kind, { tone: 'error', text: 'Document uploaded, but the latest status could not be refreshed.', retry: 'refresh' }));
-    } catch (x) { updateProofFeedback(kind, { tone: 'error', text: x.message || 'Could not upload the document. Please try again.', file, retry: 'upload' }); }
-    finally { proofUploadInFlight.current = false; setBusy(''); }
+      await db.from('equipment_proofs').delete({ eq: { equipment_id: id, kind: targetKind, is_draft: true }, neq: { id: savedProof.id } }).catch(() => {});
+      updateProofFeedback(kind, { tone: 'success', text: 'Document saved to draft. Send for review when ready.' });
+    } catch (x) { if (activeMachineId.current === uploadScope) updateProofFeedback(kind, { tone: 'error', text: x.message || 'Could not upload the document. Please try again.', file, retry: 'upload' }); }
+    finally { proofUploadInFlight.current = false; setProofUploadingKind(''); }
   };
   const removeProof = async (kind) => {
     if (busy || proofUploadInFlight.current) return;
@@ -1152,7 +1077,18 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     setProofFiles((current) => { const next = { ...current }; delete next[kind]; return next; });
     updateProofFeedback(kind, null);
   };
+  backgroundWorkers.current.photos = () => {
+    if (isNew || m.id !== id || busy || photoUploadInFlight.current) return;
+    const waiting = photoUploads.filter(job => job.status === 'queued');
+    if (waiting.length) void addPhotos(waiting.map(job => job.file), null, waiting);
+  };
+  backgroundWorkers.current.proofs = () => {
+    if (isNew || m.id !== id || busy || proofUploadInFlight.current) return;
+    const next = Object.entries(proofFiles).find(([kind]) => proofFeedback[kind]?.tone !== 'error');
+    if (next) void addProof(...next);
+  };
   const submit = async () => {
+    if (transfersPending || photoUploadInFlight.current || proofUploadInFlight.current) { setErr('Finish or retry the uploads before sending for review.'); return; }
     const submittedProofKinds = [...new Set([...Object.keys(proofFiles), ...proofs.map(proof => proof.kind.replace(/_pending$/, ''))])];
     const submittedPhotos = queuedPhotos.length > 0 || photos.length > 0;
     const staffApproval = isAdmin && m.added_by_admin;
@@ -1168,7 +1104,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     setBusy('submit');
     try {
       const nextStatus = staffApproval ? 'live' : 'pending';
-      const [updated] = await db.from('equipment').update({ status: nextStatus }, { eq: { id } });
+      const updated = await db.rpc('submit_machine_draft', { machine_id: id, approve: !!staffApproval });
       if (updated?.status !== nextStatus) throw new Error('The machine was not submitted. Please try again.');
       submittedProofKinds.forEach(kind => updateProofFeedback(kind, staffApproval
         ? { tone: 'success', text: 'Document uploaded and approved.' }
@@ -1214,23 +1150,20 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     }
   };
 
-  // A newly selected replacement is not in `proofs` until Save finishes, but it
-  // is already the user's proof choice. Reflect that state in the checklist so
-  // the UI does not incorrectly show ownership as incomplete while the upload
-  // is waiting for the document check.
-  const selectedProofKinds = new Set(Object.keys(proofFiles));
+  // Checklist completion reflects confirmed server drafts, not failed/local files.
   const proofKinds = new Set(proofs.map((p) => p.kind.replace(/_pending$/, '')));
-  selectedProofKinds.forEach((kind) => proofKinds.add(kind));
   const proofReady = proofKinds.has('rc') || (proofKinds.has('insurance') && proofKinds.has('invoice'));
-  const photoAndRateReadiness = readiness(m, [...photos, ...queuedPhotos], proofs);
+  const photoAndRateReadiness = readiness(m, photos, proofs);
   const r = isNew ? { photos: false, rate: false, proof: false, ready: false } : { ...photoAndRateReadiness, proof: proofReady, ready: photoAndRateReadiness.photos && photoAndRateReadiness.rate && proofReady };
   const has = (k) => proofs.some((p) => p.kind === k);
-  const canSubmit = !isNew && r.ready && ['draft', 'rejected'].includes(m.status);
+  const canSubmit = !isNew && r.ready && !transfersPending && (['draft', 'rejected'].includes(m.status) || hasDraftFiles);
   const addForOwner = async (event) => {
     event?.preventDefault();
     if (busy) return;
     const error = valid();
-    if (error || photos.length + selectedPhotos.length < 3 || !proofReady) {
+    const staffProofKinds = new Set([...proofKinds, ...Object.keys(proofFiles)]);
+    const staffProofReady = staffProofKinds.has('rc') || (staffProofKinds.has('insurance') && staffProofKinds.has('invoice'));
+    if (error || photos.length + selectedPhotos.length < 3 || !staffProofReady) {
       setErr(error || 'Add at least 3 photos and the required proof of ownership.');
       return;
     }
@@ -1268,7 +1201,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         updateProofFeedback(kind, null);
         try {
           const path = await db.upload('machine-photos', `${draft.owner_id}/${draft.id}/proof-${kind}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, machineDocumentOptions(file));
-          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name });
+          const [proof] = await db.from('equipment_proofs').insert({ equipment_id: draft.id, kind, path, original_name: file.name, is_draft: true });
           if (!proof?.id) throw new Error('Could not confirm the document was saved. Please try again.');
           setProofs((current) => [...current, proof]);
           clearProofFile(kind);
@@ -1279,7 +1212,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         }
       }
       const nextStatus = isAdmin ? 'live' : 'pending';
-      const [updated] = await db.from('equipment').update({ status: nextStatus, review_submitted_at: new Date().toISOString() }, { eq: { id: draft.id } });
+      const updated = await db.rpc('submit_machine_draft', { machine_id: draft.id, approve: !!isAdmin });
       if (updated?.status !== nextStatus) throw new Error('The machine could not be sent for review. Check the required photos and documents.');
       void db.callFn('notify', { userId: draft.owner_id, text: isAdmin ? 'A machine was added to your account and approved by RIGR.' : 'Your machine was sent to Admin review.', kind: 'status', refId: draft.id }).catch(() => {});
       onAdded();
@@ -1292,7 +1225,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
   const finishingNewMachine = !isNew && m.status === 'draft' && location.hash === '#machine-photos';
   const reviewLabel = isAdmin && m.added_by_admin ? 'Approve and go live' : 'Send for review';
-  const needsReview = !isNew && ['draft', 'rejected'].includes(m.status);
+  const needsReview = !isNew && (['draft', 'rejected'].includes(m.status) || hasDraftFiles);
   const machineDisabled = !!(m.disabled_by_admin || m.disabled_by_owner);
 
 
@@ -1478,12 +1411,12 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               <p className="hint" style={{ margin: 0 }}>Add at least 3 clear photos of the whole machine. No phone numbers.</p>
             </section>
 
-            <OwnershipProof renderDocument={(kind) => {
+            <OwnershipProof hasSelectedFiles={hasReplacements && !isNew} renderDocument={(kind) => {
                 const label = OWNERSHIP_DOCUMENTS.find(([key]) => key === kind)[1];
                 const file = proofFiles[kind];
                 const saved = proofs.find(proof => proof.kind === kind);
                 return (
-                  <OwnershipDocument key={kind} kind={kind} status={file ? 'Ready to upload' : saved ? 'Uploaded' : 'Not uploaded'} statusTone={saved && !file ? 'success' : undefined} filename={file?.name || saved?.original_name}
+                  <OwnershipDocument key={kind} kind={kind} status={file ? 'Selected · Not saved' : saved ? 'Uploaded' : 'Not uploaded'} statusTone={saved && !file ? 'success' : undefined} filename={file?.name || saved?.original_name}
                     feedback={proofFeedback[kind] && <UploadFeedback tone={proofFeedback[kind].tone} filename={proofFeedback[kind].file?.name}
                       busy={!!busy} onRetry={proofFeedback[kind].retry ? () => retryProof(kind) : undefined}>{proofFeedback[kind].text}</UploadFeedback>}>
                       <label className="ownership-upload">
@@ -1535,7 +1468,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                 <div className="photo">
                   <Thumb path={p.path} alt="Machine" />
                   {!p.locked && <button type="button" className="x" aria-label="Remove photo" disabled={!!busy || !!photoProgress} onClick={() => removePhoto(p)}>✕</button>}
-                  {p.flagged && <span className="chip warn">Under review</span>}
+                  {p.is_draft ? <span className="machine-photo-upload-state" role="status">Saved to draft</span> : p.flagged && <span className="chip warn">Under review</span>}
                 </div>
                 {photoRemovalErrors[p.id] && <UploadFeedback tone="error" busy={!!busy} onRetry={() => removePhoto(p)}>{photoRemovalErrors[p.id]}</UploadFeedback>}
                 </div>
@@ -1543,7 +1476,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               {photoUploads.map(job => <MachinePhotoPreview key={job.id} job={job} busy={!!busy} onRetry={() => addPhotos([job.file], job)} onRemove={() => setPhotoUploads(current => current.filter(item => item.id !== job.id))} />)}
             </div>
             {photos.length + photoUploads.length < 8 && <MachinePhotoPicker disabled={!!busy} onFiles={choosePhotos} />}
-            {photoUploads.some(job => job.status === 'queued') && <p className="hint" role="status">Selected files upload when you save or send for review.</p>}
+            {photoUploads.some(job => job.status === 'queued') && <p className="hint" role="status">Uploading in the background. Keep this page open until saved.</p>}
             {busy.startsWith('remove-photo-') && <p className="hint" role="status">Removing photo…</p>}
             {photoProgress && <p className="hint" role="status">{photoProgress.completed} of {photoProgress.total} photos processed</p>}
             {photoError && <UploadFeedback tone="error" busy={!!busy} onRetry={photoRefreshNeeded ? retryPhotoRefresh : undefined}>{photoError}</UploadFeedback>}
@@ -1551,34 +1484,35 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
             <p className="hint">{m.status === 'live' ? 'Photos approved by RIGR are permanent. New photos go for review and can be removed until approved.' : 'Clear photos of the whole machine. No phone numbers.'}</p>
           </section>
 
-          <OwnershipProof renderDocument={(k) => {
+          <OwnershipProof hasSelectedFiles={hasReplacements && !isNew} renderDocument={(k) => {
               const label = OWNERSHIP_DOCUMENTS.find(([key]) => key === k)[1];
               const p = proofs.filter((x) => x.kind === k).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const pending = proofs.filter((x) => x.kind === `${k}_pending`).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
               const replacement = proofFiles[k];
-              const awaitingReview = !!pending || (!!p && m.status === 'pending' && !staffApprovesProofs);
+              const draft = pending?.is_draft ? pending : p?.is_draft ? p : null;
+              const awaitingReview = (!!pending && !pending.is_draft) || (!!p && !p.is_draft && m.status === 'pending' && !staffApprovesProofs);
               const fname = p?.original_name || p?.path?.split('/').pop() || '';
 
   return (
                 <OwnershipDocument key={k} kind={k}
-                  status={busy === k || proofUploadingKind === k ? 'Uploading…' : replacement ? 'Ready to upload' : awaitingReview ? 'Awaiting review' : p ? 'Uploaded' : 'Not uploaded'}
-                  statusTone={replacement ? undefined : awaitingReview ? 'pending' : p ? 'success' : undefined}
+                  status={busy === k || proofUploadingKind === k ? 'Uploading…' : replacement ? 'Waiting to upload' : draft ? 'Saved to draft' : awaitingReview ? 'Awaiting review' : p ? 'Uploaded' : 'Not uploaded'}
+                  statusTone={replacement ? undefined : draft ? 'success' : awaitingReview ? 'pending' : p ? 'success' : undefined}
                   filename={replacement?.name || (pending ? pending.original_name || pending.path?.split('/').pop() : fname)}
                   feedback={proofFeedback[k] && <UploadFeedback tone={proofFeedback[k].tone} filename={proofFeedback[k].file?.name}
                     busy={!!busy} onRetry={proofFeedback[k].retry ? () => retryProof(k) : undefined}>{proofFeedback[k].text}</UploadFeedback>}
                   badges={<>
-                      {p && m.status === 'live' && <span className="chip ok">Locked</span>}
-                      {pending && !replacement && <span className="chip warn">Replacement under review</span>}
+                      {p && !p.is_draft && m.status === 'live' && <span className="chip ok">Locked</span>}
+                      {pending && !pending.is_draft && !replacement && <span className="chip warn">Replacement under review</span>}
                   </>}>
                       <label className="ownership-upload">
                         <OwnershipIcon kind="upload" />
-                        {busy === k || proofUploadingKind === k ? 'Uploading…' : p ? 'Replace' : 'Upload'}
+                        {busy === k || proofUploadingKind === k ? 'Uploading…' : (p || replacement) ? 'Replace' : 'Upload'}
                         <input
                           className="sr"
-                          aria-label={`${p ? 'Replace' : 'Upload'} ${label}`}
+                          aria-label={`${p || replacement ? 'Replace' : 'Upload'} ${label}`}
                           type="file"
                           accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                          disabled={!!busy}
+                          disabled={!!busy || proofUploadingKind === k}
                           onChange={(e) => { chooseProof(k, e.target.files[0]); e.target.value = ''; }}
                         />
                       </label>
@@ -1602,7 +1536,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
                         >
                           <OwnershipIcon kind="remove" />
                         </button>
-                      ) : p && m.status !== 'live' && (
+                      ) : p && (p.is_draft || !['live', 'pending'].includes(m.status)) && (
                         <button
                           type="button"
                           className="ownership-remove"
@@ -1617,7 +1551,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               );
             }} />
 
-          {m.status === 'live' ? <section className="machine-status-card" aria-labelledby="machine-status-title">
+          {m.status === 'live' && !hasDraftFiles ? <section className="machine-status-card" aria-labelledby="machine-status-title">
             <h2 id="machine-status-title">Machine status</h2>
             <Chip kind={machineDisabled || m.available === false ? 'warn' : 'ok'}>{m.disabled_by_admin ? 'Disabled by RIGR' : m.disabled_by_owner ? 'Disabled' : m.available === false ? 'Unavailable' : 'Live'}</Chip>
             <p>{m.disabled_by_admin ? 'This machine was disabled by RIGR.' : machineDisabled ? 'Your machine is hidden from new hire enquiries.' : m.available === false ? 'Your machine is currently unavailable for hire.' : 'Your machine is listed on RIGR.'}</p>
@@ -1650,8 +1584,8 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           <button type="submit" form="eq-form" className="btn primary grow" disabled={!!busy}>{busy === 'save' ? 'Saving…' : onCancel ? t('Save') : <>{t('Save & continue')}<span aria-hidden="true">→</span></>}</button>
         </div>
       ) : (
-        <button type="submit" form="eq-form" className="btn machine-save-draft" disabled={!!busy} onClick={finishingNewMachine ? save : undefined}>
-          <MachineFormIcon kind="save" />{busy === 'save' ? 'Saving…' : filesNeedReview ? 'Save & send for review' : m.status === 'draft' ? 'Save draft' : 'Save changes'}
+        <button type="submit" form="eq-form" className="btn machine-save-draft" disabled={!!busy || transfersPending} onClick={finishingNewMachine ? save : undefined}>
+          <MachineFormIcon kind="save" />{busy === 'save' ? 'Saving…' : m.status === 'draft' ? 'Save draft' : 'Save changes'}
         </button>
       )}
       {!isNew && m.status === 'draft' && (!m.added_by_admin || isAdmin) && (
