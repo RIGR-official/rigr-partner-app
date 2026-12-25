@@ -1,6 +1,7 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  'Selected · Not saved': 'चुन ली गई · अभी सेव नहीं हुई',
   "Session verification is unavailable until the session database update is applied.": "सेशन डेटाबेस अपडेट लागू होने तक लॉगिन की जाँच उपलब्ध नहीं है।",
   "Retry session check": "लॉगिन फिर से जाँचें",
   "Connection interrupted. Your login is kept.": "कनेक्शन टूट गया है। आपका लॉगिन सुरक्षित है।",
@@ -169,6 +170,13 @@ export const INTERFACE_COPY = {
   'Message checking is temporarily unavailable. Please try again.': 'अभी मैसेज चेक नहीं हो पाया। कृपया दोबारा कोशिश करें।',
   'This edit cannot be posted.': 'यह बदलाव पोस्ट नहीं किया जा सकता।',
   'Message updated.': 'मैसेज अपडेट हो गया।',
+  'Saved to draft': 'ड्राफ्ट में सेव हो गया',
+  'Waiting to upload': 'अपलोड का इंतज़ार है',
+  'Photos saved to draft. Send for review when ready.': 'फ़ोटो ड्राफ्ट में सेव हो गईं। तैयार होने पर समीक्षा के लिए भेजें।',
+  'Document saved to draft. Send for review when ready.': 'दस्तावेज़ ड्राफ्ट में सेव हो गया। तैयार होने पर समीक्षा के लिए भेजें।',
+  'Uploading in the background. Keep this page open until saved.': 'अपलोड हो रहा है। सेव होने तक यह पेज खुला रखें।',
+  'Wait for the uploads to finish before saving.': 'सेव करने से पहले अपलोड पूरा होने दें।',
+  'Finish or retry the uploads before sending for review.': 'समीक्षा के लिए भेजने से पहले अपलोड पूरा करें या दोबारा कोशिश करें।',
 };
 
 export const INTERFACE_BATCH_SIZE = 24;

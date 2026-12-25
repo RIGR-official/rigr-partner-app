@@ -7380,3 +7380,15 @@ h4 {
 .machine-custom-city { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr); grid-column: 1 / -1; align-items: center; gap: .25rem .75rem; margin-top: .625rem; min-width: 0; }
 .machine-custom-city > input { width: 100%; }
 .session-recovery-notice { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem; padding: .5rem .75rem; background: #fff3cd; color: #795200; font-size: var(--text-label); line-height: 1.5; }
+/* Keep photo removal on the thumbnail and document rows inside their options. */
+.machine-photo-preview .photo .x { display: grid; place-items: center; }
+.ownership-proof, .ownership-option { grid-template-columns: minmax(0, 1fr); }
+.ownership-document-list { width: 100%; max-width: 100%; container-type: inline-size; }
+.ownership-document { width: 100%; max-width: 100%; }
+.ownership-document-copy { overflow-wrap: anywhere; }
+.ownership-document-actions { min-width: 0; max-width: 100%; }
+@container (max-width: 240px) {
+  .ownership-document { grid-template-columns: 20px minmax(0, 1fr); }
+  .ownership-document-actions { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; justify-self: end; }
+}
+.ownership-selection-help { margin: 0; padding: .5rem .625rem; border-radius: 8px; background: #edf2f9; color: #36547b; font-size: var(--text-label); line-height: 1.5; text-transform: none; }
