@@ -386,8 +386,8 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
 
 // ------------------------------------------------------------------ machines
 function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, openDoc, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload }) {
-  const ph = (photos || []).filter((p) => p.equipment_id === m.id);
-  const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
+  const ph = (photos || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
+  const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
   const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
   return (
     <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
@@ -474,8 +474,8 @@ export function Machines({ me, highlightedRequest }) {
   };
   if (!all) return <Spinner />;
   const Card = ({ m, review }) => {
-    const ph = (photos || []).filter((p) => p.equipment_id === m.id);
-    const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
+    const ph = (photos || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
+    const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
     const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
     return (
       <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
