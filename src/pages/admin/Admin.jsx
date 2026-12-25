@@ -48,7 +48,7 @@ export default function Admin() {
     'user_id',
   );
   const heldQueue = useHeldCommunityContent(canReview ? profile.id : null);
-  const otherCounts = useAdminCounts(enabled);
+  const { counts: otherCounts, error: countsError, reload: reloadCounts } = useAdminCounts(enabled, profile?.role);
   const counts = { ...otherCounts, chat: heldQueue.failed ? null : heldQueue.rows?.length };
   if (loading) return <div className="wrap"><Spinner /></div>;
   if (!session || !profile || !isStaff) {
@@ -93,7 +93,7 @@ export default function Admin() {
         {current[0] === 'users' ? (
           <div key="users" className="admin-panel admin-staff-panel"><View me={profile} /></div>
         ) : (
-          <AdminQueueDashboard counts={counts} setTab={setTab} current={current} showTotal={!tab} View={View} heldQueue={heldQueue} me={profile} highlightedRequest={highlightedRequest} />
+          <AdminQueueDashboard counts={counts} countsError={countsError || (canReview && heldQueue.failed)} reloadCounts={() => { reloadCounts(); heldQueue.reload(); }} setTab={setTab} current={current} View={View} heldQueue={heldQueue} me={profile} highlightedRequest={highlightedRequest} />
         )}
       </main>
       <TabBar isAdmin isSuperAdmin={isSuperAdmin} />
@@ -283,26 +283,25 @@ function QueueIcon({ name }) {
   );
 }
 
-function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, heldQueue, highlightedRequest }) {
+function AdminQueueDashboard({ counts, countsError, reloadCounts, setTab, current, View, me, heldQueue, highlightedRequest }) {
   useLang();
   const items = [
     ['owners', 'Owner Approvals'], ['machines', 'Machine Requests'],
     ['tech', 'Technician Requests'], ['operator', 'Operator Requests'],
     ['parking', 'Parking Requests'], ['chat', 'Flagged Chat'],
   ].filter(([key]) => TABS.some(([tabKey, , , roles]) => tabKey === key && roles.includes(me.role)));
-  const pending = showTotal
-    ? items.reduce((sum, [key]) => sum + (counts[key] || 0), 0)
-    : counts[current[0]];
+  const pending = items.every(([key]) => Number.isFinite(counts[key]))
+    ? items.reduce((sum, [key]) => sum + counts[key], 0) : null;
   return (
-    <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
+    <section className="admin-dashboard admin-queue-dashboard admin-overview" aria-label="Admin request queue">
       <div className="admin-dashboard-heading">
         <div>
           <h1>{t('Requests')}</h1>
-          <p>{t('Select a queue to review')}</p>
+          <p>{t('Choose a queue to review')}</p>
         </div>
-        <span className="admin-pending-badge">
+        <span className="admin-pending-badge" role="status">
           <span className="admin-pending-dot" aria-hidden="true" />
-          <span className="tabular">{pending ?? '…'}</span> {t('pending')}
+          {pending === null ? t(countsError ? 'Counts unavailable' : 'Loading counts…') : <><span className="tabular">{pending}</span> {t('pending')}</>}
         </span>
       </div>
       <div className="admin-request-grid">
@@ -316,13 +315,14 @@ function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, hel
           >
             <div className="admin-request-tile-top">
               <span className="admin-request-icon"><QueueIcon name={key} /></span>
-              <strong className="tabular">{counts[key] ?? '…'}</strong>
+              <strong className="tabular">{counts[key] === null ? '—' : counts[key] ?? '…'}</strong>
             </div>
             <span className="admin-request-label">{t(label)}</span>
           </button>
         ))}
       </div>
-      <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} highlightedRequest={highlightedRequest} /></div>
+      {countsError && <div className="owner-data-warning" role="status">{t('Some queue counts are unavailable.')} <button type="button" className="btn small" onClick={reloadCounts}>{t('Retry counts')}</button></div>}
+      <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} highlightedRequest={highlightedRequest} onReviewed={reloadCounts} /></div>
     </section>
   );
 }
@@ -355,27 +355,38 @@ function AdminAlerts({ go, role }) {
   );
 }
 
-function useAdminCounts(enabled) {
+function useAdminCounts(enabled, role) {
   const [counts, setCounts] = useState({});
+  const [error, setError] = useState(false);
+  const reload = useRef(null);
   useEffect(() => {
     if (!enabled) return undefined;
-    let on = true;
+    let active = true;
+    let generation = 0;
+    setCounts({}); setError(false);
     const run = async () => {
-      const n = {};
-      const c = async (key, table, eq, f) => { try { const r = await db.from(table).select({ eq, filter: f }); n[key] = r.length; } catch { n[key] = 0; } };
+      const request = ++generation;
+      const next = {}; let failed = false;
+      const count = async (key, table, eq) => {
+        // Do not request counts for queues this staff role cannot access.
+        if (!TABS.some(([tab, , , roles]) => tab === key && roles.includes(role))) return;
+        try { next[key] = (await db.from(table).select({ eq })).length; }
+        catch { next[key] = null; failed = true; }
+      };
       await Promise.all([
-        c('owners', 'profiles', { status: 'pending' }), c('machines', 'equipment', { status: 'pending' }),
-        c('tech', 'technician_requests', { status: ACTIVE_TECHNICIAN_STATUSES }),
-        c('operator', 'operator_requests', { status: ACTIVE_OPERATOR_STATUSES }),
-        c('parking', 'parking_requests', { status: 'requested' }),
+        count('owners', 'profiles', { status: 'pending' }), count('machines', 'equipment', { status: 'pending' }),
+        count('tech', 'technician_requests', { status: ACTIVE_TECHNICIAN_STATUSES }),
+        count('operator', 'operator_requests', { status: ACTIVE_OPERATOR_STATUSES }),
+        count('parking', 'parking_requests', { status: 'requested' }),
       ]);
-      if (on) setCounts(n);
+      if (active && request === generation) { setCounts(next); setError(failed); }
     };
-    run();
+    reload.current = run;
+    void run();
     const off = db.subscribe(['profiles', 'equipment', 'technician_requests', 'operator_requests', 'parking_requests'], run);
-    return () => { on = false; off(); };
-  }, [enabled]);
-  return counts;
+    return () => { active = false; reload.current = null; off(); };
+  }, [enabled, role]);
+  return { counts, error, reload: () => reload.current?.() };
 }
 
 function AdminKpis({ allowed, current, setTab, counts }) {
