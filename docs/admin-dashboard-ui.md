@@ -1,0 +1,30 @@
+# Admin dashboard UI
+
+Implemented on `feat/admin-ui-changes` from the approved RIGR desktop/mobile mockup.
+
+## Behaviour
+
+- Keep the existing role-filtered queues, desktop sidebar and mobile navigation.
+- Use a compact six-column queue strip on desktop and three-by-two selectors on mobile. The total pending badge is the sum of the visible permitted queues; unavailable counts are not converted into zero. Retry refreshes the count queries and held-content count.
+- Present pending owners as a desktop table and concise mobile rows. Search matches business name, city, contact number and business type, including Hindi type labels. Review opens only that owner's existing detailed checks and decision controls. Back retains the search and restores focus.
+- Preserve PAN/GST format checks, required-document checks, verification-attempt gating, original-document confirmation, correction notes, audit events, notifications and existing approval/rejection API payloads. Staff-created/legacy approvals retain their original path. An in-flight decision disables duplicate actions and navigation until it resolves.
+- Fetch documents for the selected owner independently. A failed or potentially capped overview response shows Check documents/Unavailable rather than declaring files missing. Document counts describe uploaded records, not identity verification or approval. Real verification remains inside Review and on the server.
+- Notification links open the requested owner's review. Failed decision requests retain the pending application and do not display success.
+- Keep existing registration, staff, settings, document preview, machine and service actions. No authentication/MFA rules, permission policies, API contracts or database schema were changed. No new migration, environment setting or dependency is needed for this UI.
+
+## Verification
+
+- `npm test`: 312 passed, 9 skipped in the existing suite. No failing tests.
+- `node tests/admin-dashboard.browser.mjs`: 19 browser scenario groups using the actual Admin/Owners components and isolated data. Covers approvals and correction, confirmation cancellation, duplicate submission, failed decisions, legacy/staff-created approval, invalid PAN/GST/missing proof, document errors and retry, capped document results, loading/empty/error counts, all staff roles plus signed-out/MFA/vendor gates, notification links, registration/staff/settings navigation, document preview, machine approval/correction, technician assignment, operator fulfilment and parking approval.
+- English/Hindi rendered at 320, 360, 375, 390, 414, 768, 1024, 1280 and 1440px with long business names. Keyboard focus, normal-text contrast (at least 4.5:1 for the new overview actions/statuses), 200% text resizing, console errors and mobile navigation clearance checked. Desktop/mobile screenshots inspected against the approved direction.
+- Production build and Git whitespace checks passed. The pre-existing bundle-size advisory remains.
+
+The browser runner uses desktop Edge with viewport emulation and fixture-only database/API operations, not production mutations. It saves screenshots to a temporary directory by default; set `RIGR_SCREENSHOT_DIR` to keep them in a chosen directory. Physical Android/iOS devices, a production account approval and a formal screen-reader/automated accessibility certification have not been tested here. The nine skipped existing tests remain unverified by this run.
+
+## Owner review details
+
+- The approved owner review uses a company and applicant summary, expandable document readings and a separate decision panel. Desktop uses two columns; mobile stacks documents above the decision. Original files open independently of disclosure controls.
+- Saved warnings expand automatically; extracted fields, additional PAN readings, registration comparisons and previous/current correction context stay accessible. Model/version and cache metadata are under Technical details. Bank account display is limited to the last four digits.
+- Loading, unreadable, missing, replaced and unavailable states are distinct. Failed evidence requests offer retry. Late responses are discarded after changing owners or replacing files, and the existing verification-attempt gate remains in place.
+- Review notes are multiline; Send back requires a reason. Approve retains the existing document requirements, format checks, original confirmation, audit and server decision calls. No extraction model or production verification policy was changed.
+- Extended browser coverage includes second PAN readings, known/unknown flags, partial evidence failures, original-link failures, replaced-file and abandoned-review races, and expanded English/Hindi review layouts at all nine widths, including 200% text reflow.
