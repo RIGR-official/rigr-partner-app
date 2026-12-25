@@ -125,7 +125,7 @@ export default function EquipmentList() {
     // Staff need to see every machine, including draft/pending/rejected items;
     // the Admin review queue is not the only place they manage equipment.
     eq: isAdmin ? undefined : { owner_id: profile.id },
-    order: ['created_at', false], limit: 100,
+    order: ['created_at', sort === 'oldest'], limit: 100,
   });
   const machineIds = useMemo(() => (machines || []).map((m) => m.id), [machines]);
   const locations = [...new Set([...INDIAN_CITIES, ...(machines || []).map((machine) => machine.city).filter(Boolean)])].sort();
@@ -379,6 +379,7 @@ export default function EquipmentList() {
         <div className="equipment-toolbar-actions">
         <select className="equipment-sort" aria-label="Sort machines" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="latest">Latest</option>
+          <option value="oldest">Oldest</option>
           <option value="price-high">Price ↑</option>
           <option value="price-low">Price ↓</option>
           <option value="alphabetical">Alphabetical</option>

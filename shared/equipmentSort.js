@@ -1,6 +1,14 @@
 export function sortEquipment(machines, sort) {
   if (sort === 'latest') return machines;
   return [...machines].sort((a, b) => {
+    if (sort === 'oldest') {
+      const dateA = Date.parse(a.created_at);
+      const dateB = Date.parse(b.created_at);
+      const hasA = Number.isFinite(dateA);
+      const hasB = Number.isFinite(dateB);
+      if (hasA !== hasB) return hasA ? -1 : 1;
+      return hasA ? dateA - dateB : 0;
+    }
     if (sort === 'location') {
       const cityA = (a.city || '').trim();
       const cityB = (b.city || '').trim();
