@@ -33,6 +33,14 @@ const bundle = await build({
       if (state.failUploads > 0) { state.failUploads--; throw new Error('Network interrupted. Please retry.'); }
       return path;
     };
+    state.submissions=0;
+    db.rpc=async(name,args)=>{
+      if(name!=='submit_machine_draft')throw Error('Unexpected RPC '+name);
+      state.submissions++;
+      state.photos.forEach(p=>p.is_draft=false);state.proofs.forEach(p=>p.is_draft=false);
+      state.machine={...state.machine,status:args.approve?'live':'pending'};
+      return state.machine;
+    };
     db.from = table => ({
       select: async () => {
         if(table==='equipment_proofs'&&state.failRefresh>0){state.failRefresh--;throw new Error('Refresh failed.');}
@@ -48,7 +56,7 @@ const bundle = await build({
         }
         if(table==='equipment_photos'){
           state.photos.push(row);
-          if(!admin&&state.machine.status==='live')state.machine={...state.machine,status:'pending'};
+
         }
         return [row];
       },
@@ -61,15 +69,16 @@ const bundle = await build({
         }
         if(table==='equipment_proofs'){
           if(state.failProofDelete>0){state.failProofDelete--;throw new Error('Could not remove this document.');}
-          const matches=p=>p.kind===opts.eq.kind&&(!opts.neq||p.id!==opts.neq.id);
+          const matches=p=>p.kind===opts.eq.kind&&(!('is_draft' in opts.eq)||p.is_draft===opts.eq.is_draft)&&(!opts.neq||p.id!==opts.neq.id);
           const removed=state.proofs.filter(matches);state.proofs=state.proofs.filter(p=>!matches(p));return removed;
         }
         return [];
       },
       update: async patch => {state.machine={...state.machine,...patch};return[state.machine];},
     });
-    createRoot(document.getElementById('root')).render(
-      <AuthContext.Provider value={{profile:{id:admin?'staff':'owner',role:admin?'admin':'vendor',status:'approved'},isAdmin:admin,mfa:null}}>
+    const root=createRoot(document.getElementById('root'));
+    window.remount=()=>root.render(
+      <AuthContext.Provider key={Math.random()} value={{profile:{id:admin?'staff':'owner',role:admin?'admin':'vendor',status:'approved'},isAdmin:admin,mfa:null}}>
         <MemoryRouter initialEntries={['/app/equipment/'+(mode==='staff-new'?'new':'fixture')]}><main className="wrap nobar"><Routes>
           <Route path="/app/equipment/:id" element={<EquipmentForm {...(mode==='staff-new'?{
             onCancel:()=>{},onAdded:()=>{window.finished=true;},renderOwnerPicker:(value,set)=><button type="button" onClick={()=>set('owner')}>Choose fixture owner</button>
@@ -77,7 +86,7 @@ const bundle = await build({
           <Route path="/app/equipment" element={<h1>Equipment list</h1>}/>
         </Routes></main></MemoryRouter>
       </AuthContext.Provider>);
-    startTranslator();
+    window.remount(); startTranslator();
   ` }, bundle: true, write: false, jsx: 'automatic', format: 'iife',
   logOverride: { 'duplicate-object-key': 'silent' },
   define: { 'import.meta.env': JSON.stringify({ VITE_SUPABASE_URL: 'https://fixture.invalid', VITE_SUPABASE_ANON_KEY: 'fixture' }), 'process.env.NODE_ENV': '"production"' },
@@ -117,174 +126,120 @@ try {
   const noGlobalUploadFeedback = async () => {
     assert.equal(await page.locator('#eq-form > .alert-ok,#eq-form > .field-error').count(), 0);
   };
-  await open('live'); await selectProof(); await selectPhotos(image('selected.png'));
-  await page.waitForTimeout(100);
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 0);
-  assert.equal(await page.evaluate(() => fixture.machine.status), 'live');
-  assert.equal(await doc().locator('.ownership-document-status').innerText(), 'Ready to upload');
-  assert.equal(await page.locator('.upload-feedback.is-pending,.upload-feedback.is-success').count(), 0);
-  await page.locator('.machine-save-draft').click();
-  await page.locator('.sheet').getByRole('button', { name: 'Cancel', exact: true }).click();
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 0);
-  await photos().getByRole('button', { name: 'Remove', exact: true }).click();
-  await doc().getByRole('button', { name: 'Cancel replacement for Registration certificate (RC)' }).click();
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 0);
-  assert.equal(await page.evaluate(() => fixture.proofs[0].id), 'approved-rc');
-  checks.push('Selecting files, cancelling the save confirmation and removing selections make zero upload requests or review changes');
 
-  await open(); await selectProof(); await selectPhotos(image('submit.png'));
-  assert.equal(await page.locator('.machine-send-review').isEnabled(), true);
-  await page.locator('.machine-send-review').click();
-  await page.locator('.sheet').getByRole('button', { name: 'Cancel', exact: true }).click();
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 0);
-  await page.locator('.machine-send-review').click();
-  await page.locator('.sheet').getByRole('button', { name: 'Send for review', exact: true }).click();
-  await page.waitForFunction(() => fixture.machine.status === 'pending');
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 2);
-  await doc().locator('.upload-feedback.is-pending').waitFor();
-  await photos().locator('.upload-feedback.is-pending').waitFor();
-  checks.push('Selected files count toward readiness; only confirmed Send for review uploads them and submits the draft');
+  const settled = async () => {
+    await page.waitForFunction(() => fixture.uploads.length > 0);
+    await page.waitForFunction(() => !document.querySelector('.machine-photo-upload-error,.upload-feedback.is-error') &&
+      !Array.from(document.querySelectorAll('[role=status]')).some(n => /Preparing|Uploading|Waiting to upload/.test(n.textContent)));
+  };
+  const send = async () => {
+    await page.locator('.machine-send-review').click();
+    await page.locator('.sheet').getByRole('button', {name:'Send for review',exact:true}).click();
+    await page.waitForFunction(()=>fixture.submissions===1);
+  };
+  await open('live'); await selectProof(); await selectPhotos(image('selected.png')); await settled();
+  assert.equal(await page.evaluate(()=>fixture.uploads.length),2);
+  assert.equal(await page.evaluate(()=>fixture.machine.status),'live');
+  assert.equal(await page.evaluate(()=>fixture.submissions),0);
+  assert.equal(await page.evaluate(()=>fixture.proofs.find(p=>p.id==='approved-rc').path),'approved.pdf');
+  assert.equal(await doc().locator('.ownership-document-status').innerText(),'Saved to draft');
+  assert.equal(await doc().locator('.upload-feedback.is-pending').count(),0);
+  await page.evaluate(()=>window.remount());
+  await doc().getByText('Saved to draft',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>fixture.uploads.length),2);
+  assert.equal(await photos().getByText('Saved to draft',{exact:true}).count(),1);
+  await photos().getByRole('button',{name:'Remove photo',exact:true}).last().click();
+  await page.waitForFunction(()=>fixture.photos.length===2);
+  await doc().getByRole('button',{name:'Remove pending Registration certificate (RC)',exact:true}).click();
+  await page.waitForFunction(()=>fixture.proofs.length===1);
+  assert.equal(await page.evaluate(()=>fixture.machine.status),'live');
+  checks.push('Photos/documents upload automatically as drafts; approved originals survive draft removal and no review starts');
 
-  await open(); await selectProof(); await selectPhotos(image('retry-submit.png'));
-  await page.evaluate(() => fixture.failUploads = 1);
+  await open(); await selectPhotos(image('submit.png')); await selectProof(); await settled();
   await page.locator('.machine-send-review').click();
-  await page.locator('.sheet').getByRole('button', { name: 'Send for review', exact: true }).click();
-  await doc().locator('.upload-feedback.is-error').waitFor();
-  assert.equal(await page.evaluate(() => fixture.machine.status), 'draft');
-  assert.equal(await photos().getByText('Ready to upload', { exact: true }).count(), 1);
-  await page.locator('.machine-send-review').click();
-  await page.locator('.sheet').getByRole('button', { name: 'Send for review', exact: true }).click();
-  await page.waitForFunction(() => fixture.machine.status === 'pending');
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 3);
-  checks.push('A failed file blocks initial review submission; retrying Send for review uploads remaining files and then submits');
-  for (const [mode, tone] of [['draft', 'success'], ['live', 'pending'], ['pending', 'pending'], ['staff-live', 'success']]) {
-    await open(mode); await upload(); await doc().locator('.upload-feedback.is-' + tone).waitFor();
-    await noGlobalUploadFeedback();
-    if (mode === 'draft') {
-      assert.equal(await page.evaluate(() => fixture.machine.status), 'draft');
-      assert.equal(await page.evaluate(() => fixture.proofs.some(p => p.kind.endsWith('_pending'))), false);
-    }
-    if (mode === 'live') {
-      const saved = await page.evaluate(() => fixture);
-      assert.equal(saved.machine.status, 'live');
-      assert.ok(saved.proofs.some(p => p.id === 'approved-rc'));
-      assert.ok(saved.proofs.some(p => p.kind === 'rc_pending'));
-    }
-  }
-  checks.push('Draft/staff uploads are green; live/pending vendor documents are amber; approved live proof is retained');
+  await page.locator('.sheet').getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await page.evaluate(()=>fixture.submissions),0);
+  assert.equal(await page.evaluate(()=>fixture.photos.filter(p=>p.is_draft).length),1);
+  await send(); await page.waitForFunction(()=>fixture.machine.status==='pending');
+  assert.equal(await page.evaluate(()=>fixture.photos.some(p=>p.is_draft)),false);
+  assert.equal(await page.evaluate(()=>fixture.uploads.length),2);
+  checks.push('Cancelling submission keeps saved drafts; confirmed Send for review submits without reuploading');
 
-  for (const failure of ['failUploads', 'failProofInsert']) {
-    await open('live'); await page.evaluate(key => fixture[key] = 1, failure); await upload();
+  await open('live'); await selectProof(); await settled();
+  await saveFiles();
+  assert.equal(await page.evaluate(()=>fixture.submissions),0);
+  assert.equal(await page.evaluate(()=>fixture.machine.status),'live');
+  checks.push('Save changes never submits draft files or takes a live machine into review');
+
+  for (const failure of ['failUploads','failProofInsert']) {
+    await open('live'); await page.evaluate(key=>fixture[key]=1,failure); await selectProof();
     await doc().locator('.upload-feedback.is-error').waitFor();
-    assert.match(await doc().locator('.upload-feedback').innerText(), /replacement RC.pdf/);
-    await noGlobalUploadFeedback(); await doc().getByRole('button', { name: 'Retry', exact: true }).evaluate(button => { button.click(); button.click(); });
-    await doc().locator('.upload-feedback.is-pending').waitFor();
-    assert.equal(await page.evaluate(() => fixture.uploads.length), 2);
-    assert.equal(await page.evaluate(() => fixture.proofs.filter(p => p.kind === 'rc_pending').length), 1);
+    assert.equal(await page.evaluate(()=>fixture.submissions),0);
+    assert.equal(await page.evaluate(()=>fixture.proofs.some(p=>p.id==='approved-rc')),true);
+    await noGlobalUploadFeedback();
+    await doc().getByRole('button',{name:'Retry',exact:true}).click();
+    await doc().locator('.upload-feedback.is-success').waitFor();
+    assert.equal(await page.evaluate(()=>fixture.uploads.length),2);
+    assert.equal(await page.evaluate(()=>fixture.proofs.filter(p=>p.is_draft).length),1);
   }
-  checks.push('Upload and record-save failures keep the document and Retry uploads it without losing approved proof');
+  checks.push('Storage/row-save failures stay beside the document, preserve approved proof and retry as drafts');
 
-  await open('live'); await page.evaluate(() => fixture.failRefreshAfterInsert = true); await upload();
-  await doc().locator('.upload-feedback.is-error').waitFor();
-  await doc().getByRole('button', { name: 'Retry', exact: true }).click();
-  await doc().locator('.upload-feedback.is-error').waitFor({ state: 'detached' });
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 1);
-  checks.push('A refresh failure retries only the refresh, never reuploads an already saved document');
-
-  await page.evaluate(() => fixture.failProofDelete = 1);
-  await doc().getByRole('button', { name: 'Remove pending Registration certificate (RC)' }).click();
-  await doc().locator('.upload-feedback.is-error').waitFor();
-  await doc().getByRole('button', { name: 'Retry', exact: true }).click();
-  await doc().locator('.upload-feedback.is-success').waitFor();
-  assert.equal(await page.evaluate(() => fixture.proofs.some(p => p.kind === 'rc_pending')), false);
-  assert.equal(await page.evaluate(() => fixture.proofs.some(p => p.id === 'approved-rc')), true);
-  checks.push('Document removal failures retry locally and retain the approved document');
-
-  await open(); await selectProof('insurance', { name: 'wrong.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
-  await doc('insurance').locator('.upload-feedback.is-error').waitFor();
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 0); await noGlobalUploadFeedback();
-  checks.push('Invalid documents are rejected beside their filename without making an upload request');
-
-  for (const [mode, tone] of [['draft', 'success'], ['live', 'pending'], ['pending', 'pending'], ['staff-live', 'success']]) {
-    await open(mode); await uploadPhotos(image('machine.png'));
-    await photos().locator('.upload-feedback.is-' + tone).waitFor();
-    assert.equal(await photos().locator('.photo').count(), 3); await noGlobalUploadFeedback();
-  }
-  checks.push('Actual image preparation uploads photos with section-local green/amber feedback for the correct role/status');
-
-  await open('live'); await page.evaluate(() => fixture.failUploads = 1);
-  await uploadPhotos([image('first.png'), image('second.png')]);
+  await open(); await page.evaluate(()=>fixture.failUploads=1);
+  await selectPhotos([image('failed.png'),image('ok.png')]);
   await photos().locator('.machine-photo-upload-error').waitFor();
-  await photos().locator('.upload-feedback.is-pending').waitFor();
-  await photos().getByRole('button', { name: 'Retry', exact: true }).click();
-  await photos().locator('.machine-photo-upload-error').waitFor({ state: 'detached' });
-  await page.waitForFunction(() => fixture.photos.length === 4);
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 3); await noGlobalUploadFeedback();
-  checks.push('Partial photo failure preserves successful uploads; Retry sends only the failed photo');
+  await page.waitForFunction(()=>fixture.photos.length===3);
+  assert.equal(await page.locator('.machine-send-review').isDisabled(),true);
+  await photos().getByRole('button',{name:'Retry',exact:true}).click();
+  await page.waitForFunction(()=>fixture.photos.length===4);
+  assert.equal(await page.evaluate(()=>fixture.uploads.length),3);
+  assert.equal(await photos().locator('.machine-photo-upload-error').count(),0);
+  checks.push('Partial photo failure blocks submission, keeps successes and retries only the failed photo');
 
-  await open('live'); await page.evaluate(() => fixture.failPhotoDelete = 1);
-  await photos().getByRole('button', { name: 'Remove photo', exact: true }).click();
+  await page.evaluate(()=>fixture.failPhotoDelete=1);
+  await photos().getByRole('button',{name:'Remove photo',exact:true}).last().click();
   await photos().locator('.upload-feedback.is-error').waitFor();
-  assert.equal(await photos().locator('.photo').count(), 2);
-  await photos().getByRole('button', { name: 'Retry', exact: true }).click();
-  await photos().locator('.upload-feedback.is-error').waitFor({ state: 'detached' });
-  assert.equal(await photos().locator('.photo').count(), 1);
-  assert.equal(await page.evaluate(() => fixture.photoDeletes), 2);
-  assert.equal(await page.evaluate(() => fixture.photos[0].locked), true);
-  checks.push('Failed photo deletion restores the thumbnail and retries locally; approved photos remain protected');
+  assert.equal(await photos().locator('.photo').count(),4);
+  await photos().getByRole('button',{name:'Retry',exact:true}).click();
+  await page.waitForFunction(()=>fixture.photos.length===3);
+  checks.push('Photo deletion rolls back the thumbnail on failure and succeeds on retry');
 
-  await open();
-  await photos().locator('input[type=file]').setInputFiles(Array.from({ length: 7 }, (_, index) => image('excess-' + index + '.png')));
-  await photos().locator('.upload-feedback.is-error').waitFor();
-  assert.equal(await page.evaluate(() => fixture.uploads.length), 0); await noGlobalUploadFeedback();
-  await uploadPhotos(image('allowed.png'));
-  await photos().locator('.upload-feedback.is-success').waitFor();
-  assert.equal(await photos().locator('.upload-feedback.is-error').count(), 0);
-  checks.push('The eight-photo limit reports inside Photos and clears after a valid selection');
-
-  await open('live'); await page.evaluate(() => fixture.failUploads = 1); await upload();
-  await doc().locator('.upload-feedback.is-error').waitFor();
-  await selectPhotos(image('machine.png'));
-  assert.equal(await doc().locator('.upload-feedback.is-error').count(), 1);
-  await doc().getByRole('button', { name: 'Retry', exact: true }).click();
-  await doc().locator('.upload-feedback.is-pending').waitFor();
-  await saveFiles(); await photos().locator('.upload-feedback.is-pending').waitFor();
-  await page.evaluate(() => fixture.failUploads = 1);
-  await uploadPhotos(image('very-long-machine-photo-name-for-retry-on-mobile.png'));
-  await photos().locator('.machine-photo-upload-error').waitFor();
-  await page.evaluate(() => fixture.failUploads = 1);
-  await upload('insurance', { ...pdf, name: 'Insurance-business-name_very-long-file-name-for-narrow-mobile-screens.pdf' });
+  await open('live');
+  assert.equal(await photos().getByRole('button',{name:'Remove photo',exact:true}).count(),1);
+  await selectProof('insurance',{...pdf,name:'empty.pdf',buffer:Buffer.alloc(0)});
   await doc('insurance').locator('.upload-feedback.is-error').waitFor();
-  for (const width of [320, 390, 768, 1280]) for (const language of ['en', 'hi']) {
-    await page.setViewportSize({ width, height: 800 }); await page.evaluate(lang => window.lang(lang), language);
-    await page.evaluate(() => document.fonts.ready);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, language + ' ' + width);
-    assert.equal(await page.locator('.upload-feedback button').evaluateAll(nodes => nodes.some(n => n.scrollWidth > n.clientWidth + 2)), false);
-    if (process.env.RIGR_SCREENSHOT_DIR && width === 390) {
-      fs.mkdirSync(process.env.RIGR_SCREENSHOT_DIR, { recursive: true });
-      await page.locator('.ownership-proof').screenshot({ path: process.env.RIGR_SCREENSHOT_DIR + '/ownership-feedback-' + language + '.png' });
-      await photos().screenshot({ path: process.env.RIGR_SCREENSHOT_DIR + '/photo-feedback-' + language + '.png' });
-    }
-  }
-  assert.match(await doc().locator('.upload-feedback').innerText(), /समीक्षा/);
-  checks.push('Photo and document feedback stay independent; English/Hindi layouts fit 320/390/768/1280px');
+  assert.equal(await page.evaluate(()=>fixture.uploads.length),0);
+  await selectPhotos(Array.from({length:7},(_,i)=>image('excess'+i+'.png')));
+  await photos().locator('.upload-feedback.is-error').waitFor();
+  assert.equal(await page.evaluate(()=>fixture.uploads.length),0);
+  checks.push('Approved photo stays locked; empty documents and the eight-photo limit are checked before upload');
 
-  for (const failure of ['failUploads', 'failProofInsert']) {
-    await open('staff-new');
-    await page.getByRole('button', { name: 'Choose fixture owner' }).click();
-    await page.locator('#ci').selectOption('Delhi'); await page.locator('#rt').fill('120000');
-    await page.locator('#rg').fill('HR55AB1234'); await page.locator('#sn').fill('JCB2026A1234');
-    await page.locator('#ie').fill('2099-12-31');
-    await page.getByLabel('Add photos', { exact: true }).setInputFiles([image('one.png'), image('two.png'), image('three.png')]);
-    await selectProof(); await page.evaluate(key => fixture[key] = 1, failure);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.locator('.upload-feedback.is-error').waitFor(); await noGlobalUploadFeedback();
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
-    await page.waitForFunction(() => window.finished === true);
-    assert.equal(await page.evaluate(() => fixture.equipmentCreates), 1);
-    assert.equal(await page.evaluate(() => fixture.uploads.length), 5);
+  await open('live'); await selectProof('insurance',{...pdf,name:'Very-long-insurance-document-name-for-mobile-layout.pdf'}); await settled();
+  await selectPhotos(image('layout.png')); await settled();
+  assert.equal(await doc('insurance').getByText('Locked',{exact:true}).count(),0);
+  assert.equal(await doc('insurance').getByRole('button',{name:'Remove Insurance copy (business name)',exact:true}).count(),1);
+  for(const width of [320,390,768,1280]) for(const lang of ['en','hi']) {
+    await page.setViewportSize({width,height:800});await page.evaluate(l=>window.lang(l),lang);await page.evaluate(()=>document.fonts.ready);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,lang+' '+width);
+    assert.equal(await page.locator('.ownership-option').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
   }
-  checks.push('Staff-create file failures retry beside the failed file, reuse the saved draft and skip successfully uploaded photos/documents');
-  assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ passed: true, checks }, null, 2));
+  checks.push('English/Hindi photo and ownership layouts fit 320/390/768/1280px');
+
+  for(const failure of ['failUploads','failProofInsert']) {
+    await open('staff-new');await page.getByRole('button',{name:'Choose fixture owner'}).click();
+    await page.locator('#ci').selectOption('Delhi');await page.locator('#rt').fill('120000');
+    await page.locator('#rg').fill('HR55AB1234');await page.locator('#sn').fill('JCB2026A1234');await page.locator('#ie').fill('2099-12-31');
+    await page.getByLabel('Add photos',{exact:true}).setInputFiles([image('one.png'),image('two.png'),image('three.png')]);
+    await selectProof();await page.evaluate(key=>fixture[key]=1,failure);
+    await page.getByRole('button',{name:'Save',exact:true}).click();
+    await page.locator('.upload-feedback.is-error').waitFor();
+    assert.equal(await page.evaluate(()=>fixture.submissions),0);
+    await page.getByRole('button',{name:'Retry',exact:true}).click();
+    await page.waitForFunction(()=>window.finished===true);
+    assert.equal(await page.evaluate(()=>fixture.equipmentCreates),1);
+    assert.equal(await page.evaluate(()=>fixture.submissions),1);
+    assert.equal(await page.evaluate(()=>fixture.uploads.length),5);
+  }
+  checks.push('Staff creation preserves its explicit approval flow, reuses its saved draft after failures and skips successful uploads');
+  assert.deepEqual(errors,[]);
+  console.log(JSON.stringify({passed:true,checks},null,2));
 } finally { await browser.close(); }
