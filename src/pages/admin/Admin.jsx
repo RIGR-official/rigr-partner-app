@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useNotificationHighlight } from '../../lib/useNotificationHighlight.js';
 import { db } from '../../lib/db.js';
@@ -42,7 +42,7 @@ export default function Admin() {
   const canReview = enabled && ['admin', 'super_admin', 'moderator'].includes(profile.role);
   const { rows: staffNotifications, reload: reloadStaffNotifications } = useRows(
     'notifications',
-    { eq: { user_id: profile?.id || '-', read: false }, order: ['created_at', false], limit: 8 },
+    { eq: { user_id: profile?.id || '-', read: false }, order: ['created_at', false], limit: 50 },
     [profile?.id],
     enabled && ['admin', 'super_admin'].includes(profile?.role),
     'user_id',
@@ -62,32 +62,36 @@ export default function Admin() {
     <div className="admin">
       <DemoFlag />
       {confirmEl}
-      <header className="topbar">
-        <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
-          <Brand to={null} />
-          <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: 'var(--text-caption)', fontWeight: 'var(--font-bold)' }}>
-            {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
-          </span>
+      <header className="topbar admin-topbar">
+        <div className="admin-topbar-left">
+          <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
+            <Brand to={null} />
+            <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip admin-role-chip'}>
+              {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
+            </span>
+          </div>
         </div>
-        {profile.role !== 'super_admin' && <div className="row">
+        <div className="row admin-topbar-actions">
+          {['admin', 'super_admin'].includes(profile.role) && (
+            <StaffNotificationsBell rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} />
+          )}
           <button
             type="button"
+            className="admin-logout-btn"
             onClick={handleOut}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem', padding: '.35rem .8rem', borderRadius: 999, border: '1px solid rgba(255,255,255,0.28)', background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: 'var(--text-caption)', fontWeight: 'var(--font-semibold)', cursor: 'pointer' }}
           >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
               <polyline points="16 17 21 12 16 7" />
               <line x1="21" y1="12" x2="9" y2="12" />
             </svg>
-            Log out
+            <span>Log out</span>
           </button>
-        </div>}
+        </div>
       </header>
-      <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''}`}>
-        <StaffRequestNotifications rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} />
+      <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''} ${current[0] === 'users' ? 'admin-staff-content' : ''}`}>
         {current[0] === 'users' ? (
-          <div key="users" className="admin-panel"><View me={profile} /></div>
+          <div key="users" className="admin-panel admin-staff-panel"><View me={profile} /></div>
         ) : (
           <AdminQueueDashboard counts={counts} setTab={setTab} current={current} showTotal={!tab} View={View} heldQueue={heldQueue} me={profile} highlightedRequest={highlightedRequest} />
         )}
@@ -97,55 +101,227 @@ export default function Admin() {
   );
 }
 
-function StaffRequestNotifications({ rows, reload, setTab }) {
+const NOTIFICATION_TAB_META = {
+  admin_registration: { tab: 'owners', label: 'Owner Approvals' },
+  admin_machine: { tab: 'machines', label: 'Machine Requests' },
+  admin_technician: { tab: 'tech', label: 'Technician Requests' },
+  admin_operator: { tab: 'operator', label: 'Operator Requests' },
+  admin_parking: { tab: 'parking', label: 'Parking Requests' },
+};
+
+function StaffNotificationsBell({ rows, reload, setTab }) {
   const navigate = useNavigate();
-  if (!rows.length) return null;
-  const tabFor = {
-    admin_registration: 'owners',
-    admin_machine: 'machines',
-    admin_technician: 'tech',
-    admin_operator: 'operator',
-    admin_parking: 'parking',
+  const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const wrapRef = useRef(null);
+  const closeTimerRef = useRef(null);
+  const count = rows.length;
+
+  const openPanel = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setClosing(false);
+    setOpen(true);
   };
-  const markRead = async (notification, openTab) => {
-    await db.from('notifications').update({ read: true }, { eq: { id: notification.id, read: false } }).catch(() => {});
+
+  const closePanel = () => {
+    if (!open || closing) return;
+    setClosing(true);
+    closeTimerRef.current = setTimeout(() => {
+      setOpen(false);
+      setClosing(false);
+      closeTimerRef.current = null;
+    }, 150);
+  };
+
+  const togglePanel = () => {
+    if (open && !closing) closePanel();
+    else openPanel();
+  };
+
+  useEffect(() => () => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) closePanel();
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') closePanel();
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, closing]);
+
+  const markRead = async (notification) => {
+    const meta = NOTIFICATION_TAB_META[notification.kind];
+    closePanel();
+    await db.from('notifications').update({ read: true }, { eq: { id: notification.id, read: false } }).catch(() => { });
     await reload();
-    if (openTab) {
-      setTab(openTab);
-      navigate(`/admin?tab=${openTab}&notification=${encodeURIComponent(notification.id)}${notification.ref_id ? `&notification_ref=${encodeURIComponent(notification.ref_id)}` : ''}`);
+    if (meta?.tab) {
+      setTab(meta.tab);
+      const refQuery = notification.ref_id ? `&notification_ref=${encodeURIComponent(notification.ref_id)}` : '';
+      navigate(`/admin?tab=${meta.tab}&notification=${encodeURIComponent(notification.id)}${refQuery}`);
     }
   };
+
   const markAllRead = async () => {
-    await Promise.all(rows.map((row) => db.from('notifications').update({ read: true }, { eq: { id: row.id, read: false } }).catch(() => {})));
-    await reload();
+    if (!count || busy) return;
+    setBusy(true);
+    try {
+      await Promise.all(rows.map((row) => db.from('notifications').update({ read: true }, { eq: { id: row.id, read: false } }).catch(() => { })));
+      await reload();
+    } finally {
+      setBusy(false);
+    }
   };
+
   return (
-    <section className="admin-staff-notifications" aria-label="New admin requests">
-      <div className="row between"><strong>New Requests</strong><button type="button" className="linkbtn small" onClick={markAllRead}>Mark all read</button></div>
-      {rows.map((row) => (
-        <button type="button" className="admin-staff-notification" key={row.id} onClick={() => markRead(row, tabFor[row.kind])}>
-          <span className="admin-staff-notification-dot" aria-hidden="true" />
-          <span><strong>{row.text}</strong><small>{new Date(row.created_at).toLocaleString('en-IN')}</small></span>
-        </button>
-      ))}
-    </section>
+    <div className="admin-notif-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className={`admin-notif-btn ${open && !closing ? 'is-open' : ''}`}
+        aria-label={count > 0 ? `Notifications, ${count} unread` : 'Notifications'}
+        aria-expanded={open && !closing}
+        aria-haspopup="dialog"
+        onClick={togglePanel}
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        {count > 0 && (
+          <span className="admin-notif-badge tabular" aria-hidden="true">
+            {count > 99 ? '99+' : count}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <section className={`admin-notif-panel ${closing ? 'is-closing' : 'is-opening'}`} role="dialog" aria-label="New admin requests">
+          <div className="admin-notif-head">
+            <div className="admin-notif-title">
+              <strong>Notifications</strong>
+              {count > 0 && <span className="admin-notif-pill tabular">{count}</span>}
+            </div>
+            <div className="admin-notif-head-actions">
+              {count > 0 && (
+                <button type="button" className="admin-notif-clear" disabled={busy} onClick={markAllRead}>
+                  {busy ? 'Clearing…' : 'Mark all read'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="admin-notif-close"
+                aria-label="Close notifications"
+                onClick={closePanel}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div className="admin-notif-list">
+            {count === 0 ? (
+              <div className="admin-notif-empty">
+                <strong>You&apos;re all caught up</strong>
+                <span>No unread admin requests right now.</span>
+              </div>
+            ) : rows.map((row) => {
+              const meta = NOTIFICATION_TAB_META[row.kind];
+              return (
+                <button
+                  type="button"
+                  className="admin-notif-item"
+                  key={row.id}
+                  onClick={() => markRead(row)}
+                >
+                  <span className="admin-notif-dot" aria-hidden="true" />
+                  <span className="admin-notif-body">
+                    <strong>{row.text}</strong>
+                    <span className="admin-notif-meta">
+                      {meta?.label && <span className="admin-notif-kind">{meta.label}</span>}
+                      <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString('en-IN')}</time>
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+const QUEUE_ICONS = {
+  owners: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+  machines: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
+  tech: 'M12 2a4 4 0 0 1 4 4v2H8V6a4 4 0 0 1 4-4zM5 10h14l-1 10H6L5 10z',
+  operator: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  parking: 'M5 3h9a5 5 0 0 1 0 10H5zM5 13v8',
+  chat: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7',
+};
+
+function QueueIcon({ name }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={QUEUE_ICONS[name] || QUEUE_ICONS.owners} />
+    </svg>
   );
 }
 
 function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, heldQueue, highlightedRequest }) {
   useLang();
   const items = [
-    ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
-    ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
-    ['parking', 'Parking Requests', 'P'], ['chat', 'Flagged Chat', '⚑'],
+    ['owners', 'Owner Approvals'], ['machines', 'Machine Requests'],
+    ['tech', 'Technician Requests'], ['operator', 'Operator Requests'],
+    ['parking', 'Parking Requests'], ['chat', 'Flagged Chat'],
   ].filter(([key]) => TABS.some(([tabKey, , , roles]) => tabKey === key && roles.includes(me.role)));
   const pending = showTotal
     ? items.reduce((sum, [key]) => sum + (counts[key] || 0), 0)
     : counts[current[0]];
   return (
     <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
-      <div className="admin-dashboard-heading"><div><h1>{t('Requests')}</h1><p>{t('Select a queue to review')}</p></div><span className="admin-pending-badge">● {pending ?? '…'} {t('pending')}</span></div>
-      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{t(label)}</span></button>)}</div>
+      <div className="admin-dashboard-heading">
+        <div>
+          <h1>{t('Requests')}</h1>
+          <p>{t('Select a queue to review')}</p>
+        </div>
+        <span className="admin-pending-badge">
+          <span className="admin-pending-dot" aria-hidden="true" />
+          <span className="tabular">{pending ?? '…'}</span> {t('pending')}
+        </span>
+      </div>
+      <div className="admin-request-grid">
+        {items.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={`admin-request-tile ${key === current[0] ? 'active' : ''}`}
+            aria-pressed={key === current[0]}
+            onClick={() => setTab(key)}
+          >
+            <div className="admin-request-tile-top">
+              <span className="admin-request-icon"><QueueIcon name={key} /></span>
+              <strong className="tabular">{counts[key] ?? '…'}</strong>
+            </div>
+            <span className="admin-request-label">{t(label)}</span>
+          </button>
+        ))}
+      </div>
       <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} highlightedRequest={highlightedRequest} /></div>
     </section>
   );
@@ -288,7 +464,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
       const rows = await db.from('profiles').select({ eq: { mobile } }).catch(() => []);
       const allowed = (rows || []).some((p) => p.role === 'admin' || p.role === 'super_admin');
       if (!allowed) {
-        await db.auth.signOut().catch(() => {});
+        await db.auth.signOut().catch(() => { });
         throw new Error('Not authorised for admin login.');
       }
     } catch (x) { setErr(x.message || 'Not authorised for admin login.'); }
@@ -310,43 +486,43 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
 
   return (
     <AdminAuthFrame title="Welcome Back, Admin" subtitle="Sign In To Manage Your Fleet Network.">
-        <div className="staff-signin-card stack">
-          {sessionError && <div className="field-error" role="alert">
-            <p>{sessionError}</p>
-            <button type="button" className="btn small" onClick={retrySession}>Retry session check</button>
-          </div>}
-          {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
-          {resetComplete && <div className="alert-ok small" role="status">Password updated. Sign in with your new password.</div>}
-            <div className="staff-signin-tabs" role="group" aria-label="Sign-in method">
-              <button type="button" aria-pressed={mode === 'email'} disabled={busy} onClick={() => { setMode('email'); setErr(''); }}>Email &amp; Pass</button>
-              <button type="button" aria-pressed={mode === 'otp'} disabled={busy} onClick={() => { setMode('otp'); setErr(''); }}>Mobile &amp; OTP</button>
-            </div>
-          {DEMO && <div className="alert-ok small">Demo Admin: <strong>9999900000</strong> · Super Admin: <strong>9999900001</strong> · Code: <strong>123456</strong></div>}
-              {mode === 'email' ? (
-                <form key="email" onSubmit={submitEmail} className="stack staff-signin-email">
-                  <div><label htmlFor="ae">Work email</label><input id="ae" type="email" autoComplete="username" placeholder="admin@rigr.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-                  <div><div className="staff-signin-label"><label htmlFor="ap">Password</label><button type="button" className="staff-signin-forgot" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button></div><div className="password-field"><input id="ap" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.2 0 8.7 4 10 8a12.7 12.7 0 0 1-2.3 4.1M6.2 6.2C4.4 7.4 3.2 9.2 2 12c1.3 4 4.8 8 10 8 1.4 0 2.7-.3 3.9-.8" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>}</button></div></div>
-                  {err && <div className="field-error" role="alert">{err}</div>}
-
-                  {passwordLimit.seconds > 0 && <p className="field-error">Too many incorrect password attempts. {passwordLimit.timerText}</p>}
-                  <button className="btn primary block" disabled={busy || !!passwordLimit.seconds}>{busy ? 'Signing in…' : 'Sign In to Console'} <span aria-hidden="true">→</span></button>
-                </form>
-              ) : (
-              <form key="otp" onSubmit={f.sent ? verifyOtp : sendOtp} className="stack staff-signin-otp">
-                <div>
-                  <label htmlFor="am">Mobile number</label>
-                  <div className="auth-phone-wrap">
-                    <span className="auth-cc">+91</span>
-                    <input id="am" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} />
-                  </div>
-                </div>
-                {f.sent && <div><div className="otp-code-heading"><label htmlFor="ac">6-character WhatsApp code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="ac" className="auth-otp-input" inputMode="text" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => { const next = e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6); setF((current) => ({ ...current, code: next })); if (next.length === 6 && !busy) verifyOtp(null, next); }} autoFocus /></div>}
-                {err && <div className="field-error" role="alert">{err}</div>}
-                <button className="btn primary block" disabled={busy}>{busy ? '...' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
-                {f.sent && <button type="button" className="btn block" disabled={busy || wait > 0} onClick={sendOtp}>Resend code</button>}
-              </form>
-              )}
+      <div className="staff-signin-card stack">
+        {sessionError && <div className="field-error" role="alert">
+          <p>{sessionError}</p>
+          <button type="button" className="btn small" onClick={retrySession}>Retry session check</button>
+        </div>}
+        {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
+        {resetComplete && <div className="alert-ok small" role="status">Password updated. Sign in with your new password.</div>}
+        <div className="staff-signin-tabs" role="group" aria-label="Sign-in method">
+          <button type="button" aria-pressed={mode === 'email'} disabled={busy} onClick={() => { setMode('email'); setErr(''); }}>Email &amp; Pass</button>
+          <button type="button" aria-pressed={mode === 'otp'} disabled={busy} onClick={() => { setMode('otp'); setErr(''); }}>Mobile &amp; OTP</button>
         </div>
+        {DEMO && <div className="alert-ok small">Demo Admin: <strong>9999900000</strong> · Super Admin: <strong>9999900001</strong> · Code: <strong>123456</strong></div>}
+        {mode === 'email' ? (
+          <form key="email" onSubmit={submitEmail} className="stack staff-signin-email">
+            <div><label htmlFor="ae">Work email</label><input id="ae" type="email" autoComplete="username" placeholder="admin@rigr.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+            <div><div className="staff-signin-label"><label htmlFor="ap">Password</label><button type="button" className="staff-signin-forgot" disabled={busy} onClick={() => { setForgot(true); setResetComplete(false); setErr(''); }}>Forgot password?</button></div><div className="password-field"><input id="ap" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 4.2A10.8 10.8 0 0 1 12 4c5.2 0 8.7 4 10 8a12.7 12.7 0 0 1-2.3 4.1M6.2 6.2C4.4 7.4 3.2 9.2 2 12c1.3 4 4.8 8 10 8 1.4 0 2.7-.3 3.9-.8" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>}</button></div></div>
+            {err && <div className="field-error" role="alert">{err}</div>}
+
+            {passwordLimit.seconds > 0 && <p className="field-error">Too many incorrect password attempts. {passwordLimit.timerText}</p>}
+            <button className="btn primary block" disabled={busy || !!passwordLimit.seconds}>{busy ? 'Signing in…' : 'Sign In to Console'} <span aria-hidden="true">→</span></button>
+          </form>
+        ) : (
+          <form key="otp" onSubmit={f.sent ? verifyOtp : sendOtp} className="stack staff-signin-otp">
+            <div>
+              <label htmlFor="am">Mobile number</label>
+              <div className="auth-phone-wrap">
+                <span className="auth-cc">+91</span>
+                <input id="am" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} disabled={f.sent} />
+              </div>
+            </div>
+            {f.sent && <div><div className="otp-code-heading"><label htmlFor="ac">6-character WhatsApp code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="ac" className="auth-otp-input" inputMode="text" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => { const next = e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6); setF((current) => ({ ...current, code: next })); if (next.length === 6 && !busy) verifyOtp(null, next); }} autoFocus /></div>}
+            {err && <div className="field-error" role="alert">{err}</div>}
+            <button className="btn primary block" disabled={busy}>{busy ? '...' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
+            {f.sent && <button type="button" className="btn block" disabled={busy || wait > 0} onClick={sendOtp}>Resend code</button>}
+          </form>
+        )}
+      </div>
     </AdminAuthFrame>
   );
 }
@@ -385,19 +561,19 @@ function TwoStep({ mfa, refresh }) {
   return (
     <AdminAuthFrame title="Two-step verification" subtitle={enroll ? 'Set up your authenticator app.' : 'Enter the current code from your authenticator app.'}>
       <div className="staff-signin-card stack">
-      {enroll ? (
-        <div className="stack">
-          <p>{t('Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator or similar), then enter the 6-digit code.')}</p>
-          <img alt={t('QR code to set up the authenticator app')} src={enroll.totp?.qr_code} style={{ width: 200, height: 200, background: '#fff' }} />
-          <p className="small muted">{t('Cannot scan? Enter this key:')} <code>{enroll.totp?.secret}</code></p>
-        </div>
-      ) : null}
-      <form onSubmit={verify} className="stack">
-        <div><label htmlFor="staff-authenticator-code">{t('6-digit code')}</label><input id="staff-authenticator-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></div>
-        {err && <div className="field-error" role="alert">{err}</div>}
-        <button className="btn primary block" disabled={busy || code.length < 6}>{t('Verify')}</button>
-      </form>
-      <button type="button" className="staff-signin-forgot" onClick={() => db.auth.signOut()}>{t('Use a different account')}</button>
+        {enroll ? (
+          <div className="stack">
+            <p>{t('Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator or similar), then enter the 6-digit code.')}</p>
+            <img alt={t('QR code to set up the authenticator app')} src={enroll.totp?.qr_code} style={{ width: 200, height: 200, background: '#fff' }} />
+            <p className="small muted">{t('Cannot scan? Enter this key:')} <code>{enroll.totp?.secret}</code></p>
+          </div>
+        ) : null}
+        <form onSubmit={verify} className="stack">
+          <div><label htmlFor="staff-authenticator-code">{t('6-digit code')}</label><input id="staff-authenticator-code" className="auth-otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></div>
+          {err && <div className="field-error" role="alert">{err}</div>}
+          <button className="btn primary block" disabled={busy || code.length < 6}>{t('Verify')}</button>
+        </form>
+        <button type="button" className="staff-signin-forgot" onClick={() => db.auth.signOut()}>{t('Use a different account')}</button>
       </div>
     </AdminAuthFrame>
   );
