@@ -1,6 +1,9 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Previous photo": "पिछली फ़ोटो",
+  "Next photo": "अगली फ़ोटो",
+  "View machine": "मशीन देखें",
   'Selected · Not saved': 'चुन ली गई · अभी सेव नहीं हुई',
   "Session verification is unavailable until the session database update is applied.": "सेशन डेटाबेस अपडेट लागू होने तक लॉगिन की जाँच उपलब्ध नहीं है।",
   "Retry session check": "लॉगिन फिर से जाँचें",

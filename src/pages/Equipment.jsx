@@ -13,6 +13,7 @@ import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, sta
 import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
+import EquipmentPhotoCarousel from '../components/EquipmentPhotoCarousel.jsx';
 import MachinePhotoPreview from '../components/MachinePhotoPreview.jsx';
 import UploadFeedback from '../components/UploadFeedback.jsx';
 import { prepareMachinePhoto } from '../lib/machinePhoto.js';
@@ -163,7 +164,7 @@ export default function EquipmentList() {
     (!cityFilter || machine.city === cityFilter) &&
     (!machineFilter || machine.type === machineFilter),
   ), sort), [machines, sort, cityFilter, machineFilter]);
-  const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, limit: 400 }, [machineIds.join(',')], machineIds.length > 0);
+  const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, order: ['created_at', true], limit: 800 }, [machineIds.join(',')], machineIds.length > 0);
   const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
   const [, setToast, toastEl] = useToast();
@@ -538,21 +539,15 @@ export default function EquipmentList() {
           >
             {highlightedMachine === m.id && <span className="notification-highlight-label">New update</span>}
             <div className="eq-card-photo">
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => nav(`/app/equipment/${m.id}`)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nav(`/app/equipment/${m.id}`); } }}
-                className="eq-thumb"
-                aria-label={`View ${m.make_model}`}
-              >
-                {ph[0] ? <Thumb path={ph[0].path} alt={m.make_model} /> : <div className="ph-img" />}
+              <EquipmentPhotoCarousel photos={ph} name={m.make_model || m.type || t('Machine')}
+                renderPhoto={photo => <Thumb path={photo.path} alt={m.make_model} />}
+                onOpen={() => nav(`/app/equipment/${m.id}`)}>
                 <span className="eq-thumb-status">
                   <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'ok' : m.status === 'pending' ? 'warn' : ''}>
                     {m.disabled_by_admin || m.disabled_by_owner ? 'Disabled' : !isAvail ? 'Offline' : live ? 'Live' : m.status === 'pending' ? 'Pending Review' : STATUS_LABEL[m.status]}
                   </Chip>
                 </span>
-              </div>
+              </EquipmentPhotoCarousel>
             </div>
             <div className="eq-card-right">
               <div
