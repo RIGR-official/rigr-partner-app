@@ -9,3 +9,8 @@ test('correction summary maps number, name, document type and readability to the
 test('unknown and staff reasons stay intact and duplicate messages are not repeated',()=>{
  const text='Please check reference v1.2 at example.com. Extra instruction.';assert.equal(registrationCorrectionItems({...profile(text),rejection_source:'staff'})[0].text,text);assert.equal(registrationCorrectionItems(profile('Unknown instruction at example.com.'))[0].text,'Unknown instruction at example.com.');assert.equal(registrationCorrectionItems(profile('Unknown issue. Unknown issue.')).length,1);
 });
+
+test('retired signed-upload errors link to the current declaration checkbox',()=>{
+ const [item]=registrationCorrectionItems({status:'rejected',rejection_source:'ai',reject_reason:'The self-declaration needs a visible signature or thumb impression.'});
+ assert.equal(item.control,'registration-identity-consent');assert.equal(item.action,'Confirm declaration');assert.equal(item.document,undefined);assert.doesNotMatch(item.text,/upload|signature/i);
+});
