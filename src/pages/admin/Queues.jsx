@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EquipmentForm } from '../Equipment.jsx';
 import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
+import MachineMediaViewer from '../../components/admin/MachineMediaViewer.jsx';
 import OwnerApprovalList, { OwnerListIcon } from '../../components/admin/OwnerApprovalList.jsx';
 import OwnerDocumentChecks, { OwnerReviewIcon } from '../../components/admin/OwnerDocumentChecks.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
@@ -405,31 +406,26 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
 }
 
 // ------------------------------------------------------------------ machines
-function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, openDoc, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload }) {
-  const ph = (photos || []).filter((p) => p.equipment_id === m.id);
-  const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
-  const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
-  return (
-    <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
-      <div className="adm-mc-head">
-        <div className="adm-mc-title">
-          {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
-          <strong>{m.make_model}</strong>
-          <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
-          <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
-          {m.review_note && <div className="adm-mc-review-note"><strong>Review reason:</strong> {m.review_note}</div>}
-          <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}><span className="adm-mc-tag">{m.type}</span><span className="adm-mc-tag">{m.city}</span></div>
-        </div>
-        <div className="row wrap-r" style={{ gap: '.35rem' }}><Chip kind={statusKind(m.status)}>{m.status}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div>
-      </div>
-      <div className="adm-mc-specs">
-        <div className="adm-mc-spec"><span>Monthly Rate</span><strong>{fmtMoney(m.monthly_rate)}/mo</strong></div>
-        <div className="adm-mc-spec"><span>Year</span><strong>{m.year || '-'}</strong></div>
-        <div className="adm-mc-spec"><span>Reg No.</span><strong>{m.reg_number || '-'}</strong></div>
-        <div className="adm-mc-spec"><span>Serial No.</span><strong>{m.serial_number || '-'}</strong></div>
-      </div>
-      {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-      {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="View uploaded document" className="btn small" onClick={() => openDoc('machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
+const MACHINE_PROOF_NAMES = { rc: 'Registration certificate', insurance: 'Insurance', invoice: 'Purchase invoice' };
+function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload, onUploadBusy, photoError, proofError, reloadPhotos, reloadProofs }) {
+  const [media, setMedia] = useState(null);
+  const ph = (photos || []).filter(p => p.equipment_id === m.id);
+  const machineProofs = (proofs || []).filter(p => p.equipment_id === m.id);
+  const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex(proof => proof.kind === p.kind) === index) : machineProofs;
+  return <article data-notification-ref={m.id} className="machine-review-detail">
+    {media && <MachineMediaViewer key={media.gallery ? 'photos' : media.item.id} items={media.gallery ? ph : [media.item]} initialId={media.item.id} gallery={media.gallery} onClose={() => setMedia(null)} />}
+    <header className="machine-review-identity">
+      <div><h2 data-no-translate>{m.make_model}</h2><p data-no-translate>{who(owners, m.owner_id)}</p><RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} /></div>
+      <div className="machine-review-badges"><Chip kind={statusKind(m.status)}>{m.status === 'pending' ? t('Pending review') : m.status}</Chip>{m.added_by_admin && <Chip kind="orange">{t('Added by RIGR')}</Chip>}</div>
+    </header>
+    {m.review_note && <p className="machine-review-note"><strong>{t('Review reason:')}</strong> <span data-no-translate>{m.review_note}</span></p>}
+    <dl className="machine-review-specs">{[['Monthly rate', fmtMoney(m.monthly_rate) + '/mo'], ['City', m.city], ['Vehicle type', m.type], ['Year', m.year], ['Registration no.', m.reg_number], ['Serial / Chassis No.', m.serial_number]].map(([label,value]) => <div key={label}><dt>{t(label)}</dt><dd data-no-translate>{value || '—'}</dd></div>)}</dl>
+    <div className="machine-review-layout"><div className="machine-review-evidence">
+      <section className="machine-review-section"><h3>{t('Photos')} {photos ? '(' + ph.length + ')' : ''}</h3>
+        {photoError ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reloadPhotos}>{t('Retry')}</button></p> : !photos ? <p role="status">{t('Loading photos…')}</p> : ph.length ? <div className="machine-review-photos">{ph.map(p => <button type="button" key={p.id} aria-label={t('Open photo')} onClick={() => setMedia({ gallery: true, item: p })}><Img path={p.path} /></button>)}</div> : <p className="muted">{t('No photos uploaded.')}</p>}
+      </section>
+      <section className="machine-review-section"><h3>{t('Ownership documents')} {proofs ? '(' + pr.length + ')' : ''}</h3>
+        {proofError ? <p role="alert">{t('Could not load ownership documents.')} <button type="button" className="btn small" onClick={reloadProofs}>{t('Retry')}</button></p> : !proofs ? <p role="status">{t('Loading documents…')}</p> : pr.length ? <div className="machine-review-proofs">{pr.map(p => <div key={p.id}><OwnerReviewIcon kind="document" /><span>{t(MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind)}{p.kind.endsWith('_pending') && <small>{t('Update pending')}</small>}</span><button type="button" className="btn small" onClick={() => setMedia({ gallery: false, item: { ...p, label: MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind } })} aria-label={t('Open') + ' ' + t(MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind)}>{t('Open')}<OwnerReviewIcon kind="open" /></button></div>)}</div> : <p className="muted">{t('No ownership documents uploaded.')}</p>}
       {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
         const baseKind = p.kind.replace('_pending', '');
         return <div key={`upd-${p.id}`} className="row between" style={{ gap: '.45rem', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
@@ -440,34 +436,38 @@ function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, op
           </div>
         </div>;
       })}
-      <div className="adm-mc-footer">
-        <FileAdder m={m} me={me} />
-          {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin) || (m.status === 'pending' && m.added_by_admin)) && <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
-          <div className="row wrap-r" style={{ gap: '.45rem' }}>
-              {review && <>
-              <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>
-              <input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => { setWhy((current) => ({ ...current, [m.id]: e.target.value })); if (whyErr[m.id]) setWhyErr((current) => ({ ...current, [m.id]: '' })); }} style={{ flex: 1, minWidth: 150, minHeight: 40 }} />
-              <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
-            </>}
-              {!review && m.status === 'pending' && m.added_by_admin && <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>}
-            {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
-          </div>
-          {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
-        </div>}
-      </div>
-    </article>
-  );
+
+        <details className="machine-review-upload"><summary>{t('Add files')}</summary><FileAdder m={m} me={me} onBusy={onUploadBusy} onUploaded={() => {reloadPhotos();reloadProofs();}} /></details>
+      </section>
+    </div><section className="machine-review-section machine-review-decision"><h3>{t('Your decision')}</h3>
+      {review ? <><label htmlFor={'machine-reason-' + m.id}>{t('Review note')}</label><textarea id={'machine-reason-' + m.id} aria-label={t('Reason')} placeholder={t('Reason if sending back')} value={why[m.id] || ''} disabled={busyId === m.id} onChange={e => {setWhy(current => ({...current,[m.id]:e.target.value}));setWhyErr(current => ({...current,[m.id]:''}));}} aria-describedby={'machine-reason-help-' + m.id} /><p className="small muted" id={'machine-reason-help-' + m.id}>{t('Required when sending back.')}</p>
+      <button type="button" className="btn primary" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>{t('Set live')}</button><button type="button" className="btn" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>{t('Send back')}</button></> : <>
+      <p className="muted">{t('Status')}: {t(m.status)}</p>
+      {m.status === 'pending' && m.added_by_admin && <button type="button" className="btn primary" disabled={busyId === m.id} onClick={() => setStatus(m,'live')}>{t('Set live')}</button>}
+      {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn" disabled={busyId === m.id} onClick={() => db.from('equipment').update({status:'pending'},{eq:{id:m.id}}).then(reload).catch(e=>alertError(e.message))}>{t('Send to review')}</button>}</>}
+      {busyId === m.id && <p role="status">{t('Saving…')}</p>}{whyErr[m.id] && <p className="field-error" role="alert">{whyErr[m.id]}</p>}
+    </section></div>
+  </article>;
 }
 
 export function Machines({ me, highlightedRequest }) {
-  const { rows: all, reload } = useRows('equipment', { order: ['created_at', false] });
-  const { rows: photos } = useRows('equipment_photos');
-  const { rows: proofs } = useRows('equipment_proofs', { order: ['created_at', false] });
+  const { rows: all, error: machineError, reload } = useRows('equipment', { order: ['created_at', false] });
+  const { rows: photos, error: photoError, reload: reloadPhotos } = useRows('equipment_photos');
+  const { rows: proofs, error: proofError, reload: reloadProofs } = useRows('equipment_proofs', { order: ['created_at', false] });
   const owners = useOwners();
-  const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [why, setWhy] = useState({});
   const [whyErr, setWhyErr] = useState({});
   const [busyId, setBusyId] = useState('');
+  useLang();
+  const [selectedId, setSelectedId] = useState('');
+  const [search, setSearch] = useState('');
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const deciding = useRef(false);
+  const lastNotification = useRef('');
+  const detailRef = useRef(null);
+  const returnButton = useRef(null);
+  useEffect(() => { if (highlightedRequest && highlightedRequest !== lastNotification.current) { lastNotification.current = highlightedRequest; setSelectedId(highlightedRequest); } }, [highlightedRequest]);
+  useEffect(() => { if (selectedId) detailRef.current?.focus(); }, [selectedId]);
   const [adding, setAdding] = useState(false);
   const [, setToast, toastEl] = useToast();
   // Admin-created machines are approved by RIGR at creation time and never
@@ -475,11 +475,13 @@ export function Machines({ me, highlightedRequest }) {
   // older rows that were left pending by an interrupted/legacy flow.
   const pending = (all || []).filter((m) => m.status === 'pending' && !m.added_by_admin);
   const setStatus = async (m, status, reason = null) => {
+    if (deciding.current || uploadBusy) return;
     if (status === 'rejected' && !(reason || '').trim()) {
       setWhyErr((e) => ({ ...e, [m.id]: 'Please enter a reason before sending back.' }));
       return;
     }
     setWhyErr((e) => ({ ...e, [m.id]: '' }));
+    deciding.current = true;
     setBusyId(m.id);
     try {
       await db.from('equipment').update({ status, reject_reason: reason ? reason.trim() : null, review_note: status === 'live' ? null : m.review_note }, { eq: { id: m.id } });
@@ -490,109 +492,39 @@ export function Machines({ me, highlightedRequest }) {
     } catch (e) {
       setWhyErr((er) => ({ ...er, [m.id]: e.message || 'Could not update machine.' }));
     }
+    deciding.current = false;
     setBusyId('');
   };
+  if (machineError) return <p role="alert">{t('Could not load machines.')} <button type="button" className="btn small" onClick={reload}>{t('Retry')}</button></p>;
   if (!all) return <Spinner />;
-  const Card = ({ m, review }) => {
-    const ph = (photos || []).filter((p) => p.equipment_id === m.id);
-    const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id);
-    const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
-    return (
-      <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
-        <div className="adm-mc-head">
-          <div className="adm-mc-title">
-            {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
-            <strong>{m.make_model}</strong>
-            <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
-            <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
-            {m.review_note && <div className="adm-mc-review-note"><strong>Review reason:</strong> {m.review_note}</div>}
-            <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}>
-              <span className="adm-mc-tag">{m.type}</span>
-              <span className="adm-mc-tag">{m.city}</span>
-            </div>
-          </div>
-          <div className="row wrap-r" style={{ gap: '.35rem' }}>
-            <Chip kind={statusKind(m.status)}>{m.status}</Chip>
-            {m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}
-          </div>
-        </div>
 
-        <div className="adm-mc-specs">
-          <div className="adm-mc-spec">
-            <span>Monthly Rate</span>
-            <strong>{fmtMoney(m.monthly_rate)}/mo</strong>
-          </div>
-          <div className="adm-mc-spec">
-            <span>Year</span>
-            <strong>{m.year || '-'}</strong>
-          </div>
-          <div className="adm-mc-spec">
-            <span>Reg No.</span>
-            <strong>{m.reg_number || '-'}</strong>
-          </div>
-          <div className="adm-mc-spec">
-            <span>Serial No.</span>
-            <strong>{m.serial_number || '-'}</strong>
-          </div>
-        </div>
-
-        {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="View uploaded document" className="btn small" onClick={() => openDoc('machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
-        {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
-          const baseKind = p.kind.replace('_pending', '');
-          return (
-            <div key={`upd-${p.id}`} className="row between" style={{ gap: '.45rem', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
-              <span className="small"><strong>{baseKind.toUpperCase()}</strong> update pending</span>
-              <div className="row" style={{ gap: '.35rem' }}>
-                <button type="button" className="btn primary small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { equipment_id: m.id, kind: baseKind } }); const [updated] = await db.from('equipment_proofs').update({ kind: baseKind }, { eq: { id: p.id } }); if (!updated) return; await audit(me, 'approve_doc_update', m.id); notify(m.owner_id, 'Your machine document update was approved.'); reload?.(); }}>Approve</button>
-                <button type="button" className="btn small" onClick={async () => { const [removed] = await db.from('equipment_proofs').delete({ eq: { id: p.id } }); if (!removed) return; await audit(me, 'reject_doc_update', m.id); notify(m.owner_id, 'Your machine document update was declined.'); reload?.(); }}>Reject</button>
-              </div>
-            </div>
-          );
-        })}
-
-        <div className="adm-mc-footer">
-          <FileAdder m={m} me={me} />
-          {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin)) && (
-            <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
-              <div className="row wrap-r" style={{ gap: '.45rem' }}>
-                {review && (
-                  <>
-                    <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>
-                    <input
-                      aria-label="Reason"
-                      placeholder="Reason if sending back"
-                      value={why[m.id] || ''}
-                      onChange={(e) => { setWhy({ ...why, [m.id]: e.target.value }); if (whyErr[m.id]) setWhyErr({ ...whyErr, [m.id]: '' }); }}
-                      style={{ flex: 1, minWidth: 150, minHeight: 40 }}
-                    />
-                    <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
-                  </>
-                )}
-                {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
-              </div>
-              {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
-            </div>
-          )}
-        </div>
-      </article>
-    );
-  };
-  return (
-    <div className="stack">{dlg}{toastEl}
-      <div className="row between wrap-r" style={{ gap: '.5rem' }}>
-        <h1 style={{ margin: 0 }}>Machine requests</h1>
-        <button className="btn primary small" onClick={() => setAdding(true)}>+ Add machine for an owner</button>
-      </div>
-      {pending.length === 0 ? <Empty /> : pending.map((m) => <MachineCard key={m.id} m={m} review photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
-      <h2>Other machines</h2>
-      {(all || []).filter((m) => m.status !== 'pending' || m.added_by_admin).slice(0, 20).map((m) => <MachineCard key={m.id} m={m} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
-      {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machine added to the vendor’s account.'); }} />}
-    </div>
-  );
+  const selected = all.find(item => item.id === selectedId);
+  const matches = machine => [machine.make_model, machine.city, machine.type, who(owners,machine.owner_id), machine.reg_number].some(value => String(value || '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const openReview = (machine, button) => { returnButton.current = button; setSelectedId(machine.id); };
+  const closeReview = () => {setSelectedId(''); requestAnimationFrame(() => returnButton.current?.isConnected ? returnButton.current.focus() : document.getElementById('machine-search')?.focus());};
+  const list = machines => <div className="machine-request-list">{machines.filter(matches).map(machine => {
+    const photo = (photos || []).find(p => p.equipment_id === machine.id);
+    return <article key={machine.id} className="machine-request-row" data-notification-ref={machine.id}>
+      <div className="machine-request-thumb">{photo ? <Img path={photo.path} /> : <OwnerReviewIcon kind="document" />}</div>
+      <div className="machine-request-summary"><h3 data-no-translate>{machine.make_model}</h3><p data-no-translate>{owners.get(machine.owner_id)?.business_name || t('Owner')}</p><p data-no-translate>{[machine.city,machine.type].filter(Boolean).join(' · ')}</p><RequestTimestamp value={machine.review_submitted_at || machine.created_at} label={machine.review_submitted_at ? 'Submitted' : 'Machine added'} /><Chip kind={statusKind(machine.status)}>{machine.status === 'pending' ? t('Pending review') : machine.status}</Chip>{machine.review_note && <p className="machine-list-note">{t('Review reason:')} <span data-no-translate>{machine.review_note}</span></p>}</div>
+      <button type="button" className="btn small machine-request-open" onClick={event => openReview(machine,event.currentTarget)} aria-label={t('Review') + ' ' + machine.make_model}>{t('Review')}<OwnerReviewIcon kind="open" /></button>
+    </article>;
+  })}</div>;
+  return <div className="stack machine-requests-workspace">{toastEl}
+    {selected ? <><div ref={detailRef} tabIndex={-1} className="machine-review-back"><button type="button" className="btn small" disabled={!!busyId || uploadBusy} onClick={closeReview}><OwnerReviewIcon kind="chevron" />{t('Machine requests')}</button></div>
+    <MachineCard key={selected.id} m={selected} review={selected.status === 'pending' && !selected.added_by_admin} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId || (uploadBusy ? selected.id : '')} reload={reload} onUploadBusy={setUploadBusy} photoError={photoError} proofError={proofError} reloadPhotos={reloadPhotos} reloadProofs={reloadProofs} /></> : <>
+      <div className="machine-request-toolbar"><h2>{t('Machine requests')}</h2><button type="button" className="btn small" onClick={() => setAdding(true)}>{t('+ Add machine')}</button></div>
+      <label className="sr" htmlFor="machine-search">{t('Search machines')}</label><input id="machine-search" type="search" placeholder={t('Search machines')} value={search} onChange={e=>setSearch(e.target.value)} />
+      {pending.length === 0 ? <Empty /> : pending.filter(matches).length ? list(pending) : <p role="status">{t('No matching machines.')}</p>}
+      <details className="machine-other-list"><summary>{t('Other machines')} ({all.filter(m => m.status !== 'pending' || m.added_by_admin).length})</summary>{list(all.filter(m => m.status !== 'pending' || m.added_by_admin).slice(0,20))}</details>
+    </>}
+    {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => {setAdding(false);reload();setToast('Machine added to the vendor’s account.');}} />}
+  </div>;
 }
-function FileAdder({ m, me }) {
+
+function FileAdder({ m, me, onBusy, onUploaded }) {
   const [busy, setBusy] = useState(false);
+  useEffect(() => { onBusy?.(busy); }, [busy, onBusy]);
   const addPhoto = async (files) => {
     if (!files.length || busy) return;
     setBusy(true);
@@ -603,7 +535,7 @@ function FileAdder({ m, me }) {
         const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${crypto.randomUUID()}-${name}`, photo, { upsert: false, minimumBytes: 1, contentType: photo.type || file.type });
         await db.from('equipment_photos').insert({ equipment_id: m.id, path, original_name: file.name });
       });
-      if (results.some(result => result.status === 'fulfilled')) await audit(me, 'admin_add_photo', m.id);
+      if (results.some(result => result.status === 'fulfilled')) { await audit(me, 'admin_add_photo', m.id); onUploaded?.(); }
       const failure = results.find(result => result.status === 'rejected');
       if (failure) throw failure.reason;
     } catch (e) { alertError(e.message); }
@@ -616,6 +548,7 @@ function FileAdder({ m, me }) {
       const options = machineDocumentOptions(file);
       const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, options);
       await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path, original_name: file.name });
+      onUploaded?.();
     } catch (e) { alertError(e.message); }
     finally { setBusy(false); }
   };
