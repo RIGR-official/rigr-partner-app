@@ -18,6 +18,8 @@ test('identity declaration SQL enforces ownership, current evidence, immutable a
  create function public.finish_vendor_review(uuid,uuid,boolean,text) returns void language sql as $$select$$;
  create function public.decide_vendor_registration(uuid,jsonb,text,jsonb,text[],text) returns jsonb language sql as $$select jsonb_build_object('mode','delegated')$$;
  insert into profiles values ('${owner}','vendor','draft','company','Example Services','Test Applicant','principal','AAACR5055K',''),('${other}','vendor','draft','proprietor','Other Services','Other Owner','principal','AAAPR5055K','');`);
+ await assert.rejects(db.exec(await readFile(new URL('../supabase/migrations/20261226140000_applicant_checkbox_only.sql',import.meta.url),'utf8')),error=>error.code==='55000' && error.hint.includes('20261226130000_applicant_identity_declaration.sql'));
+ assert.equal((await db.query("select to_regclass('public.vendor_identity_declarations') as name")).rows[0].name,null,'Missing-prerequisite check must not create partial tables');
  await db.exec(await readFile(new URL('../supabase/migrations/20261226130000_applicant_identity_declaration.sql',import.meta.url),'utf8'));
  const uid=async value=>db.query("select set_config('test.uid',$1,false)",[value]);await uid(owner);
  const accept=ctx=>db.query('select accept_registration_identity_declaration($1,$2) as accepted',[APPLICANT_DECLARATION_VERSION,ctx]);

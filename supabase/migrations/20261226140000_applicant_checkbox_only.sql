@@ -1,5 +1,18 @@
 -- Replace the signed-file prerequisite with applicant ID plus the declaration checkbox.
 -- Keep prior signed uploads and versioned acceptance records for audit; do not delete them.
+-- Apply the complete identity setup first; creating the table alone is insufficient.
+do $$
+begin
+  if to_regclass('public.vendor_identity_declarations') is null
+     or to_regprocedure('public.decide_vendor_registration_before_identity(uuid,jsonb,text,jsonb,text[],text)') is null
+     or to_regprocedure('public.finish_vendor_review_before_identity(uuid,uuid,boolean,text)') is null then
+    raise exception 'Applicant identity setup is missing or incomplete.'
+      using errcode = '55000',
+      hint = 'Apply the complete 20261226130000_applicant_identity_declaration.sql migration in this Supabase project, then run 20261226140000_applicant_checkbox_only.sql. Do not create only the table manually.';
+  end if;
+end;
+$$;
+
 alter table public.vendor_identity_declarations drop constraint if exists vendor_identity_declarations_version_check;
 alter table public.vendor_identity_declarations add constraint vendor_identity_declarations_version_check check(version in ('applicant-role-v1','applicant-checkbox-v2'));
 create or replace function public.registration_identity_context(p_owner uuid) returns jsonb language plpgsql security definer set search_path=public as $$
