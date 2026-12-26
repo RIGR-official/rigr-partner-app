@@ -9,7 +9,7 @@ const fields = ['pan', 'gstin', 'holder_name', 'business_name', 'account_number'
 const types = ['pan', 'gst', 'bank', 'rent_agreement', 'electricity_bill', 'msme', 'authorization', 'other', 'unreadable'];
 const visualIssues = ['unreadable', 'missing_or_extra_page', 'covered_fields', 'visible_tampering', 'sample_document', 'file_too_large', 'unsupported_file'];
 const preprocessingEnabled = () => env('KYC_PREPROCESSING_ENABLED', 'true') !== 'false';
-export const kycExtractionVersion = kind => `${env('OPENAI_KYC_MODEL', 'gpt-5.4-mini')}:${preprocessingEnabled() ? KYC_PREPROCESSING_VERSION + ':' : ''}${isApplicantDocument(kind) ? kind + '-applicant-v1' : kind === 'cheque' ? 'registration-bank-v9' : kind === 'pan' ? 'registration-pan-v4' : kind === 'authority' ? 'registration-authority-v1' : 'registration-v3'}`;
+export const kycExtractionVersion = kind => `${env('OPENAI_KYC_MODEL', 'gpt-5.4-mini')}:${preprocessingEnabled() ? KYC_PREPROCESSING_VERSION + ':' : ''}${isApplicantDocument(kind) ? kind + '-applicant-v2' : kind === 'cheque' ? 'registration-bank-v9' : kind === 'pan' ? 'registration-pan-v4' : kind === 'authority' ? 'registration-authority-v1' : 'registration-v3'}`;
 const extractionInstructions = `
 You extract evidence from Indian business documents for RIGR vendor registration. Return only the supplied structured JSON schema. The RIGR backend checks registry data, compares documents, and makes the registration decision.
 
