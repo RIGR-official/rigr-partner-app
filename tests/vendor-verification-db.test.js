@@ -1,3 +1,4 @@
+import { applicantDeclarationContext } from '../shared/applicantIdentity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -379,5 +380,21 @@ test('vendor verification records one correction and routes the same application
     await db.query("insert into vendor_gst_prechecks(owner_id,gstin,pan,result,expires_at) values($1,'07AAAPR5191K1Z0','AAAPR5191K',$2,now()+interval '24 hours')",[retainedProfile.id,{status:'active',legalName:'Test Owner'}]);
     await decide(retainedProfile,registrationSnapshot(retainedProfile,retained.docs),'reject',['Example correction.']);
     assert.equal((await db.query('select * from vendor_gst_prechecks where owner_id=$1',[retainedProfile.id])).rows.length,1,'final decisions retain the cached response');
+    // Apply the new gate over the actual historical decision/review functions, not a stub.
+    await db.exec("create function auth.role() returns text language sql as 'select ''service_role''::text'");
+    await db.exec(await readFile(new URL('../supabase/migrations/20261226130000_applicant_identity_declaration.sql',import.meta.url),'utf8'));
+    for(const [index,type] of ['company','llp','partnership'].entries())for(const gst of [true,false]){
+      const item=await draft('919400000'+index+(gst?'11':'22'),gst);
+      const pan='AAA'+(type==='company'?'C':'F')+'R'+(gst?'6':'7')+index+'55K',base='07'+pan+'1Z',gstin=gst?base+gstChecksum(base):null;
+      const profile=(await db.query("update profiles set business_type=$2,representative_role='principal',representative_name='Test Applicant',pan=$3,gstin=$4 where id=$1 returning *",[item.profile.id,type,pan,gstin])).rows[0];
+      await db.query("insert into kyc_documents(owner_id,kind,path) select $1::uuid,kind,$1::uuid::text||'/'||kind from unnest(array['personal_id','declaration'])kind",[profile.id]);
+      const documents=(await db.query('select * from kyc_documents where owner_id=$1',[profile.id])).rows;
+      await markFilesPresent(profile.id);const snapshot=registrationSnapshot(profile,documents);
+      const report={policyVersion:'automatic-all-business-v1',applicantIdentityPolicy:'applicant-role-v1',automaticDecision:true,reasonCodes:[],checks:{pan_document:'readable',cheque_document:'readable',gst_document:'readable',address_document:'readable',personal_id_document:'readable',declaration_document:'readable',representative:'self_declared',gst:'active'}};
+      assert.equal((await decide(profile,snapshot,'approve',[],gstin,report)).mode,'incomplete');
+      await db.query("select set_config('test.uid',$1,false)",[profile.id]);
+      await db.query('select accept_registration_identity_declaration($1,$2)',['applicant-role-v1',applicantDeclarationContext(profile,documents)]);
+      assert.equal((await decide(profile,snapshot,'approve',[],gstin,report)).mode,'approved',type+' '+gst);
+    }
   } finally { await db.close(); }
 });
