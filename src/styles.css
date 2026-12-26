@@ -7501,6 +7501,19 @@ h4 {
 @media(max-width:359px) { .registration-upload-content { padding-left:0; } }
 .registration-optional-proof .registration-upload-title { display:none; }
 .registration-optional-proof .registration-upload-content { padding-left:0; }
+/* Compact single-row username choices; reveal three more at a time. */
+.registration-username-step { gap:.65rem; padding:clamp(.875rem,3vw,1.25rem); }
+.registration-username-step h1 { margin:0; font-size:var(--text-section); }
+.registration-username-step > p { margin:.25rem 0; font-size:var(--text-caption); }
+.registration-username-step .registration-username-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; }
+.registration-username-grid .alias-opt { display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:.625rem; min-width:0; min-height:48px; padding:.625rem .75rem; font-size:var(--text-label); border:1px solid #c6d2e1; border-radius:9px; background:#f1f6fc; text-align:left; }
+.registration-username-grid .alias-opt.sel { background:#fff1e6; border-color:var(--orange); color:var(--navy); }
+.registration-username-grid .alias-opt svg { flex-shrink:0; }
+.registration-username-grid .registration-username-value { min-width:0; max-width:100%; overflow-wrap:anywhere; white-space:normal; }
+.registration-username-grid .alias-opt:focus-visible { outline:3px solid #315b91; outline-offset:2px; }
+.registration-show-usernames { justify-self:center; align-self:center; min-height:44px; }
+.registration-username-step > .row { flex-wrap:wrap; }
+.registration-username-step > .row > .btn { min-width:0; max-width:100%; white-space:normal; }
 /* Final registration review: one clear summary and one primary action. */
 .registration-final-review { padding:clamp(.875rem,3vw,1.25rem); display:grid; gap:1rem; min-width:0; }
 .registration-final-review header h1 { margin:0; font-size:var(--text-section); }
