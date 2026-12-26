@@ -7457,8 +7457,8 @@ h4 {
 .registration-gst-choice .btn { min-width:64px; min-height:44px; border:0; border-radius:0; box-shadow:none; margin:0; }
 .registration-gst-choice .btn[aria-pressed="true"] { background:var(--orange,#f77712); color:#fff; }
 .registration-upload-count { margin:.5rem 0; color:var(--navy); font-size:var(--text-caption); }
-.registration-upload-list { border-top:1px solid #d4deea; }
-.registration-upload-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.2rem .5rem; padding:.65rem .625rem; border-bottom:1px solid #d4deea; background:#f1f6fc; min-width:0; }
+.registration-upload-list { display:grid; gap:.625rem; border:0; }
+.registration-upload-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.2rem .5rem; padding:.65rem .625rem; border:1px solid #d4deea; border-radius:12px; background:#f1f6fc; min-width:0; }
 .registration-upload-row.is-uploaded { background:#f1faf5; }
 .registration-upload-title { grid-column:1; display:flex; align-items:center; gap:.625rem; min-width:0; overflow-wrap:anywhere; }
 .registration-upload-title strong { font-size:var(--text-label); line-height:1.4; }
@@ -7476,7 +7476,10 @@ h4 {
 .registration-proof-type { margin:.25rem 0 .65rem; }
 .registration-proof-type label { display:block; font-size:var(--text-caption); margin-bottom:.35rem; }
 .registration-proof-type select { width:100%; min-width:0; min-height:44px; font:inherit; font-size:var(--text-caption); }
-.registration-optional-proof > summary { cursor:pointer; padding:.7rem .625rem; color:var(--navy); font-weight:600; border-bottom:1px solid #d4deea; }
+.registration-optional-proof { min-width:0; border:1px solid #d4deea; border-radius:12px; }
+.registration-optional-proof > summary { cursor:pointer; padding:.7rem .625rem; color:var(--navy); font-weight:600; border-radius:12px; }
+.registration-optional-proof[open] > summary { border-radius:12px 12px 0 0; }
+.registration-optional-proof .registration-upload-row { border:0; border-top:1px solid #d4deea; border-radius:0 0 12px 12px; }
 .registration-optional-proof > summary span { font-weight:400; }
 .registration-remove-gst { margin-top:.5rem; text-align:left; font-size:var(--text-caption); }
 .registration-documents :is(button,select,summary):focus-visible { outline:3px solid #315b91; outline-offset:3px; }
