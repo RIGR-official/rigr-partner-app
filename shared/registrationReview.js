@@ -48,3 +48,19 @@ export function publicReviewReasons(report) {
   const reasons = (report?.reasonCodes || []).map(code => reviewMessages[code]).filter(Boolean);
   return [...new Set(reasons.length ? reasons : ['Our team needs to review your documents before approval.'])];
 }
+// Presentation-only correction links. Unrecognised reasons remain visible verbatim.
+export function registrationCorrectionItems(profile) {
+  if (canRequestNameReview(profile)) return [{ title: 'Name checks', text: correctionText(profile), action: 'Review application', step: 4 }];
+  const text = correctionText(profile);
+  if (profile?.rejection_source !== 'ai') return [{ title: 'Review requested', text, action: 'Review documents', step: 2 }];
+  const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/u);
+  return [...new Set(sentences.map(value => value.trim()).filter(Boolean))].map(source => {
+    if (source === 'The PAN on the uploaded card differs from the PAN entered.') return { title: 'PAN number', text: 'Check the number against your PAN card.', action: 'Fix PAN', step: 1, field: 'pan' };
+    if (source === 'The GSTIN on the certificate differs from the GSTIN entered.') return { title: 'GST number', text: 'Check the number against your GST certificate.', action: 'Fix GSTIN', step: 1, field: 'gstin' };
+    if (/^(Check the applicant’s full name against the proprietor’s PAN card|The applicant name differs from (?:the proprietor’s PAN name|the PAN holder name))\./.test(source)) return { title: 'Applicant name', text: source.startsWith('Check') ? 'Check the name against the proprietor’s PAN.' : source, action: 'Fix name', step: 1, field: 'representative-name' };
+    const kind = /address proof/i.test(source) ? 'address' : /bank proof|bank document|account holder|bank account|cheques? marked|IFSC/i.test(source) ? 'cheque' : /GST certificate/i.test(source) ? 'gst' : /PAN card/i.test(source) ? 'pan' : null;
+    if (kind === 'address' && /^The address proof upload looks like a bank document\.$/.test(source)) return { title: 'Address proof', text: 'Replace the bank document with address proof.', action: 'Replace proof', step: 2, document: kind };
+    if (kind && /^The (?:address proof|bank proof|GST certificate|PAN card) has covered or cut-off information\.$/.test(source)) return { title: 'Document readability', text: 'Show the full document with no covered edges.', action: 'Upload clearer proof', step: 2, document: kind };
+    return { title: kind === 'address' ? 'Address proof' : kind === 'cheque' ? 'Bank proof' : kind === 'gst' ? 'GST certificate' : kind === 'pan' ? 'PAN card' : 'Application details', text: source, action: kind ? 'Review document' : 'Review details', step: kind ? 2 : 1, ...(kind ? { document: kind } : { field: 'business' }) };
+  });
+}
