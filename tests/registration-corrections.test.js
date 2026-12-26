@@ -1,3 +1,4 @@
+import {applicantDocumentReasons} from '../server/_applicantIdentity.js';
 import test from 'node:test';import assert from 'node:assert/strict';import {registrationCorrectionItems} from '../shared/registrationReview.js';
 const profile=reason=>({status:'rejected',rejection_source:'ai',reject_reason:reason});
 test('correction summary maps number, name, document type and readability to the actual control',()=>{
@@ -13,4 +14,18 @@ test('unknown and staff reasons stay intact and duplicate messages are not repea
 test('retired signed-upload errors link to the current declaration checkbox',()=>{
  const [item]=registrationCorrectionItems({status:'rejected',rejection_source:'ai',reject_reason:'The self-declaration needs a visible signature or thumb impression.'});
  assert.equal(item.control,'registration-identity-consent');assert.equal(item.action,'Confirm declaration');assert.equal(item.document,undefined);assert.doesNotMatch(item.text,/upload|signature/i);
+});
+
+test('applicant sample and wrong-type errors become one concise item with the exact upload target',()=>{
+ const reasons=applicantDocumentReasons({representative_name:'Test Applicant'},'personal_id',{document_type:'other',readable:true,holder_name:null,visual_issues:['sample_document'],uncertain_fields:['holder_name']});
+ assert.ok(reasons.every(reason=>!reason.includes('personal ID')));
+ const items=registrationCorrectionItems(profile(reasons.join(' ')));assert.equal(items.length,1);
+ const item=items[0];assert.equal(item.title,'Applicant’s PAN or masked Aadhaar');assert.equal(item.document,'personal_id');assert.equal(item.step,2);assert.equal(item.action,'Fix upload');assert.equal(item.points.length,1);assert.ok(item.text.length<90);assert.match(item.text,/samples aren’t accepted/);
+});
+test('legacy applicant errors group with new messages while preserving distinct reasons and unrelated fields',()=>{
+ const text='The personal ID has covered or cut-off details. Upload a clear complete copy. Upload masked Aadhaar with the first eight digits hidden and the last four visible. The applicant’s PAN or masked Aadhaar has covered or cut-off details. Upload a clear complete copy. The PAN on the uploaded card differs from the PAN entered.';
+ const items=registrationCorrectionItems(profile(text));assert.equal(items.length,2);assert.equal(items[0].points.length,2);assert.equal(items[0].document,'personal_id');assert.equal(items[1].field,'pan');assert.equal(items[1].step,1);
+});
+test('unknown applicant-specific reasons remain visible with the applicant upload destination',()=>{
+ const reason='The personal ID needs a check against reference T41.';const [item]=registrationCorrectionItems(profile(reason));assert.equal(item.text,reason);assert.equal(item.document,'personal_id');
 });
