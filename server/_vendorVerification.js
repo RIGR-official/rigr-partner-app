@@ -1,3 +1,5 @@
+import { requiresApplicantIdentity, isApplicantDocument } from '../shared/applicantIdentity.js';
+import { checkApplicantDocuments } from './_applicantIdentity.js';
 import { canRequestNameReview } from '../shared/registrationReview.js';
 import { isDeepStrictEqual } from 'node:util';
 import { env, pushTo, whatsappTemplate } from './_lib.js';
@@ -16,6 +18,7 @@ const matchesBusiness = (value, ...expected) => {
   return !!key && expected.some(name => businessNameKey(name) === key);
 };
 const rules = {
+  personal_id: {label:'personal ID'}, declaration:{label:'signed self-declaration'},
   pan: { label: 'PAN card', types: ['pan'], fields: ['pan', 'holder_name'] },
   gst: { label: 'GST certificate', types: ['gst'], fields: ['gstin'] },
   cheque: { label: 'bank proof', types: ['bank'], fields: ['account_number', 'ifsc', 'holder_name'] },
@@ -88,7 +91,7 @@ const canRecheckRejection = profile => profile.status === 'rejected' &&
 const canRecheckBank = profile => profile.status === 'rejected' &&
   /(?:The bank proof has a missing or invalid account number or IFSC|The (?:account number|IFSC) on the bank proof is missing, unreadable or invalid)\./u.test(profile.reject_reason || '');
 
-export async function checkVendorRegistration(profile, documents, extractions, { gstLookup = verifyRegistrationGst } = {}) {
+export async function checkVendorRegistration(profile, documents, extractions, { gstLookup = verifyRegistrationGst, identityDeclaration = false } = {}) {
   const hasGst = !!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst');
   const report = { schemaVersion: 2, policyVersion: 'automatic-all-business-v1', flow: hasGst ? 'gst' : 'non_gst',
     checks: {}, comparisons: {}, reasonCodes: [], evidence: {} };
@@ -103,12 +106,17 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   const { checks } = report;
   const businessError = checkBusinessKyc(profile);
   const authorityRequired = requiresRepresentativeProof(profile.business_type, profile.representative_role);
-  if (!profile.business_name?.trim() || !exactNameKey(profile.representative_name) || businessError || requiredRegistrationDocuments(hasGst, authorityRequired).some(kind => !documents.some(doc => doc.kind === kind))) {
+  if (!profile.business_name?.trim() || !exactNameKey(profile.representative_name) || businessError || requiredRegistrationDocuments(hasGst, authorityRequired, profile.business_type).some(kind => !documents.some(doc => doc.kind === kind))) {
     return { decision: 'incomplete', report, reason: businessError || undefined };
   }
+  const applicant = checkApplicantDocuments(profile,documents,extractions,identityDeclaration);
+  if(profile.status==='rejected' && ['reject','document_checks_unavailable'].includes(applicant.decision))return {decision:'manual',report:{...report,checks:{...report.checks,...applicant.checks},reviewReason:'resubmission',reasonCodes:['RESUBMISSION','APPLICANT_IDENTITY_REVIEW']}};
+  if(applicant.decision!=='pass')return {decision:applicant.decision,reason:applicant.reason,reasons:applicant.reasons,report:{...report,checks:{...report.checks,...applicant.checks},reasonCodes:applicant.decision==='reject'?['APPLICANT_IDENTITY_CORRECTION']:[]}};
+  Object.assign(checks,applicant.checks);
+  report.applicantIdentityPolicy = requiresApplicantIdentity(profile.business_type) ? 'applicant-role-v1' : null;
   report.businessType = profile.business_type;
   const principalProprietor = profile.business_type === 'proprietor' && profile.representative_role === 'principal';
-  checks.representative = principalProprietor ? 'proprietor_name_check' : 'not_required';
+  checks.representative = principalProprietor ? 'proprietor_name_check' : 'self_declared';
   if (profile.status === 'rejected') {
     const recheckBank = canRecheckBank(profile) && profile.rejection_source !== 'admin';
     if (recheckBank || (canRecheckRejection(profile) && profile.rejection_source !== 'admin' && principalProprietor)) {
@@ -141,7 +149,7 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
   const hasGst = report.flow === 'gst';
   const principalProprietor = profile.business_type === 'proprietor' && profile.representative_role === 'principal';
   const { checks } = report;
-  const reviewed = documents.filter(doc => Object.hasOwn(rules, doc.kind) && !(hasGst && doc.kind === 'address')).map(doc => ({
+  const reviewed = documents.filter(doc => Object.hasOwn(rules, doc.kind) && !isApplicantDocument(doc.kind) && !(hasGst && doc.kind === 'address')).map(doc => ({
     kind: doc.kind, extraction: currentExtraction(doc, extractions),
   }));
   const unchecked = reviewed.filter(doc => !Array.isArray(doc.extraction?.visual_issues));
@@ -410,6 +418,12 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
   if (!['draft', 'rejected'].includes(profile.status)) return { mode: profile.status };
   const { data: documents, error: docsError } = await sb.from('kyc_documents').select('id,kind,path').eq('owner_id', profile.id).order('created_at').order('id');
   if (docsError) throw Object.assign(new Error('Could not load verification documents. Please try again.'), { status: 503 });
+  let identityDeclaration=false;
+  if(requiresApplicantIdentity(profile.business_type)){
+    const status=await sb.rpc('registration_identity_status',{p_owner:profile.id});
+    if(status.error)throw Object.assign(new Error('Personal identity verification storage is not ready. Apply the applicant identity migration.'),{status:503,code:'IDENTITY_STORAGE'});
+    identityDeclaration=status.data===true;
+  }
   const snapshot = registrationSnapshot(profile, documents);
   if (retryJob && !isDeepStrictEqual(snapshot, retryJob.snapshot)) return { mode: 'changed' };
   let extractions = [];
@@ -423,9 +437,9 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
       : { data: [] };
     if (error && profile.status === 'draft') throw Object.assign(new Error('Could not load document checks. Please try again.'), { status: 503 });
     extractions = (data || []).filter(row => versions.get(row.document_id) === row.model);
-    const required = new Set(requiredRegistrationDocuments(!!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst')));
+    const required = new Set(requiredRegistrationDocuments(!!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst'),false,profile.business_type));
     const documentRefresh = documents.filter(doc => required.has(doc.kind) && Object.hasOwn(rules, doc.kind) && !currentExtraction(doc, extractions) &&
-      ((profile.status === 'draft' && (doc.kind === 'cheque' || (data || []).some(row => row.document_id === doc.id && row.source_path === doc.path))) ||
+      ((profile.status === 'draft' && (doc.kind === 'cheque' || isApplicantDocument(doc.kind) || (data || []).some(row => row.document_id === doc.id && row.source_path === doc.path))) ||
         (doc.kind === 'cheque' && recheckRejected)));
     for (const doc of documentRefresh) {
       try {
@@ -439,7 +453,7 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
       }
     }
   }
-  const verification = await checkVendorRegistration(profile, documents, extractions, { gstLookup: (...args) => cachedGstLookup(sb, ...args) });
+  const verification = await checkVendorRegistration(profile, documents, extractions, { identityDeclaration, gstLookup: (...args) => cachedGstLookup(sb, ...args) });
   if (['incomplete', 'document_checks_unavailable'].includes(verification.decision)) return { mode: verification.decision, reason: verification.reason };
   const { report } = verification;
   if (requestNameReview && canRequestNameReview(profile) && env('KYC_NAME_RECOVERY', 'true') === 'true') {
