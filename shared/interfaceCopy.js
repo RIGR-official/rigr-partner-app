@@ -1,6 +1,18 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Personal ID": "व्यक्तिगत पहचान प्रमाण",
+  "Personal PAN or masked Aadhaar": "व्यक्तिगत PAN या मास्क किया हुआ आधार",
+  "Signed self-declaration": "हस्ताक्षरित स्व-घोषणा",
+  "Self-declaration": "स्व-घोषणा",
+  "Upload your own PAN or masked Aadhaar. Keep your name clear. Hide the first eight Aadhaar digits.": "अपना PAN या मास्क किया हुआ आधार दें। नाम साफ़ रखें। आधार के पहले आठ अंक छिपाएँ।",
+  "Include your name, business name and role. Sign or add a thumb impression.": "अपना नाम, व्यवसाय का नाम और भूमिका लिखें। हस्ताक्षर या अंगूठे का निशान दें।",
+  "Download declaration text": "घोषणा का पाठ डाउनलोड करें",
+  "I confirm my role and authority to register this business, and that these details and documents are correct.": "मैं इस व्यवसाय को पंजीकृत करने की अपनी भूमिका और अधिकार की पुष्टि करता/करती हूँ। ये विवरण और दस्तावेज़ सही हैं।",
+  "Confirm your role and the declaration to continue.": "आगे बढ़ने के लिए अपनी भूमिका और घोषणा की पुष्टि करें।",
+  "Upload personal pan or masked aadhaar.": "व्यक्तिगत PAN या मास्क किया हुआ आधार अपलोड करें।",
+  "Upload signed self-declaration.": "हस्ताक्षरित स्व-घोषणा अपलोड करें।",
+
   "Enter the applicant’s full name.": "आवेदक का पूरा नाम लिखें।",
   "Enter a valid 10-character PAN.": "सही 10-अक्षर वाला PAN लिखें।",
   "Enter a valid 15-character GSTIN.": "सही 15-अक्षर वाला GSTIN लिखें।",

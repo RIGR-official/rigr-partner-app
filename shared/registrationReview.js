@@ -41,6 +41,7 @@ const reviewMessages = {
   AUTHORITY_REVIEW: 'Our team needs to verify the applicant’s authority to act for the business.',
   NON_GST_REVIEW: 'Our team needs to review the business and address proof for this non-GST registration.',
   ADDRESS_REVIEW: 'Your GST address check is awaiting review.',
+  APPLICANT_IDENTITY_REVIEW: 'Our team will review your personal ID and signed self-declaration.',
   RESUBMISSION: 'Your corrected application needs staff review before approval.',
   LEGACY_NAME_REVIEW: 'Your earlier name-related decision has been sent to staff for review.',
 };
@@ -58,6 +59,8 @@ export function registrationCorrectionItems(profile) {
     if (source === 'The PAN on the uploaded card differs from the PAN entered.') return { title: 'PAN number', text: 'Check the number against your PAN card.', action: 'Fix PAN', step: 1, field: 'pan' };
     if (source === 'The GSTIN on the certificate differs from the GSTIN entered.') return { title: 'GST number', text: 'Check the number against your GST certificate.', action: 'Fix GSTIN', step: 1, field: 'gstin' };
     if (/^(Check the applicant’s full name against the proprietor’s PAN card|The applicant name differs from (?:the proprietor’s PAN name|the PAN holder name))\./.test(source)) return { title: 'Applicant name', text: source.startsWith('Check') ? 'Check the name against the proprietor’s PAN.' : source, action: 'Fix name', step: 1, field: 'representative-name' };
+    if (/personal ID|personal PAN|masked Aadhaar|personal document/i.test(source)) return {title:'Personal ID',text:source,action:'Review document',step:2,document:'personal_id'};
+    if (/self-declaration|signed declaration/i.test(source)) return {title:'Self-declaration',text:source,action:'Review document',step:2,document:'declaration'};
     const kind = /address proof/i.test(source) ? 'address' : /bank proof|bank document|account holder|bank account|cheques? marked|IFSC/i.test(source) ? 'cheque' : /GST certificate/i.test(source) ? 'gst' : /PAN card/i.test(source) ? 'pan' : null;
     if (kind === 'address' && /^The address proof upload looks like a bank document\.$/.test(source)) return { title: 'Address proof', text: 'Replace the bank document with address proof.', action: 'Replace proof', step: 2, document: kind };
     if (kind && /^The (?:address proof|bank proof|GST certificate|PAN card) has covered or cut-off information\.$/.test(source)) return { title: 'Document readability', text: 'Show the full document with no covered edges.', action: 'Upload clearer proof', step: 2, document: kind };
