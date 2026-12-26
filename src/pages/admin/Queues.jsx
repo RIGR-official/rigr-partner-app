@@ -18,6 +18,7 @@ import { t, useLang } from '../../lib/i18n.js';
 import { createRegistrationDocumentUpload, requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
 import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendorBusinessKyc.js';
 
+const APPLICANT_KYC_LABEL = {personal_id:'Personal ID',declaration:'Signed self-declaration'};
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 
 function DocumentExtractionChecks({ ownerId, documents, onChecked, onViewed }) {
@@ -66,7 +67,7 @@ function DocumentExtractionChecks({ ownerId, documents, onChecked, onViewed }) {
       {documents.map(doc => {
         const result = results.find(row => row.document_id === doc.id && row.source_path === doc.path);
         return <div key={doc.id} className="card">
-          <strong>{KYC_LABEL[doc.kind] || doc.kind}</strong>
+          <strong>{KYC_LABEL[doc.kind] || APPLICANT_KYC_LABEL[doc.kind] || doc.kind}</strong>
           {!result ? <p>Not extracted or document replaced — manual review required.</p> : <>
             <p>{result.extracted.readable ? 'Text extracted' : 'Unreadable'} · Manual review required</p>
             <p>Extraction · {result.model} {result.cache_hit ? '(cached)' : ''}</p>
@@ -370,11 +371,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
           <article data-notification-ref={p.id} key={p.id} className="card stack">
             <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
             <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
-            <div className="row wrap-r">{Object.keys(KYC_LABEL).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
+            <div className="row wrap-r">{Object.keys({...KYC_LABEL,...APPLICANT_KYC_LABEL}).filter(k=>!Object.hasOwn(APPLICANT_KYC_LABEL,k)||mine.some(d=>d.kind===k)).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k] || APPLICANT_KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
             {businessType && <p className="small">{businessType.label} · {p.representative_name} · {p.representative_role === 'principal' ? businessType.role : 'Authorized representative'}</p>}
             {authorityRequired && <div className="row wrap-r small"><button type="button" className="btn small" disabled={!authority} onClick={() => openDoc('owner-docs', authority.path)}>Signing authority proof</button><span>{businessType.proof}</span></div>}
             <DocumentExtractionChecks key={p.registration_attempts} onViewed={() => audit(me, 'view_verification_checks', p.id)} onChecked={id => setInspected(old => ({ ...old, [p.id]: id }))} ownerId={p.id} documents={mine.filter(doc => doc.kind !== 'authority')} />
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => finish(p, true)}>Approve</button>
+            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired, p.business_type).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => finish(p, true)}>Approve</button>
               <input aria-label="Reason" maxLength={500} placeholder="Review note or reason for correction" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
               <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>Send back</button></div>
           </article>
