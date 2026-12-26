@@ -7563,6 +7563,10 @@ h4 {
 @media(max-width:359px) { .registration-corrections li { flex-wrap:wrap; gap:.25rem; } .registration-corrections li button { flex-basis:auto; } }
 .registration-corrections header > div { min-width:0; overflow-wrap:anywhere; }
 .registration-corrections li button { max-width:100%; white-space:normal; }
+/* Returning registration uses the same compact country-code field as signup. */
+.registration-contact-field .auth-phone-wrap { width:100%; min-width:0; }
+.registration-contact-field .auth-phone-wrap input { flex:1; width:0; min-width:0; }
+.registration-contact-field .auth-cc { flex-shrink:0; }
 /* Field validation is shared by fresh and returning registration only. */
 .registration-field-error { color:#a62c22; font-size:var(--text-caption); line-height:1.45; margin:.3rem 0 0; text-transform:none; overflow-wrap:anywhere; }
 .reg-page [aria-invalid="true"],.register-start-card [aria-invalid="true"] { border-color:#b83228 !important; outline-color:#b83228; }
@@ -7579,3 +7583,11 @@ h4 {
 .registration-disclosure-arrow { flex-shrink:0; transition:transform .15s ease; }
 .registration-optional-proof[open] > summary .registration-disclosure-arrow { transform:rotate(180deg); }
 @media(prefers-reduced-motion:reduce) { .registration-disclosure-arrow { transition:none; } }
+/* One registration Back control above the stepper/content; forward actions remain below. */
+.registration-back-nav { display:flex; justify-content:flex-start; margin:0; min-width:0; }
+.registration-back-nav .back-btn { min-height:44px; margin:0; }
+.registration-review-actions .registration-final-submit { margin:0; }
+
+
+.registration-signup-back { margin:0; justify-self:start; }
+.registration-signup-back .back-btn { min-height:44px; padding:.4rem .7rem; font-size:var(--text-caption); box-shadow:none; }
