@@ -18,7 +18,7 @@ const matchesBusiness = (value, ...expected) => {
   return !!key && expected.some(name => businessNameKey(name) === key);
 };
 const rules = {
-  personal_id: {label:'applicant ID'},
+  personal_id: {label:'applicant’s PAN or masked Aadhaar'},
   pan: { label: 'PAN card', types: ['pan'], fields: ['pan', 'holder_name'] },
   gst: { label: 'GST certificate', types: ['gst'], fields: ['gstin'] },
   cheque: { label: 'bank proof', types: ['bank'], fields: ['account_number', 'ifsc', 'holder_name'] },

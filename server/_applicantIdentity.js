@@ -20,7 +20,7 @@ export function normalizeApplicantExtraction(raw,kind) {
 }
 const samePerson=(a,b)=>['exact','different_order','honorific'].includes(comparePerson(a,b));
 export function applicantDocumentReasons(profile,kind,doc) {
- const label='personal ID';
+ const label='applicant’s PAN or masked Aadhaar';
  if(doc?.visual_issues?.includes('file_too_large'))return ['The '+label+' exceeds 1 MB. Upload a smaller document.'];
  if(doc?.visual_issues?.includes('unsupported_file'))return ['The '+label+' has an unsupported file format. Upload PDF, JPG, PNG or WebP.'];
  if(!doc?.readable)return ['The '+label+' could not be read. Upload a clear complete document.'];
@@ -30,8 +30,8 @@ export function applicantDocumentReasons(profile,kind,doc) {
  if(!doc.holder_name||doc.uncertain_fields?.includes('holder_name'))reasons.push('The applicant name on the '+label+' could not be read confidently. Upload a clearer copy.');
  else if(!samePerson(doc.holder_name,profile.representative_name))reasons.push('The name on the '+label+' differs from the applicant name. Check the applicant name and personal document.');
  if(kind==='personal_id'){
-  if(!['pan','aadhaar'].includes(doc.document_type))reasons.push('Upload a personal PAN or masked Aadhaar as the personal ID.');
-  else if(doc.document_type==='pan'&&!doc.individual_pan)reasons.push(doc.pan_category==='entity'?'The personal ID shows a business PAN. Upload your own personal PAN or masked Aadhaar.':'We could not confidently read the personal PAN. Upload a clearer personal ID.');
+  if(!['pan','aadhaar'].includes(doc.document_type))reasons.push('Upload the applicant’s PAN or masked Aadhaar.');
+  else if(doc.document_type==='pan'&&!doc.individual_pan)reasons.push(doc.pan_category==='entity'?'The applicant’s PAN or masked Aadhaar shows a business PAN. Upload your own personal PAN or masked Aadhaar.':'We could not confidently read the applicant’s PAN. Upload a clearer copy.');
   else if(doc.document_type==='aadhaar'&&(!doc.aadhaar_masked||doc.uncertain_fields?.includes('aadhaar_masked')))reasons.push('Upload masked Aadhaar with the first eight digits hidden and the last four visible.');
  }
  return reasons;
@@ -44,7 +44,7 @@ export function checkApplicantDocuments(profile,documents,extractions,accepted){
   const docs=documents.filter(d=>d.kind===kind);
   if(docs.length!==1)return {decision:'incomplete',reason:'Upload one applicant PAN or masked Aadhaar.'};
   const row=extractions.find(e=>e.document_id===docs[0].id&&e.source_path===docs[0].path);
-  if(!row?.extracted)return {decision:'document_checks_unavailable',reason:'Document reading is not complete for your '+'personal ID'+'. Retry the document check.'};
+  if(!row?.extracted)return {decision:'document_checks_unavailable',reason:'Document reading is not complete for the applicant’s PAN or masked Aadhaar. Retry the document check.'};
   const issues=applicantDocumentReasons(profile,kind,row.extracted);checks[kind+'_document']=issues.length?'failed':'readable';reasons.push(...issues);
  }
  return {decision:reasons.length?'reject':'pass',checks,reasons};
