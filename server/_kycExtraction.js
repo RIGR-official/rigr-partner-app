@@ -1,3 +1,5 @@
+import { applicantSchema, applicantPrompt, normalizeApplicantExtraction, applicantDocumentReasons } from './_applicantIdentity.js';
+import { isApplicantDocument } from '../shared/applicantIdentity.js';
 import { createHash } from 'node:crypto';
 import { env } from './_lib.js';
 import { prepareKycDocument, KYC_PREPROCESSING_VERSION } from './_kycPreprocessing.js';
@@ -7,7 +9,7 @@ const fields = ['pan', 'gstin', 'holder_name', 'business_name', 'account_number'
 const types = ['pan', 'gst', 'bank', 'rent_agreement', 'electricity_bill', 'msme', 'authorization', 'other', 'unreadable'];
 const visualIssues = ['unreadable', 'missing_or_extra_page', 'covered_fields', 'visible_tampering', 'sample_document', 'file_too_large', 'unsupported_file'];
 const preprocessingEnabled = () => env('KYC_PREPROCESSING_ENABLED', 'true') !== 'false';
-export const kycExtractionVersion = kind => `${env('OPENAI_KYC_MODEL', 'gpt-5.4-mini')}:${preprocessingEnabled() ? KYC_PREPROCESSING_VERSION + ':' : ''}${kind === 'cheque' ? 'registration-bank-v9' : kind === 'pan' ? 'registration-pan-v4' : kind === 'authority' ? 'registration-authority-v1' : 'registration-v3'}`;
+export const kycExtractionVersion = kind => `${env('OPENAI_KYC_MODEL', 'gpt-5.4-mini')}:${preprocessingEnabled() ? KYC_PREPROCESSING_VERSION + ':' : ''}${isApplicantDocument(kind) ? kind + '-applicant-v1' : kind === 'cheque' ? 'registration-bank-v9' : kind === 'pan' ? 'registration-pan-v4' : kind === 'authority' ? 'registration-authority-v1' : 'registration-v3'}`;
 const extractionInstructions = `
 You extract evidence from Indian business documents for RIGR vendor registration. Return only the supplied structured JSON schema. The RIGR backend checks registry data, compares documents, and makes the registration decision.
 
@@ -214,6 +216,17 @@ export async function extractKycDocument(bytes, kind) {
   if (!key) throw fail('Document extraction is not configured. Please contact RIGR support.');
   if (!bytes.length || bytes.length > MAX_REGISTRATION_DOCUMENT_BYTES) throw Object.assign(new Error('Documents must be between 1 byte and 1 MB.'), { status: 400 });
   const { content, preprocessing } = await prepareExtractionContent(bytes);
+  if (isApplicantDocument(kind)) {
+    try {
+      const read = () => requestExtraction(key, content, kind, applicantPrompt(kind), {name:'applicant_document',schema:applicantSchema(kind)});
+      let result = normalizeApplicantExtraction(await read(),kind);
+      if(result.readable && (!result.holder_name || result.uncertain_fields.includes('holder_name'))) {
+        const retry = normalizeApplicantExtraction(await read(),kind);
+        if(retry.readable && !retry.visual_issues.length && retry.holder_name && !retry.uncertain_fields.includes('holder_name') && (!result.holder_name || result.holder_name===retry.holder_name)) result=retry;
+      }
+      return {...result,...(preprocessing?{preprocessing}:{})};
+    } catch(error) { if(error.status)throw error; throw fail('Applicant document reading returned incomplete details. Please retry.','EXTRACTION_INVALID_RESPONSE'); }
+  }
   const instructions = extractionInstructions + (kind === 'cheque' ? bankExtractionInstructions : kind === 'pan' ? panHolderInstructions : kind === 'authority' ? authorityInstructions : '');
   const raw = await requestExtraction(key, content, kind, instructions, {
     name: 'kyc_fields', schema: kind === 'cheque' ? bankSchema : kind === 'pan' ? panSchema : kind === 'authority' ? authoritySchema : schema,
@@ -317,6 +330,7 @@ export async function rereadBankIfsc(bytes, extracted, preparedContent) {
 
 const id = value => String(value || '').replace(/\s/g, '').toUpperCase();
 export function crossCheckDocument(extracted, kind, profile) {
+  if(isApplicantDocument(kind)){const issues=applicantDocumentReasons(profile,kind,extracted);return {status:'needs_review',fieldsConsistent:!issues.length,issues,identityVerified:false};}
   const issues = (extracted.visual_issues || []).filter(issue => issue !== 'unverified_digital_original');
   const expected = { pan: ['pan'], gst: ['gst'], cheque: ['bank'], address: ['rent_agreement', 'electricity_bill', 'msme'], authority: ['authorization'] };
   if (!extracted.readable) issues.push('unreadable_document');
