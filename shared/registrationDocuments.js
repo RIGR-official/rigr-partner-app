@@ -1,10 +1,11 @@
+import { requiresApplicantIdentity } from './applicantIdentity.js';
 export const MAX_REGISTRATION_DOCUMENT_BYTES = 1024 * 1024;
 
 // The storage key never contains the user-supplied filename. Detect the actual
 // format so unusual names or missing extensions still preview correctly.
 export async function createRegistrationDocumentUpload(ownerId, kind, file) {
   if (typeof ownerId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(ownerId) ||
-      !['pan', 'gst', 'cheque', 'address', 'authority'].includes(kind)) {
+      !['pan', 'gst', 'cheque', 'address', 'authority', 'personal_id', 'declaration'].includes(kind)) {
     throw new Error('Could not identify the document owner or type.');
   }
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
@@ -18,7 +19,7 @@ export async function createRegistrationDocumentUpload(ownerId, kind, file) {
   return { path: ownerId + '/' + kind + '-' + crypto.randomUUID() + '.' + extension, contentType };
 }
 
-export function requiredRegistrationDocuments(hasGstin) {
+export function requiredRegistrationDocuments(hasGstin, _authorityRequired = false, businessType) {
   const documents = hasGstin ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
-  return documents;
+  return requiresApplicantIdentity(businessType) ? [...documents, 'personal_id', 'declaration'] : documents;
 }
