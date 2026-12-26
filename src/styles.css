@@ -7425,3 +7425,12 @@ h4 {
   .equipment-filter-dialog { margin: auto; }
   .equipment-filter-handle { display: none; }
 }
+/* Field validation is shared by fresh and returning registration only. */
+.registration-field-error { color:#a62c22; font-size:var(--text-caption); line-height:1.45; margin:.3rem 0 0; text-transform:none; overflow-wrap:anywhere; }
+.reg-page [aria-invalid="true"],.register-start-card [aria-invalid="true"] { border-color:#b83228 !important; outline-color:#b83228; }
+.reg-page .auth-phone-wrap:has(input[aria-invalid="true"]),.register-start-card .auth-phone-wrap:has(input[aria-invalid="true"]) { border-color:#b83228; box-shadow:0 0 0 1px #b83228; }
+.reg-check-box:has(input[aria-invalid="true"]) { border:1px solid #b83228; }
+.registration-upload-row.registration-upload-invalid { border:1px solid #b83228; }
+.reg-page input,.reg-page select,.register-start-card input,.register-start-card select { scroll-margin-top:6rem; }
+.registration-username-grid[aria-invalid="true"] { border:1px solid #b83228; border-radius:9px; padding:.25rem; }
+.register-start-card .reg-check-box:focus-within .reg-check-visual,.reg-page .reg-check-box:focus-within .reg-check-visual { outline:3px solid #315b91; outline-offset:2px; }
