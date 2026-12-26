@@ -24,7 +24,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
         alias_id: 'alias', rejection_source: 'ai', reviewed_at: '2026-12-21T12:00:00Z',
         reject_reason: 'The applicant name differs from the proprietor’s PAN name. The PAN holder name differs from the GST legal name.'
       };
-      const docs = ['pan',kind.startsWith('non-gst') ? 'address' : 'gst','cheque', ...(entityType === 'proprietor' ? [] : ['authority'])].map(kind => ({ kind, id: kind, path: 'fixture/' + kind, owner_id: profile.id }));
+      const docs = ['pan',kind.startsWith('non-gst') ? 'address' : 'gst','cheque', ...(entityType === 'proprietor' ? [] : ['authority','personal_id','declaration'])].map(kind => ({ kind, id: kind, path: 'fixture/' + kind, owner_id: profile.id }));
       window.calls = [];
       window.uploads = [];
       const tables = {
@@ -50,7 +50,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
         },
         insert: async () => []
       });
-      db.rpc = async (name, args) => { window.calls.push([name,args]); tables.profiles = []; };
+      db.rpc = async (name, args) => { window.calls.push([name,args]); if(name==='accept_registration_identity_declaration')return true; tables.profiles = []; };
       db.callFn = async (name, args) => {
         window.calls.push([name,args]);
         if (name === 'verify-kyc' && args.statusOnly && window.correctionsResubmitted) return {status:'pending',reviewReasons:['Staff will review your corrected documents.']};
@@ -130,6 +130,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       if (kind === 'legacy') await page.getByText(/Previous decision/).waitFor();
       if (kind === 'retry') await page.getByText('Automatic checks stopped').waitFor();
       await button('Next Page').click();
+      if(['company','llp','partnership'].includes(kind)){await page.locator('#registration-identity-consent').focus();await page.keyboard.press('Space');}
       assert.equal(await page.getByText('Proof of signing authority', { exact: false }).count(), 0);
       assert.equal(await page.getByRole('button',{name:'Back',exact:true}).count(),1);assert.equal(await page.locator('.registration-back-nav').getByRole('button',{name:'Back',exact:true}).count(),1);assert.equal(await page.locator('.reg-card .back-btn').count(),0);
 
@@ -186,7 +187,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       }
       await page.getByText(kind === 'legacy' ? /submitted successfully/ : kind === 'conflict' ? /check the name on your PAN/ : 'Registration approved').waitFor();
       const calls = await page.evaluate(() => window.calls);
-      assert.equal(calls.filter(([name]) => name === 'extract-kyc').length, kind === 'legacy' ? 0 : 3);
+      assert.equal(calls.filter(([name]) => name === 'extract-kyc').length, kind === 'legacy' ? 0 : ['company','llp','partnership'].includes(kind) ? 5 : 3);
       if (kind === 'legacy') assert.deepEqual(calls.filter(([,args]) => !args?.statusOnly), [['verify-kyc', { requestNameReview: true }]]);
       assert.equal(await page.getByText(/Previous decision/).count(), 0);
     }

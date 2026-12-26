@@ -1,3 +1,4 @@
+import { requiresApplicantIdentity, applicantDeclarationContext, APPLICANT_DECLARATION_TEXT, APPLICANT_DECLARATION_VERSION } from '../../shared/applicantIdentity.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
@@ -159,6 +160,10 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const addressOwnerId = initialSession?.user?.id;
   const validation = useRegistrationValidation(f, 'local-reg', {consentRequired:!initialProfile,consent:f.consent});
   const [documentErrors,setDocumentErrors]=useState([]);
+  const [identityAccepted,setIdentityAccepted]=useState(false);
+  const [identityError,setIdentityError]=useState(false);
+  const identityBinding=JSON.stringify({type:f.business_type,role:f.representative_role,name:f.representative_name,business:f.business_name,pan:f.pan,gstin:f.gstin,docs:savedDocuments.filter(d=>d.kind!=='authority').map(d=>[d.id,d.path]).sort()});
+  useEffect(()=>{setIdentityAccepted(false);},[identityBinding]);
   const [aliasRequired,setAliasRequired]=useState(false);
   const [addressProofType, setAddressProofType] = useState(() => readAddressProofType(addressOwnerId));
   useEffect(() => { setAddressProofType(readAddressProofType(addressOwnerId)); }, [addressOwnerId]);
@@ -373,12 +378,14 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const submitApplication = async () => {
     if (busy || uploadsInProgress.current.size) return;
     if (!validation.validate()) { setStep(1); return; }
-    const missing = requiredRegistrationDocuments(hasGst, authorityRequired).filter(kind=>!hasFile(kind));
+    const missing = requiredRegistrationDocuments(hasGst, authorityRequired, f.business_type).filter(kind=>!hasFile(kind));
     if(missing.length){setDocumentErrors(missing);setStep(2);requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}
+    if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);setStep(2);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}
     if (!confirmedAlias && !initialProfile?.alias_id) { setError('Confirm your community username before submitting.'); setStep(3); return; }
     setBusy(true); setError(''); onSubmitting(true);
     try {
       await saveDetails();
+      if(requiresApplicantIdentity(f.business_type)){const accepted=await db.rpc('accept_registration_identity_declaration',{p_version:APPLICANT_DECLARATION_VERSION,p_expected_context:applicantDeclarationContext(f,savedDocuments)});if(accepted!==true)throw new Error('Could not save your self-declaration. Please retry.');}
       if (!correction) {
         setProgress('Checking your documents…');
         const documents = await db.from('kyc_documents').select({ eq: { owner_id: ownerId } });
@@ -388,7 +395,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           for (const [i, result] of results.entries()) {
             if (result?.ok === false && (group[i].kind !== 'cheque' || result.error.status === 429)) {
               extractionJobs.current.delete(group[i].path);
-              const label = [...DOCS, ['authority','Signing authority proof']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
+              const label = [...DOCS, ['authority','Signing authority proof'],['personal_id','Personal ID'],['declaration','Signed self-declaration']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
               throw new Error(label + ': ' + result.error.message);
             }
           }
@@ -423,9 +430,9 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   };
   const businessType = businessKyc[f.business_type];
   const authorityRequired = requiresRepresentativeProof(f.business_type, f.representative_role);
-  const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired).every(hasFile) && !Object.values(uploading).some(Boolean);
+  const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired, f.business_type).every(hasFile) && !Object.values(uploading).some(Boolean);
   const focusMissingDocument = kind => {const row=document.querySelector('[data-document-kind="'+kind+'"]');const control=row?.querySelector('select:not(:disabled),input[type="file"]:not(:disabled)');control?.focus({preventScroll:true});row?.scrollIntoView({block:'center'});};
-  const nextFromDocuments = () => {const missing=requiredRegistrationDocuments(hasGst,authorityRequired).filter(kind=>!hasFile(kind));setDocumentErrors(missing);if(missing.length){requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}setStep(3);};
+  const nextFromDocuments = () => {const missing=requiredRegistrationDocuments(hasGst,authorityRequired,f.business_type).filter(kind=>!hasFile(kind));setDocumentErrors(missing);if(missing.length){requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}setStep(3);};
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
@@ -448,7 +455,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 2 && (
           <section className="reg-card stack page-slide">
             <h1>Business Documents</h1>
-            <RegistrationDocuments missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
+            <RegistrationDocuments businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} declarationTemplate={['RIGR self-declaration', 'Applicant: '+f.representative_name, 'Business: '+f.business_name, 'Role: '+(businessType?.role||''), APPLICANT_DECLARATION_TEXT, 'Date: __________________', 'Signature / thumb impression: __________________'].join('\n\n')} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
               authorityProof={authorityRequired ? businessType?.proof : undefined}
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
               onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />
