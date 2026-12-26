@@ -1,4 +1,4 @@
-import { requiresApplicantIdentity, isApplicantDocument } from '../shared/applicantIdentity.js';
+import { requiresApplicantIdentity, isApplicantDocument, APPLICANT_DECLARATION_VERSION } from '../shared/applicantIdentity.js';
 import { checkApplicantDocuments } from './_applicantIdentity.js';
 import { canRequestNameReview } from '../shared/registrationReview.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,7 +18,7 @@ const matchesBusiness = (value, ...expected) => {
   return !!key && expected.some(name => businessNameKey(name) === key);
 };
 const rules = {
-  personal_id: {label:'personal ID'}, declaration:{label:'signed self-declaration'},
+  personal_id: {label:'applicant ID'},
   pan: { label: 'PAN card', types: ['pan'], fields: ['pan', 'holder_name'] },
   gst: { label: 'GST certificate', types: ['gst'], fields: ['gstin'] },
   cheque: { label: 'bank proof', types: ['bank'], fields: ['account_number', 'ifsc', 'holder_name'] },
@@ -113,7 +113,7 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   if(profile.status==='rejected' && ['reject','document_checks_unavailable'].includes(applicant.decision))return {decision:'manual',report:{...report,checks:{...report.checks,...applicant.checks},reviewReason:'resubmission',reasonCodes:['RESUBMISSION','APPLICANT_IDENTITY_REVIEW']}};
   if(applicant.decision!=='pass')return {decision:applicant.decision,reason:applicant.reason,reasons:applicant.reasons,report:{...report,checks:{...report.checks,...applicant.checks},reasonCodes:applicant.decision==='reject'?['APPLICANT_IDENTITY_CORRECTION']:[]}};
   Object.assign(checks,applicant.checks);
-  report.applicantIdentityPolicy = requiresApplicantIdentity(profile.business_type) ? 'applicant-role-v1' : null;
+  report.applicantIdentityPolicy = requiresApplicantIdentity(profile.business_type) ? APPLICANT_DECLARATION_VERSION : null;
   report.businessType = profile.business_type;
   const principalProprietor = profile.business_type === 'proprietor' && profile.representative_role === 'principal';
   checks.representative = principalProprietor ? 'proprietor_name_check' : 'self_declared';

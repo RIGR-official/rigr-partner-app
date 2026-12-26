@@ -323,7 +323,7 @@ export const demo = {
     const me = sessionUser();
     if(name==='accept_registration_identity_declaration'){
       const profile=d.profiles.find(p=>p.id===me),documents=(d.kyc_documents||[]).filter(doc=>doc.owner_id===me);
-      if(!profile||!['draft','rejected'].includes(profile.status)||!requiresApplicantIdentity(profile.business_type)||profile.representative_role!=='principal'||args.p_version!==APPLICANT_DECLARATION_VERSION||!['personal_id','declaration'].every(kind=>documents.filter(doc=>doc.kind===kind).length===1))throw new Error('Complete your personal ID and signed self-declaration.');
+      if(!profile||!['draft','rejected'].includes(profile.status)||!requiresApplicantIdentity(profile.business_type)||profile.representative_role!=='principal'||args.p_version!==APPLICANT_DECLARATION_VERSION||!['personal_id'].every(kind=>documents.filter(doc=>doc.kind===kind).length===1))throw new Error('Upload the applicant’s PAN or masked Aadhaar and confirm the declaration.');
       const context=applicantDeclarationContext(profile,documents),sort=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,sort(value[k])])):value;
       if(JSON.stringify(sort(context))!==JSON.stringify(sort(args.p_expected_context)))throw new Error('Your registration changed. Confirm the declaration again.');
       d.vendor_identity_declarations||=[];d.vendor_identity_declarations.push({owner_id:me,version:args.p_version,context,accepted_at:nowIso()});save(d);return true;

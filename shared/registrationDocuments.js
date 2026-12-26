@@ -21,5 +21,5 @@ export async function createRegistrationDocumentUpload(ownerId, kind, file) {
 
 export function requiredRegistrationDocuments(hasGstin, _authorityRequired = false, businessType) {
   const documents = hasGstin ? ['pan', 'gst', 'cheque'] : ['pan', 'cheque', 'address'];
-  return requiresApplicantIdentity(businessType) ? [...documents, 'personal_id', 'declaration'] : documents;
+  return requiresApplicantIdentity(businessType) ? [...documents, 'personal_id'] : documents;
 }

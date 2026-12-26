@@ -17,7 +17,7 @@ export async function POST(req) {
     const { data: doc, error } = await sb.from('kyc_documents').select('id,owner_id,kind,path').eq('id', documentId).eq('owner_id', ctx.user.id).maybeSingle();
     if (error) return fail(503, 'Could not load the uploaded document.');
     if (!doc || !isSafeStoragePath(doc.path, ctx.user.id)) return fail(404, 'Document not found.');
-    if (doc.kind === 'authority') return json({ enabled: true, status: 'not_required' });
+    if (['authority','declaration'].includes(doc.kind)) return json({ enabled: true, status: 'not_required' });
     const { extracted } = await getOrExtractKycDocument(sb, doc, ctx.profile);
     const replacement = !extracted.readable || extracted.visual_issues.length > 0;
     return json({ enabled: true, status: replacement ? 'needs_replacement' : 'processed' });
