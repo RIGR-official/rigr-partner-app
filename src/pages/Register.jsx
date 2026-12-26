@@ -1,4 +1,4 @@
-import { requiresApplicantIdentity, applicantDeclarationContext, APPLICANT_DECLARATION_TEXT, APPLICANT_DECLARATION_VERSION } from '../../shared/applicantIdentity.js';
+import { requiresApplicantIdentity, applicantDeclarationContext, APPLICANT_DECLARATION_VERSION } from '../../shared/applicantIdentity.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
@@ -162,7 +162,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [documentErrors,setDocumentErrors]=useState([]);
   const [identityAccepted,setIdentityAccepted]=useState(false);
   const [identityError,setIdentityError]=useState(false);
-  const identityBinding=JSON.stringify({type:f.business_type,role:f.representative_role,name:f.representative_name,business:f.business_name,pan:f.pan,gstin:f.gstin,docs:savedDocuments.filter(d=>d.kind!=='authority').map(d=>[d.id,d.path]).sort()});
+  const identityBinding=JSON.stringify({type:f.business_type,role:f.representative_role,name:f.representative_name,business:f.business_name,pan:f.pan,gstin:f.gstin,docs:savedDocuments.filter(d=>!['authority','declaration'].includes(d.kind)).map(d=>[d.id,d.path]).sort()});
   useEffect(()=>{setIdentityAccepted(false);},[identityBinding]);
   const [aliasRequired,setAliasRequired]=useState(false);
   const [addressProofType, setAddressProofType] = useState(() => readAddressProofType(addressOwnerId));
@@ -199,7 +199,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     const frame = requestAnimationFrame(() => {
       const row = fixTarget.document && document.querySelector('[data-document-kind="' + fixTarget.document + '"]');
       const disclosure = row?.closest('details'); if (disclosure) disclosure.open = true;
-      const element = fixTarget.field ? document.getElementById('local-reg-' + fixTarget.field) : row?.querySelector('select:not(:disabled), input[type="file"]:not(:disabled)') || document.querySelector('.registration-final-review button') || document.querySelector('.reg-card h1');
+      const element = fixTarget.control ? document.getElementById(fixTarget.control) : fixTarget.field ? document.getElementById('local-reg-' + fixTarget.field) : row?.querySelector('select:not(:disabled), input[type="file"]:not(:disabled)') || document.querySelector('.registration-final-review button') || document.querySelector('.reg-card h1');
       if (element?.matches('h1,h2')) element.tabIndex = -1;
       element?.focus({ preventScroll: true });
       (row || element)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
@@ -299,7 +299,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     email: f.email.trim().toLowerCase() || null, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), digest_opt_in: f.digest_opt_in,
   });
   const startExtraction = doc => {
-    if (doc.kind === 'authority') return Promise.resolve({ ok: true, skipped: true });
+    if (['authority','declaration'].includes(doc.kind)) return Promise.resolve({ ok: true, skipped: true });
     if (extractionJobs.current.has(doc.path)) return extractionJobs.current.get(doc.path);
     const mark = state => setChecks(previous => ({ ...previous, [doc.path]: state }));
     mark('Processing…');
@@ -395,7 +395,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           for (const [i, result] of results.entries()) {
             if (result?.ok === false && (group[i].kind !== 'cheque' || result.error.status === 429)) {
               extractionJobs.current.delete(group[i].path);
-              const label = [...DOCS, ['authority','Signing authority proof'],['personal_id','Personal ID'],['declaration','Signed self-declaration']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
+              const label = [...DOCS, ['authority','Signing authority proof'],['personal_id','Personal ID']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
               throw new Error(label + ': ' + result.error.message);
             }
           }
@@ -455,7 +455,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 2 && (
           <section className="reg-card stack page-slide">
             <h1>Business Documents</h1>
-            <RegistrationDocuments businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} declarationTemplate={['RIGR self-declaration', 'Applicant: '+f.representative_name, 'Business: '+f.business_name, 'Role: '+(businessType?.role||''), APPLICANT_DECLARATION_TEXT, 'Date: __________________', 'Signature / thumb impression: __________________'].join('\n\n')} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
+            <RegistrationDocuments businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
               authorityProof={authorityRequired ? businessType?.proof : undefined}
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
               onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />

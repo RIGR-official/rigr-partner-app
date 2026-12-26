@@ -7596,4 +7596,3 @@ h4 {
 .registration-identity-consent { grid-column:1 / -1; min-width:0; margin-top:.5rem; }
 .registration-identity-consent .reg-check-box { align-items:flex-start; font-size:var(--text-caption); line-height:1.5; min-height:44px; }
 .registration-identity-consent input { flex-shrink:0; }
-.registration-declaration-template { display:inline-flex; align-items:center; min-height:44px; font-size:var(--text-caption); color:#934000; text-decoration:underline; }

@@ -1,6 +1,12 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Applicant’s PAN or masked Aadhaar": "आवेदक का PAN या मास्क किया हुआ आधार",
+  "Applicant’s ID": "आवेदक का पहचान प्रमाण",
+  "Upload a self-attested copy, signed by the applicant. For Aadhaar, hide the first eight digits.": "आवेदक द्वारा हस्ताक्षरित स्व-सत्यापित प्रति दें। आधार के पहले आठ अंक छिपाएँ।",
+  "Confirm your role using the declaration checkbox.": "घोषणा के चेकबॉक्स से अपनी भूमिका की पुष्टि करें।",
+  "Confirm declaration": "घोषणा की पुष्टि करें",
+
   "Personal ID": "व्यक्तिगत पहचान प्रमाण",
   "Personal PAN or masked Aadhaar": "व्यक्तिगत PAN या मास्क किया हुआ आधार",
   "Signed self-declaration": "हस्ताक्षरित स्व-घोषणा",

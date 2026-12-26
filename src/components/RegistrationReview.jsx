@@ -1,13 +1,13 @@
 import { businessKyc } from '../../shared/vendorBusinessKyc.js';
 import { requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
 import { t, useLang } from '../lib/i18n.js';
-const LABELS = {pan:'PAN card',gst:'GST certificate',cheque:'Bank proof',address:'Address proof',authority:'Signing authority',personal_id:'Personal ID',declaration:'Signed self-declaration'};
+const LABELS = {pan:'PAN card',gst:'GST certificate',cheque:'Bank proof',address:'Address proof',authority:'Signing authority',personal_id:'Applicant’s ID'};
 function ReviewIcon({kind='document'}) { return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{kind==='business'?<><path d="M5 21V5l10-2v18M15 10h4v11M3 21h18M8 8h3M8 12h3M8 16h3" /></>:kind==='bank'?<><path d="m3 8 9-5 9 5H3Zm0 13h18M6 11v7m6-7v7m6-7v7" /></>:kind==='check'?<path d="m5 12 4 4L19 6" />:kind==='arrow'?<path d="M4 12h16m-6-6 6 6-6 6" />:kind==='info'?<><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1" /></>:<><path d="M14 3H5v18h14V8l-5-5Z"/><path d="M14 3v5h5M8 12h8m-8 4h6"/></>}</svg>; }
 export default function RegistrationReview({ values, username, documents, hasGst, authorityRequired, busy, progress, correction, submitLabel, canSubmit, onEdit, onDocuments, onSubmit }) {
  useLang();
  const type=businessKyc[values.business_type];
  const required=requiredRegistrationDocuments(hasGst,authorityRequired,values.business_type);
- const kinds=[...new Set([...required,...documents.map(doc=>doc.kind).filter(kind=>kind!=='authority'||authorityRequired)])];
+ const kinds=[...new Set([...required,...documents.map(doc=>doc.kind).filter(kind=>kind!=='declaration' && (kind!=='authority'||authorityRequired))])];
  const details=[['Applicant',values.representative_name],['Role',values.representative_role==='principal'?type?.role:'Authorized representative'],['Username',username?'@'+username:'—'],[type?.panLabel||'PAN','••••'+values.pan.slice(-4)],...(values.gstin?[['GSTIN','••••'+values.gstin.slice(-4)]]:[]),...(values.email?[['Email address',values.email]]:[])];
  return <section className="reg-card registration-final-review" aria-labelledby="registration-final-heading">
   <header><h1 id="registration-final-heading">{t('Review and submit')}</h1><p>{t('Check your details before submitting.')}</p></header>
