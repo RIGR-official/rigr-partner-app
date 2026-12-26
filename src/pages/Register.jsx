@@ -185,6 +185,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const genericErrorRef = useRef(null);
   const [attentionVersion, setAttentionVersion] = useState(0);
   const [fixTarget, setFixTarget] = useState(null);
+  const [highlightedDocument,setHighlightedDocument]=useState(null);
   useEffect(() => {
     if (!attentionVersion || busy) return;
     const frame = requestAnimationFrame(() => {
@@ -204,9 +205,10 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       element?.focus({ preventScroll: true });
       (row || element)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
     });
-    return () => cancelAnimationFrame(frame);
+    const timer=setTimeout(()=>setHighlightedDocument(null),2400);
+    return () => {cancelAnimationFrame(frame);clearTimeout(timer);};
   }, [fixTarget]);
-  const openCorrection = item => { setStep(item.step); setFixTarget({ ...item }); };
+  const openCorrection = item => { setHighlightedDocument(item.document||null); setStep(item.step); setFixTarget({ ...item }); };
   const ownerId = initialSession?.user?.id;
   useEffect(() => {
     if (!ownerId) return;
@@ -455,7 +457,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 2 && (
           <section className="reg-card stack page-slide">
             <h1>Business Documents</h1>
-            <RegistrationDocuments businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
+            <RegistrationDocuments highlightedKind={highlightedDocument} businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
               authorityProof={authorityRequired ? businessType?.proof : undefined}
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
               onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />
