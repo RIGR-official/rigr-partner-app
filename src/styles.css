@@ -7599,3 +7599,6 @@ h4 {
 .registration-identity-consent { grid-column:1 / -1; min-width:0; margin-top:.5rem; }
 .registration-identity-consent .reg-check-box { align-items:flex-start; font-size:var(--text-caption); line-height:1.5; min-height:44px; }
 .registration-identity-consent input { flex-shrink:0; }
+
+.registration-corrections .registration-correction-points { list-style:disc; margin:.25rem 0 0; padding-left:1.1rem; }
+.registration-corrections .registration-correction-points li { display:list-item; border:0; padding:0; margin:.2rem 0; font-size:var(--text-caption); line-height:1.5; }

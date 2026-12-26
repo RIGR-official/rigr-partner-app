@@ -1,6 +1,23 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Fix upload": "अपलोड ठीक करें",
+  "Fix applicant PAN or Aadhaar": "आवेदक का PAN या आधार ठीक करें",
+  "Upload an actual document; samples aren’t accepted.": "असली दस्तावेज़ दें। नमूना स्वीकार नहीं है।",
+  "Upload an actual PAN or masked Aadhaar; samples aren’t accepted.": "असली PAN या मास्क किया हुआ आधार दें। नमूना स्वीकार नहीं है।",
+  "Upload the applicant’s PAN or masked Aadhaar.": "आवेदक का PAN या मास्क किया हुआ आधार दें।",
+  "Choose a file up to 1 MB.": "1 MB तक की फ़ाइल चुनें।",
+  "Use PDF, JPG, PNG or WebP.": "PDF, JPG, PNG या WebP फ़ाइल दें।",
+  "Upload all relevant pages in one file.": "सभी ज़रूरी पेज एक फ़ाइल में दें।",
+  "Keep the whole document and required details visible.": "पूरा दस्तावेज़ और ज़रूरी विवरण साफ़ दिखाएँ।",
+  "Upload an unaltered copy.": "बिना बदलाव वाली प्रति दें।",
+  "The name is unclear. Upload a clearer copy.": "नाम साफ़ नहीं है। साफ़ प्रति दें।",
+  "The document name differs from the applicant’s name.": "दस्तावेज़ का नाम आवेदक के नाम से अलग है।",
+  "Upload the applicant’s personal PAN, not the business PAN.": "व्यवसाय के PAN की जगह आवेदक का व्यक्तिगत PAN दें।",
+  "PAN details are unclear. Upload a clearer copy.": "PAN का विवरण साफ़ नहीं है। साफ़ प्रति दें।",
+  "Hide the first eight Aadhaar digits; keep the last four visible.": "आधार के पहले आठ अंक छिपाएँ और आखिरी चार अंक दिखाएँ।",
+  "Upload a clear, complete copy.": "साफ़ और पूरी प्रति दें।",
+
   "Applicant’s PAN or masked Aadhaar": "आवेदक का PAN या मास्क किया हुआ आधार",
   "Applicant’s ID": "आवेदक का पहचान प्रमाण",
   "Upload a self-attested copy, signed by the applicant. For Aadhaar, hide the first eight digits.": "आवेदक द्वारा हस्ताक्षरित स्व-सत्यापित प्रति दें। आधार के पहले आठ अंक छिपाएँ।",
