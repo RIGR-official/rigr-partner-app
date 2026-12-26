@@ -380,7 +380,7 @@ export const demo = {
       const stamp = nowIso();
       free.forEach((a) => { a.status = 'held'; a.held_by = me; a.offered_at = stamp; });
     };
-    if (name === 'offer_aliases') { if (mine().length < 5) grab(5 - mine().length); save(d); return structuredClone(mine()); }
+    if (name === 'offer_aliases') { if (mine().length < 9) grab(9 - mine().length); save(d); return structuredClone(mine()); }
     if (name === 'more_aliases') {
       const p = d.profiles.find((x) => x.id === me);
       if ((p.alias_refreshes || 0) < 2) { grab(); p.alias_refreshes = (p.alias_refreshes || 0) + 1; }
