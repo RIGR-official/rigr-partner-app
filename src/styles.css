@@ -7528,6 +7528,28 @@ h4 {
 .registration-review-actions .back-btn { align-self:flex-start; border-color:transparent; background:transparent; box-shadow:none; }
 .registration-final-review :is(button,a):focus-visible { outline:3px solid #315b91; outline-offset:3px; }
 @media(max-width:359px) { .registration-review-documents li { grid-template-columns:22px minmax(0,1fr); } .registration-review-uploaded,.registration-review-missing { grid-column:2; } }
+/* Persistent correction summary, with one gentle attention treatment after submit. */
+.registration-corrections { background:#fff7e6; border:2px solid #e4c46c; border-radius:12px; padding:1rem; color:var(--navy); scroll-margin-top:6rem; }
+.registration-corrections header { display:flex; align-items:flex-start; gap:.625rem; }
+.registration-corrections header > svg { flex-shrink:0; color:#a65b00; }
+.registration-corrections h2 { margin:0; font-size:var(--text-section); text-transform:none; }
+.registration-corrections header p { margin:.3rem 0 0; font-size:var(--text-caption); }
+.registration-corrections ul { list-style:none; padding:0; margin:.75rem 0; }
+.registration-corrections li { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.65rem 0; border-bottom:1px solid #e9cd8b; }
+.registration-corrections li > div { min-width:0; overflow-wrap:anywhere; }
+.registration-corrections li strong { font-size:var(--text-label); }
+.registration-corrections li p { margin:.25rem 0 0; line-height:1.5; font-size:var(--text-caption); }
+.registration-corrections li button { display:inline-flex; gap:.3rem; align-items:center; min-height:44px; min-width:0; flex:0 0 30%; padding:.25rem; color:#934000; text-align:left; font-size:var(--text-caption); font-weight:600; text-decoration:underline; overflow-wrap:anywhere; }
+.registration-corrections li button svg { flex-shrink:0; }
+.registration-corrections-note { margin:0; font-size:var(--text-caption); color:#6d552a; }
+.registration-corrections:focus { outline:3px solid #bc6d08; outline-offset:3px; }
+.registration-corrections-attention { animation:registration-correction-focus 1.6s ease-out both; }
+.registration-feedback-target { scroll-margin-top:6rem; }
+@keyframes registration-correction-focus { from { background:#ffe7ac; border-color:#c77a05; box-shadow:0 5px 16px #d5973533; } to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent; } }
+@media(prefers-reduced-motion:reduce) { .registration-corrections-attention { animation:none; border-color:#c77a05; } }
+@media(max-width:359px) { .registration-corrections li { flex-wrap:wrap; gap:.25rem; } .registration-corrections li button { flex-basis:auto; } }
+.registration-corrections header > div { min-width:0; overflow-wrap:anywhere; }
+.registration-corrections li button { max-width:100%; white-space:normal; }
 /* Field validation is shared by fresh and returning registration only. */
 .registration-field-error { color:#a62c22; font-size:var(--text-caption); line-height:1.45; margin:.3rem 0 0; text-transform:none; overflow-wrap:anywhere; }
 .reg-page [aria-invalid="true"],.register-start-card [aria-invalid="true"] { border-color:#b83228 !important; outline-color:#b83228; }
