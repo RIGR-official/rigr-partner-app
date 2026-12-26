@@ -62,8 +62,8 @@ export default function Login() {
   return <div className="auth-page">
     <DemoFlag />
     <header className="topbar"><Brand /></header>
-    <main className="staff-signin vendor-signin"><div className="staff-signin-shell">
-      <div className="staff-signin-intro"><h1>{joining ? 'Register' : 'Log In'}</h1><p>{sent ? `WhatsApp code sent to +${normMobile(mobile)}` : 'Verify your mobile number on WhatsApp.'}</p></div>
+    <main className="staff-signin vendor-signin vendor-login"><div className="staff-signin-shell">
+      <div className="staff-signin-intro"><h1><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2" /><path d="M11 18h2" /></svg><span>{joining ? 'Register' : 'Log In'}</span></h1><p>{sent ? `WhatsApp code sent to +${normMobile(mobile)}` : 'Verify your mobile number on WhatsApp.'}</p></div>
       <div className="staff-signin-card stack">
         {sessionError && <div className="field-error" role="alert"><p>{sessionError}</p><button type="button" className="btn small" onClick={refresh}>Retry session check</button></div>}
         {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team.</div>}
@@ -72,10 +72,10 @@ export default function Login() {
           <div><label htmlFor="vendor-mobile">Mobile Number</label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="vendor-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={mobile} readOnly={sent} disabled={busy} onChange={(event) => setMobile(event.target.value)} required /></div></div>
           {sent && <div><div className="otp-code-heading"><label htmlFor="vendor-otp">6-digit WhatsApp code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="vendor-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} disabled={busy} onChange={(event) => { const value = event.target.value.replace(/\D/g, '').slice(0, 6); setCode(value); if (value.length === 6) void verify(null, value); }} autoFocus /></div>}
           {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy || (sent ? code.length !== 6 : wait > 0)}>{busy ? (sent ? 'Verifying…' : 'Sending…') : sent ? 'Verify Code' : wait > 0 ? `Wait ${wait}s` : 'Send Code'}</button>
+          <button className="btn primary block" disabled={busy || (sent ? code.length !== 6 : wait > 0)}>{busy ? (sent ? 'Verifying…' : 'Sending…') : sent ? 'Verify Code' : wait > 0 ? `Wait ${wait}s` : 'Send Code'}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
           {sent && <><button type="button" className="btn block" disabled={busy || wait > 0} onClick={send}>Resend Code</button><button type="button" className="linkbtn" disabled={busy} onClick={() => { setSent(false); setCode(''); setErr(''); }}>Change mobile number</button></>}
         </form>
-        <p className="small">New vendor? <Link to="/register">Register</Link></p>
+        <p className="small vendor-login-register">New vendor? <Link to="/register">Register</Link></p>
       </div>
       <footer className="staff-signin-footer vendor-signin-footer"><Link to="/admin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4Z" /><path d="m9 12 2 2 4-4" /></svg> Staff Login</Link></footer>
     </div></main>

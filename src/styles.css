@@ -7425,6 +7425,29 @@ h4 {
   .equipment-filter-dialog { margin: auto; }
   .equipment-filter-handle { display: none; }
 }
+/* Approved vendor login refinement, scoped away from registration and staff pages. */
+.vendor-login { background:#f2f6fa; color:var(--navy); --muted:#53627a; }
+.vendor-login .staff-signin-shell { max-width:29rem; }
+.vendor-login .staff-signin-intro { margin:1rem 0 1.5rem; }
+.vendor-login .staff-signin-intro h1 { display:flex; align-items:center; gap:.65rem; color:var(--navy); line-height:1.25; }
+.vendor-login .staff-signin-intro h1 svg { flex-shrink:0; width:1.9rem; height:1.9rem; }
+.vendor-login .staff-signin-intro p { color:var(--navy); line-height:1.5; margin-top:.6rem; }
+.vendor-login .staff-signin-card { border-radius:1rem; background:white; }
+.vendor-login .staff-signin-card label { color:var(--navy); }
+.vendor-login .staff-signin-card input { background:#f8fafc; border-color:#c6d2e1; color:var(--navy); border-radius:.7rem; }
+.vendor-login .staff-signin-card input::placeholder { color:#53627a; }
+.vendor-login .staff-signin-card .auth-phone-wrap { background:#f8fafc; border-color:#c6d2e1; }
+.vendor-login .staff-signin-card .auth-cc { color:var(--navy); background:#e8eff7; border-color:#c6d2e1; }
+.vendor-login .staff-signin-card .btn.primary { display:flex; align-items:center; justify-content:center; gap:.75rem; min-height:48px; border-radius:.75rem; background:var(--navy); color:white; }
+.vendor-login .staff-signin-card .btn.primary svg { flex-shrink:0; }
+.vendor-login-register { text-align:center; margin:.5rem 0 0; padding-top:1rem; border-top:1px solid #d4deea; color:var(--navy); }
+.vendor-login-register a { font-weight:600; color:var(--navy); }
+.vendor-login .vendor-signin-footer { margin-top:1.5rem; padding:.25rem 0 0; }
+.vendor-login .vendor-signin-footer a { color:var(--navy); background:transparent; box-shadow:none; border:0; }
+.vendor-login .otp-code-heading { flex-wrap:wrap; row-gap:.35rem; }
+.vendor-login :is(button,a,input):focus-visible { outline:3px solid #315b91; outline-offset:3px; }
+@media(min-width:768px) { .vendor-login { padding-top:clamp(2rem,6vh,4rem); padding-bottom:3rem; } }
+@media(max-width:359px) { .vendor-login { padding:1rem; } .vendor-login .staff-signin-card { padding:1rem; } }
 /* Field validation is shared by fresh and returning registration only. */
 .registration-field-error { color:#a62c22; font-size:var(--text-caption); line-height:1.45; margin:.3rem 0 0; text-transform:none; overflow-wrap:anywhere; }
 .reg-page [aria-invalid="true"],.register-start-card [aria-invalid="true"] { border-color:#b83228 !important; outline-color:#b83228; }
