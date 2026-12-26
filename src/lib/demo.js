@@ -1,3 +1,4 @@
+import { applicantDeclarationContext, requiresApplicantIdentity, APPLICANT_DECLARATION_VERSION } from '../../shared/applicantIdentity.js';
 // DEMO MODE data layer. Content lives in this browser; authentication is tab-scoped.
 // It mirrors the Supabase tables so the same screens run in both modes.
 import { FIRST, SECOND } from '../../shared/nicknames.js';
@@ -320,6 +321,13 @@ export const demo = {
   async rpc(name, args = {}) {
     const d = load();
     const me = sessionUser();
+    if(name==='accept_registration_identity_declaration'){
+      const profile=d.profiles.find(p=>p.id===me),documents=(d.kyc_documents||[]).filter(doc=>doc.owner_id===me);
+      if(!profile||!['draft','rejected'].includes(profile.status)||!requiresApplicantIdentity(profile.business_type)||profile.representative_role!=='principal'||args.p_version!==APPLICANT_DECLARATION_VERSION||!['personal_id'].every(kind=>documents.filter(doc=>doc.kind===kind).length===1))throw new Error('Upload the applicant’s PAN or masked Aadhaar and confirm the declaration.');
+      const context=applicantDeclarationContext(profile,documents),sort=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,sort(value[k])])):value;
+      if(JSON.stringify(sort(context))!==JSON.stringify(sort(args.p_expected_context)))throw new Error('Your registration changed. Confirm the declaration again.');
+      d.vendor_identity_declarations||=[];d.vendor_identity_declarations.push({owner_id:me,version:args.p_version,context,accepted_at:nowIso()});save(d);return true;
+    }
     if (name === 'submit_machine_draft') {
       const m = d.equipment.find(row => row.id === args.machine_id);
       const admin = d.profiles.find(p => p.id === me)?.role === 'admin';
@@ -380,7 +388,7 @@ export const demo = {
       const stamp = nowIso();
       free.forEach((a) => { a.status = 'held'; a.held_by = me; a.offered_at = stamp; });
     };
-    if (name === 'offer_aliases') { if (mine().length < 5) grab(5 - mine().length); save(d); return structuredClone(mine()); }
+    if (name === 'offer_aliases') { if (mine().length < 9) grab(9 - mine().length); save(d); return structuredClone(mine()); }
     if (name === 'more_aliases') {
       const p = d.profiles.find((x) => x.id === me);
       if ((p.alias_refreshes || 0) < 2) { grab(); p.alias_refreshes = (p.alias_refreshes || 0) + 1; }

@@ -1,3 +1,4 @@
+import { applicantFixture } from './fixtures/applicantDocuments.js';
 // Policy tests use placeholder bytes; real rendering is covered in kyc-preprocessing.test.js.
 process.env.KYC_PREPROCESSING_ENABLED = 'false';
 import test from 'node:test';
@@ -38,9 +39,9 @@ for(const mode of ['printed','payee','unknown','ambiguous','different_business',
       cheque:bank,
     };
     const rows=docs.map(d=>({document_id:d.id,source_path:d.path,extracted:{readable:true,uncertain_fields:[],visual_issues:[],...fields[d.kind]}}));
-    const result=await checkVendorRegistration({status:'draft',business_type:'partnership',representative_role:'principal',
-      representative_name:'Test Applicant',business_name:'Example Forgings',pan,gstin},docs,rows,
-      {gstLookup:async()=>({status:'active',legalName:'Example Forgings',tradeName:'Example Forgings'})});
+    const profile={status:'draft',business_type:'partnership',representative_role:'principal',representative_name:'Test Applicant',business_name:'Example Forgings',pan,gstin};
+    const evidence=applicantFixture(profile);
+    const result=await checkVendorRegistration(profile,[...docs,...evidence.docs],[...rows,...evidence.rows],{identityDeclaration:true,gstLookup:async()=>({status:'active',legalName:'Example Forgings',tradeName:'Example Forgings'})});
     assert.equal(result.decision,mode==='printed'?'approve':'reject',JSON.stringify(result));
   });
 }

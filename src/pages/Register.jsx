@@ -1,42 +1,50 @@
+import { requiresApplicantIdentity, applicantDeclarationContext, APPLICANT_DECLARATION_VERSION } from '../../shared/applicantIdentity.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { DEMO } from '../lib/config.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
+import { useRegistrationValidation, RegistrationFieldError, focusRegistrationField } from '../lib/registrationValidation.jsx';
 import { normMobile, validGstin, validPan } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
+import RegistrationReview from '../components/RegistrationReview.jsx';
+import RegistrationCorrections from '../components/RegistrationCorrections.jsx';
+import { readAddressProofType, saveAddressProofType } from '../lib/registrationAddressType.js';
 import { createRegistrationDocumentUpload, MAX_REGISTRATION_DOCUMENT_BYTES, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
-import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../../shared/vendorBusinessKyc.js';
+import { businessKyc, checkRegistrationApplicant, requiresRepresentativeProof } from '../../shared/vendorBusinessKyc.js';
 
-import { canRequestNameReview, registrationNotice } from '../../shared/registrationReview.js';
+import { canRequestNameReview, registrationNotice, registrationCorrectionItems } from '../../shared/registrationReview.js';
 
 const DOCS = [
   ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
 ];
-const ALIAS_DISPLAY_LIMIT = 5;
+const ALIAS_DISPLAY_LIMIT = 9;
+const ALIAS_VISIBLE_BATCH = 3;
 
-function BusinessKycFields({ values, update, prefix }) {
+function BusinessKycFields({ values, update, prefix, validation }) {
   const type = businessKyc[values.business_type];
   return <>
-    <div><label htmlFor={`${prefix}-business-type`}>Business type</label>
-      <select id={`${prefix}-business-type`} value={values.business_type} onChange={update('business_type')} required>
+    <div><label htmlFor={`${prefix}-business-type`}>Business type <span className="required-mark" aria-hidden="true">*</span></label>
+      <select id={`${prefix}-business-type`} {...validation?.input('business_type')} value={values.business_type} onChange={update('business_type')} required>
         <option value="">Select business type</option>
         {Object.entries(businessKyc).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
       </select>
+        {validation && <RegistrationFieldError validation={validation} name="business_type" />}
     </div>
     {type && <>
-      <div><label htmlFor={`${prefix}-representative-role`}>Your role in the business</label>
-        <select id={`${prefix}-representative-role`} value={values.representative_role} onChange={update('representative_role')} required>
+      <div><label htmlFor={`${prefix}-representative-role`}>Your role in the business <span className="required-mark" aria-hidden="true">*</span></label>
+        <select id={`${prefix}-representative-role`} {...validation?.input('representative_role')} value={values.representative_role} onChange={update('representative_role')} required>
           <option value="">Select your role</option>
           <option value="principal">{type.role}</option>
-          <option value="authorized">Authorized representative</option>
         </select>
+        {validation && <RegistrationFieldError validation={validation} name="representative_role" />}
       </div>
-      <div><label htmlFor={`${prefix}-representative-name`}>Applicant’s full name</label>
-        <input id={`${prefix}-representative-name`} autoComplete="name" maxLength={150} value={values.representative_name} onChange={update('representative_name')} required />
+      <div><label htmlFor={`${prefix}-representative-name`}>Applicant’s full name <span className="required-mark" aria-hidden="true">*</span></label>
+        <input id={`${prefix}-representative-name`} {...validation?.input('representative_name')} autoComplete="name" maxLength={150} value={values.representative_name} onChange={update('representative_name')} required />
+        {validation && <RegistrationFieldError validation={validation} name="representative_name" />}
         <p className="hint">{values.business_type === 'proprietor' && values.representative_role === 'principal'
           ? 'Enter your full name as printed on your PAN card.'
           : 'Enter your own name. Provide the ' + type.panLabel + ' for this business.'}</p>
@@ -143,12 +151,23 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
     business_type: initialProfile?.business_type || '', representative_name: initialProfile?.representative_name || '',
-    representative_role: initialProfile?.representative_role || '',
+    representative_role: initialProfile?.representative_role === 'principal' ? 'principal' : '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
     email: initialProfile?.email || '',
     digest_opt_in: initialProfile?.digest_opt_in !== false, consent: false,
   }));
   const [savedDocuments, setSavedDocuments] = useState([]);
+  const addressOwnerId = initialSession?.user?.id;
+  const validation = useRegistrationValidation(f, 'local-reg', {consentRequired:!initialProfile,consent:f.consent});
+  const [documentErrors,setDocumentErrors]=useState([]);
+  const [identityAccepted,setIdentityAccepted]=useState(false);
+  const [identityError,setIdentityError]=useState(false);
+  const identityBinding=JSON.stringify({type:f.business_type,role:f.representative_role,name:f.representative_name,business:f.business_name,pan:f.pan,gstin:f.gstin,docs:savedDocuments.filter(d=>!['authority','declaration'].includes(d.kind)).map(d=>[d.id,d.path]).sort()});
+  useEffect(()=>{setIdentityAccepted(false);},[identityBinding]);
+  const [aliasRequired,setAliasRequired]=useState(false);
+  const [addressProofType, setAddressProofType] = useState(() => readAddressProofType(addressOwnerId));
+  useEffect(() => { setAddressProofType(readAddressProofType(addressOwnerId)); }, [addressOwnerId]);
+  const changeAddressProofType = value => { saveAddressProofType(addressOwnerId, value); setAddressProofType(value); };
   const [wantsGstCertificate, setWantsGstCertificate] = useState(false);
   const [uploading, setUploading] = useState({});
   const uploadsInProgress = useRef(new Set());
@@ -157,10 +176,39 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [checks, setChecks] = useState({});
   const [retry, setRetry] = useState(null);
   const [decision, setDecision] = useState(null);
-  const current = initialProfile?.status === 'rejected' ? initialProfile : decision || initialProfile;
+  const [busy, setBusy] = useState(false);
+  const current = decision || initialProfile;
   const correction = current?.status === 'rejected';
   const requestNameReview = canRequestNameReview(current);
-  const notice = registrationNotice(current, retry, !!decision && step === 4);
+  const notice = registrationNotice(current, retry, !!decision);
+  const correctionSummaryRef = useRef(null);
+  const genericErrorRef = useRef(null);
+  const [attentionVersion, setAttentionVersion] = useState(0);
+  const [fixTarget, setFixTarget] = useState(null);
+  const [highlightedDocument,setHighlightedDocument]=useState(null);
+  useEffect(() => {
+    if (!attentionVersion || busy) return;
+    const frame = requestAnimationFrame(() => {
+      const element = genericErrorRef.current || correctionSummaryRef.current;
+      element?.focus({ preventScroll: true });
+      element?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [attentionVersion, busy]);
+  useEffect(() => {
+    if (!fixTarget) return;
+    const frame = requestAnimationFrame(() => {
+      const row = fixTarget.document && document.querySelector('[data-document-kind="' + fixTarget.document + '"]');
+      const disclosure = row?.closest('details'); if (disclosure) disclosure.open = true;
+      const element = fixTarget.control ? document.getElementById(fixTarget.control) : fixTarget.field ? document.getElementById('local-reg-' + fixTarget.field) : row?.querySelector('select:not(:disabled), input[type="file"]:not(:disabled)') || document.querySelector('.registration-final-review button') || document.querySelector('.reg-card h1');
+      if (element?.matches('h1,h2')) element.tabIndex = -1;
+      element?.focus({ preventScroll: true });
+      (row || element)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+    });
+    const timer=setTimeout(()=>setHighlightedDocument(null),2400);
+    return () => {cancelAnimationFrame(frame);clearTimeout(timer);};
+  }, [fixTarget]);
+  const openCorrection = item => { setHighlightedDocument(item.document||null); setStep(item.step); setFixTarget({ ...item }); };
   const ownerId = initialSession?.user?.id;
   useEffect(() => {
     if (!ownerId) return;
@@ -185,7 +233,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     return () => { active = false; clearInterval(timer); };
   }, [ownerId, correction, retry?.attempts, refreshProfile]);
   const [alias, setAlias] = useState(initialAlias || '');
-  const [aliasSearch, setAliasSearch] = useState('');
+  const [aliasVisibleCount, setAliasVisibleCount] = useState(ALIAS_VISIBLE_BATCH);
   const [aliasOffers, setAliasOffers] = useState([]);
   const [aliasLoading, setAliasLoading] = useState(false);
   const [confirmedAlias, setConfirmedAlias] = useState(initialProfile?.alias_id ? initialAlias || '' : '');
@@ -210,7 +258,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   }, [step, confirmedAlias]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirmAlias = async () => {
     if (confirmedAlias) { setStep(4); return; }
-    if (!alias || busy || aliasLoading) return;
+    if (busy || aliasLoading) return;
+    if (!alias) {setAliasRequired(true);requestAnimationFrame(()=>{const group=document.querySelector('.registration-username-grid');group?.focus();group?.scrollIntoView({block:'center'});});return;}
     const offer = aliasOffers.find((item) => item.alias === alias && item.status === 'held');
     if (!offer) return;
     setBusy(true); setError('');
@@ -231,7 +280,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         if (refreshed?.some((item) => item.status === 'taken')) { setStep(4); return; }
         if (refreshed) {
           setAlias('');
-          setAliasSearch('');
+
           setError('Your username offers were refreshed. Choose a name from the updated list.');
         }
         return;
@@ -239,7 +288,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       setError(err.message || 'Could not reserve your username. Please retry.');
     } finally { setBusy(false); }
   };
-  const [busy, setBusy] = useState(false);
+
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
   const setField = key => event => {
@@ -252,7 +301,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     email: f.email.trim().toLowerCase() || null, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), digest_opt_in: f.digest_opt_in,
   });
   const startExtraction = doc => {
-    if (doc.kind === 'authority') return Promise.resolve({ ok: true, skipped: true });
+    if (['authority','declaration'].includes(doc.kind)) return Promise.resolve({ ok: true, skipped: true });
     if (extractionJobs.current.has(doc.path)) return extractionJobs.current.get(doc.path);
     const mark = state => setChecks(previous => ({ ...previous, [doc.path]: state }));
     mark('Processing…');
@@ -309,13 +358,13 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const nextFromBusiness = async (event) => {
     event.preventDefault();
     setError('');
-    if (!f.business_name.trim()) return setError('Enter your business name.');
+    if (!validation.validate()) return;
     if (!validPan(f.pan.trim())) return setError('Enter a valid PAN.');
     if (f.gstin.trim()) {
       const gstError = validGstin(f.gstin, f.pan);
       if (gstError) return setError(gstError);
     }
-    const businessError = checkBusinessKyc(f);
+    const businessError = checkRegistrationApplicant(f);
     if (businessError) return setError(businessError);
     if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Enter a valid email address or leave it blank.');
     if (!initialProfile && !f.consent) return setError('Please agree to the privacy policy and usage terms.');
@@ -330,12 +379,15 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   };
   const submitApplication = async () => {
     if (busy || uploadsInProgress.current.size) return;
-    const businessError = checkBusinessKyc(f);
-    if (businessError) { setError(businessError); setStep(1); return; }
+    if (!validation.validate()) { setStep(1); return; }
+    const missing = requiredRegistrationDocuments(hasGst, authorityRequired, f.business_type).filter(kind=>!hasFile(kind));
+    if(missing.length){setDocumentErrors(missing);setStep(2);requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}
+    if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);setStep(2);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}
     if (!confirmedAlias && !initialProfile?.alias_id) { setError('Confirm your community username before submitting.'); setStep(3); return; }
     setBusy(true); setError(''); onSubmitting(true);
     try {
       await saveDetails();
+      if(requiresApplicantIdentity(f.business_type)){const accepted=await db.rpc('accept_registration_identity_declaration',{p_version:APPLICANT_DECLARATION_VERSION,p_expected_context:applicantDeclarationContext(f,savedDocuments)});if(accepted!==true)throw new Error('Could not save your self-declaration. Please retry.');}
       if (!correction) {
         setProgress('Checking your documents…');
         const documents = await db.from('kyc_documents').select({ eq: { owner_id: ownerId } });
@@ -345,7 +397,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           for (const [i, result] of results.entries()) {
             if (result?.ok === false && (group[i].kind !== 'cheque' || result.error.status === 429)) {
               extractionJobs.current.delete(group[i].path);
-              const label = [...DOCS, ['authority','Signing authority proof']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
+              const label = [...DOCS, ['authority','Signing authority proof'],['personal_id','Personal ID']].find(([kind]) => kind === group[i].kind)?.[1] || 'Document';
               throw new Error(label + ': ' + result.error.message);
             }
           }
@@ -365,12 +417,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       const message = err.message || 'Could not submit your application. Please try again.';
       setError(message);
       if (/community name.*available|username.*available/i.test(message)) setStep(3);
-    } finally { setBusy(false); setProgress(''); onSubmitting(false); }
+    } finally { setBusy(false); setProgress(''); onSubmitting(false); setAttentionVersion(value => value + 1); }
   };
-  const aliasQuery = aliasSearch.trim().replace(/^@/, '').toLowerCase();
-  const visibleAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
-    .filter((item) => item.toLowerCase().includes(aliasQuery))
+  const matchingAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
     .slice(0, ALIAS_DISPLAY_LIMIT);
+  const visibleAliases = matchingAliases.slice(0, aliasVisibleCount);
   const hasFile = kind => savedDocuments.some(doc => doc.kind === kind);
   const hasGst = Boolean(f.gstin.trim() || hasFile('gst') || wantsGstCertificate);
   const toggleGst = () => {
@@ -381,52 +432,53 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   };
   const businessType = businessKyc[f.business_type];
   const authorityRequired = requiresRepresentativeProof(f.business_type, f.representative_role);
-  const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired).every(hasFile) && !Object.values(uploading).some(Boolean);
+  const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired, f.business_type).every(hasFile) && !Object.values(uploading).some(Boolean);
+  const focusMissingDocument = kind => {const row=document.querySelector('[data-document-kind="'+kind+'"]');const control=row?.querySelector('select:not(:disabled),input[type="file"]:not(:disabled)');control?.focus({preventScroll:true});row?.scrollIntoView({block:'center'});};
+  const nextFromDocuments = () => {const missing=requiredRegistrationDocuments(hasGst,authorityRequired,f.business_type).filter(kind=>!hasFile(kind));setDocumentErrors(missing);if(missing.length){requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}setStep(3);};
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
       <main className="wrap nobar stack">
+        {step > 1 && <nav className="registration-back-nav" aria-label="Registration navigation"><BackBtn disabled={busy || Object.values(uploading).some(Boolean)} onClick={() => setStep(step - 1)} /></nav>}
         <RegistrationStepper current={step} />
-        {notice && !busy && <div className="alert-warn" role="status"><strong>{notice.title}</strong><p>{notice.text}</p></div>}
-        {error && <div className="alert-error" role="alert">{error}</div>}
-        {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness}>
+        {notice && !busy && <>{correction ? <RegistrationCorrections ref={correctionSummaryRef} title={notice.title} items={registrationCorrectionItems(current)} onFix={openCorrection} attention={attentionVersion > 0} /> : <div ref={correctionSummaryRef} tabIndex={-1} className="alert-warn registration-feedback-target" role="status"><strong>{notice.title}</strong><p>{notice.text}</p></div>}</>}
+        {error && <div ref={genericErrorRef} tabIndex={-1} className="alert-error registration-feedback-target" role="alert">{error}</div>}
+        {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness} noValidate>
           <h1>Business and account details</h1>
-          <div><label htmlFor="local-reg-business">Business name</label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} /></div>
-          <BusinessKycFields values={f} update={setField} prefix="local-reg" />
-          <div className="grid2"><div><label htmlFor="local-reg-pan">{businessType?.panLabel || 'PAN'}</label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} /></div></div>
-          <div><label htmlFor="local-reg-mobile">Mobile number</label><input id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /><p className="hint">RIGR uses this number to contact you about your requests.</p></div>
-          <div><label htmlFor="local-reg-email">Contact email <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} /><p className="hint">Sign in using your registered mobile number and WhatsApp OTP.</p></div>
+          <div><label htmlFor="local-reg-business">Business name <span className="required-mark" aria-hidden="true">*</span></label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} {...validation.input('business_name')} /><RegistrationFieldError validation={validation} name="business_name" /></div>
+          <BusinessKycFields values={f} update={setField} prefix="local-reg" validation={validation} />
+          <div className="grid2"><div><label htmlFor="local-reg-pan">{businessType?.panLabel || 'PAN'} <span className="required-mark" aria-hidden="true">*</span></label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} {...validation.input('pan')} /><RegistrationFieldError validation={validation} name="pan" /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} {...validation.input('gstin')} /><RegistrationFieldError validation={validation} name="gstin" /></div></div>
+          <div className="registration-contact-field"><label htmlFor="local-reg-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input {...validation.input('mobile')} id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /></div><RegistrationFieldError validation={validation} name="mobile" /></div>
+          <div className="registration-contact-field"><label htmlFor="local-reg-email">Email address <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} {...validation.input('email')} /><RegistrationFieldError validation={validation} name="email" /></div>
           <label className="reg-check-box"><input type="checkbox" checked={f.digest_opt_in} onChange={setField('digest_opt_in')} /><span className="reg-check-visual" aria-hidden="true" /><span>Weekly WhatsApp update</span></label>
-          {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>}
+          {!initialProfile && <label className="reg-check-box" style={{ alignItems: 'flex-start' }}><input id="local-reg-consent" {...validation.input('consent')} type="checkbox" checked={f.consent} onChange={setField('consent')} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.<span className="required-mark" aria-hidden="true"> *</span></span></label>}{!initialProfile && <RegistrationFieldError validation={validation} name="consent" />}
           <button className="btn primary block" disabled={busy || (!initialProfile && !f.consent)}>Next Page</button>
         </form>}
         {step === 2 && (
           <section className="reg-card stack page-slide">
             <h1>Business Documents</h1>
-            <p>Add one file for each item. Maximum 1 MB per file.</p>
-            <RegistrationDocuments checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
+            <RegistrationDocuments highlightedKind={highlightedDocument} businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
               authorityProof={authorityRequired ? businessType?.proof : undefined}
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
               onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />
             <p className="small muted">RIGR uses automated checks to read your documents. See the <Link to="/privacy" target="_blank">Privacy policy</Link>.</p>
-            <div className="row"><BackBtn onClick={() => setStep(1)} /><button className="btn primary grow" disabled={!requiredDocsReady} onClick={() => setStep(3)}>Next Page</button></div>
+            <div className="row"><button className="btn primary grow" disabled={Object.values(uploading).some(Boolean)} onClick={nextFromDocuments}>Next Page</button></div>
           </section>
         )}
-        {step === 3 && <section className="reg-card stack page-slide">
-          <h1>Choose your community username</h1>
+        {step === 3 && <section className="reg-card stack page-slide registration-username-step">
+          <h1 aria-label="Choose your community username">Choose your community username <span className="required-mark" aria-hidden="true">*</span></h1>
           {confirmedAlias ? <div className="alert-ok" role="status">@{confirmedAlias} is confirmed for your account.</div> : <>
-            <p className="muted">These available names are reserved for you for 24 hours. Your confirmed name cannot be changed.</p>
-            <label htmlFor="local-alias-search">Search offered usernames</label><input id="local-alias-search" type="search" placeholder="Search username" value={aliasSearch} onChange={(event) => setAliasSearch(event.target.value)} />
-            {aliasLoading ? <Spinner /> : <div className="alias-list" role="radiogroup" aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" disabled={busy} role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => { setAlias(item); setError(''); }}><span aria-hidden="true">{alias === item ? '◉' : '○'}</span>@{item}</button>)}</div>}
-            {!aliasLoading && !visibleAliases.length && <p role="status">{aliasOffers.length ? 'No offered usernames match your search.' : 'No usernames are available right now. Please retry shortly.'}</p>}
+            <p className="muted">Reserved for 24 hours. Your confirmed username cannot be changed.</p>
+            {aliasLoading ? <Spinner /> : <div className="alias-list registration-username-grid" role="radiogroup" aria-required="true" tabIndex={-1} aria-invalid={aliasRequired && !alias ? 'true' : undefined} aria-describedby={aliasRequired && !alias ? 'registration-username-error' : undefined} aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" disabled={busy} role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => { setAlias(item); setAliasRequired(false); setError(''); }}><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8" />{alias === item && <path d="m6 10 3 3 5-6" />}</svg><span className="registration-username-value" data-no-translate>@{item}</span></button>)}</div>}
+            {aliasRequired && !alias && <p id="registration-username-error" className="registration-field-error" role="alert">Choose one username.</p>}
+            {!aliasLoading && matchingAliases.length > visibleAliases.length && <button type="button" className="btn small registration-show-usernames" disabled={busy} onClick={() => setAliasVisibleCount(count => Math.min(ALIAS_DISPLAY_LIMIT, count + ALIAS_VISIBLE_BATCH))}>Show more</button>}
+            {!aliasLoading && !visibleAliases.length && <p role="status">{'No usernames are available right now. Please retry shortly.'}</p>}
           </>}
-          <div className="row"><BackBtn disabled={busy} onClick={() => setStep(2)} /><button type="button" className="btn primary grow" disabled={busy || aliasLoading || (!confirmedAlias && !alias)} onClick={confirmAlias}>{busy ? 'Confirming…' : confirmedAlias ? 'Continue' : 'Confirm Username'}</button></div>
+          <div className="row"><button type="button" className="btn primary grow" disabled={busy || aliasLoading || (!confirmedAlias && !aliasOffers.length)} onClick={confirmAlias}>{busy ? 'Confirming…' : confirmedAlias ? 'Continue' : 'Confirm Username'}</button></div>
         </section>}
-        {step === 4 && <section className="reg-card stack page-slide"><h1>Review and submit</h1><div className="card"><strong>{f.business_name}</strong><p className="small muted">{f.email} · @{alias}</p><p>{f.representative_name} · {f.representative_role === 'principal' ? businessType?.role : 'Authorized representative'}</p>
-          <p>PAN ••••{f.pan.slice(-4)} {f.gstin && ' · GSTIN ••••' + f.gstin.slice(-4)}</p>
-          <button type="button" className="linkbtn" disabled={busy} onClick={() => setStep(1)}>Edit details</button>
-          <p>{[...DOCS, ['authority', 'Signing authority']].filter(([kind]) => hasFile(kind) && (kind !== 'authority' || authorityRequired)).map(([, label]) => label).join(', ')}</p>
-          <button type="button" className="linkbtn" disabled={busy} onClick={() => setStep(2)}>Review documents</button></div><p>{correction ? 'A resubmitted application is reviewed by RIGR staff.' : 'You will get a decision after your application is checked.'}</p>{busy && <div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}<div className="row"><BackBtn disabled={busy} onClick={() => setStep(3)} /><button type="button" className="back-btn reg-submit-button" disabled={busy || !requiredDocsReady} onClick={submitApplication}><span>{busy ? 'Checking application…' : requestNameReview ? 'Request staff review' : correction ? 'Resubmit for review' : retry ? 'Retry verification' : 'Submit'}</span></button></div></section>}
+        {step === 4 && <RegistrationReview values={f} username={alias} documents={savedDocuments} hasGst={hasGst} authorityRequired={authorityRequired} busy={busy} progress={progress} correction={correction} canSubmit={true}
+          submitLabel={busy ? 'Checking application…' : requestNameReview ? 'Request staff review' : correction ? 'Resubmit for review' : retry ? 'Retry verification' : 'Submit application'}
+          onEdit={() => setStep(1)} onDocuments={() => setStep(2)} onSubmit={submitApplication} />}
       </main>
     </div>
   );
@@ -463,11 +515,12 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const [finishingRegistration, setFinishingRegistration] = useState(false);
   const [error, setError] = useState('');
   const [consent, setConsent] = useState(false);
+  const validation = useRegistrationValidation(details, 'register', {consentRequired:true,consent,requireVerification:true,verified:!!verifiedId,sent,code});
   const send = async (event) => {
     event?.preventDefault();
     if (busy || wait > 0) return;
     const number = normMobile(details.mobile);
-    if (!number) { setError('Enter a 10-digit Indian mobile number.'); return; }
+    if (!number) { validation.mark('mobile','Enter a valid 10-digit mobile number.'); return; }
     setBusy(true); setError('');
     try { await db.auth.sendOtp(number); setSent(true); startCooldown(); }
     catch (err) { setError(err.message || 'Could not send the verification code.'); }
@@ -476,23 +529,24 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const verifyMobile = async () => {
     if (busy || verifiedId) return;
     setError('');
-    if (!/^\d{6}$/.test(code)) { setError('Enter the 6-digit WhatsApp OTP.'); return; }
+    if (!/^\d{6}$/.test(code)) { validation.mark('code','Enter the 6-digit WhatsApp OTP.'); return; }
+    validation.clear('code');
     setBusy(true); onFinishing(true);
     try {
       const auth = await db.auth.verifyOtp(normMobile(details.mobile), code, { join: true });
       const id = auth?.user?.id || auth?.session?.user?.id;
       if (!id) throw new Error('Could not confirm your mobile verification. Please try again.');
       setVerifiedId(id);
-    } catch (err) { setError(err.message || 'Could not verify the OTP.'); }
+    } catch (err) { if (/invalid|expired|incorrect/i.test(err.message || '') || err.code==='otp_expired') validation.mark('code', 'That code is invalid or expired. Try again.'); else setError(err.message || 'Could not verify the OTP.'); }
     finally { setBusy(false); }
   };
   const verify = async (event) => {
-    event?.preventDefault(); setError('');
+    event?.preventDefault(); if(busy)return; setError('');
     const email = details.email.trim().toLowerCase();
-    if (!details.business_name.trim()) { setError('Enter your business name.'); return; }
+    if (!validation.validate()) return;
     if (email && !/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address or leave it blank.'); return; }
     if (!validPan(details.pan.trim())) { setError('Enter a valid PAN.'); return; }
-    const businessError = checkBusinessKyc(details);
+    const businessError = checkRegistrationApplicant(details);
     if (businessError) { setError(businessError); return; }
     const gstError = details.gstin.trim() && validGstin(details.gstin, details.pan);
     if (gstError) { setError(gstError); return; }
@@ -554,20 +608,19 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   };
   const validPhone = !!normMobile(details.mobile);
   if (finishingRegistration) return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={2} /><section className="auth-card stack register-transition" role="status" aria-live="polite"><span className="pull-refresh-spinner" aria-hidden="true" /><h1>Preparing your document step…</h1><p className="muted">Your account is being set up. This screen will continue as soon as it’s ready.</p></section></div></main></div>;
-  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={(event) => { event.preventDefault(); if (sent || verifiedId) verify(event); }} noValidate>
+  return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><nav className="registration-back-nav registration-signup-back" aria-label="Registration navigation">{busy ? <BackBtn label="Back to login" disabled onClick={() => {}} /> : <BackBtn to="/login" label="Back to login" />}</nav><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={verify} noValidate>
     <h2 style={{ margin: 0 }}>Business details</h2>
-    <div><label htmlFor="register-business-name">Business name</label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} /></div>
-    <BusinessKycFields values={details} update={updateDetail} prefix="register" />
-    <div className="grid2"><div><label htmlFor="register-pan">{businessKyc[details.business_type]?.panLabel || 'PAN'}</label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} /></div></div>
-    <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={!validPhone || busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
-    {sent && <div><label htmlFor="register-otp">WhatsApp OTP</label><div className="registration-otp-row"><input id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy || !!verifiedId} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} /><button type="button" className={`btn primary ${verifiedId ? 'registration-otp-verified' : ''}`} disabled={busy || !!verifiedId || code.length !== 6} onClick={verifyMobile}>{verifiedId ? '✓ Verified' : busy ? 'Verifying…' : 'Verify OTP'}</button></div></div>}
+    <div><label htmlFor="register-business-name">Business name <span className="required-mark" aria-hidden="true">*</span></label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} {...validation.input('business_name')} /><RegistrationFieldError validation={validation} name="business_name" /></div>
+    <BusinessKycFields values={details} update={updateDetail} prefix="register" validation={validation} />
+    <div className="grid2"><div><label htmlFor="register-pan">{businessKyc[details.business_type]?.panLabel || 'PAN'} <span className="required-mark" aria-hidden="true">*</span></label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} {...validation.input('pan')} /><RegistrationFieldError validation={validation} name="pan" /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} {...validation.input('gstin')} /><RegistrationFieldError validation={validation} name="gstin" /></div></div>
+    <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input {...validation.input('mobile')} id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><RegistrationFieldError validation={validation} name="mobile" /><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
+    {sent && <div><label htmlFor="register-otp">WhatsApp OTP <span className="required-mark" aria-hidden="true">*</span></label><div className="registration-otp-row"><input {...validation.input('code')} id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy || !!verifiedId} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} /><button type="button" className={`btn primary ${verifiedId ? 'registration-otp-verified' : ''}`} disabled={busy || !!verifiedId} onClick={verifyMobile}>{verifiedId ? '✓ Verified' : busy ? 'Verifying…' : 'Verify OTP'}</button></div><RegistrationFieldError validation={validation} name="code" /></div>}
     {verifiedId && <div className="alert-ok small" role="status">Mobile number verified.</div>}
     {DEMO && sent && <div className="alert-ok small">Demo OTP: <strong>123456</strong></div>}
-    <div><label htmlFor="register-email">Email address <span className="muted small">(optional)</span></label><input id="register-email" type="email" autoComplete="email" value={details.email} onChange={updateDetail('email')} /></div>
-    <label className="reg-check-box registration-consent" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(event) => { setConsent(event.target.checked); setError(''); }} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.</span></label>
+    <div><label htmlFor="register-email">Email address <span className="muted small">(optional)</span></label><input id="register-email" type="email" autoComplete="email" value={details.email} onChange={updateDetail('email')} {...validation.input('email')} /><RegistrationFieldError validation={validation} name="email" /></div>
+    <label className="reg-check-box registration-consent" style={{ alignItems: 'flex-start' }}><input id="register-consent" {...validation.input('consent')} type="checkbox" checked={consent} onChange={(event) => { setConsent(event.target.checked); setError(''); }} /><span className="reg-check-visual" aria-hidden="true" /><span>I agree to the <Link to="/privacy" target="_blank">Privacy policy</Link> and <Link to="/terms" target="_blank">Usage terms</Link>, and to RIGR keeping my business details and documents to verify my business.<span className="required-mark" aria-hidden="true"> *</span></span></label><RegistrationFieldError validation={validation} name="consent" />
     {error && <div className="field-error" role="alert">{error}</div>}
-    <button type="submit" className="btn primary block" disabled={busy || !verifiedId || !consent}>{finishingRegistration ? 'Saving…' : 'Next'}</button>
-    <BackBtn to="/login" label="Back to login" />
+    <button type="submit" className="btn primary block" disabled={busy}>{finishingRegistration ? 'Saving…' : 'Next'}</button>
   </form></div></main></div>;
 }
 
