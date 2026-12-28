@@ -83,13 +83,17 @@ try {
   await dateButton.click();
   const dateDialog = page.getByRole('dialog', { name: 'Parking dates' });
   const calendar = dateDialog.getByRole('group', { name: 'Parking dates' });
+  assert.equal(await dateDialog.getByRole('button', { name: /^Start date/ }).getAttribute('aria-pressed'), 'true');
   await calendar.getByRole('button', { pressed: true }).click();
+  assert.equal(await dateDialog.getByRole('button', { name: /^End date/ }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await dateDialog.getByRole('button', { name: 'Apply dates' }).isDisabled(), true);
   const nextDay = calendar.locator('button[aria-pressed="true"] + button');
   if (await nextDay.count()) await nextDay.click();
   else {
     await dateDialog.getByRole('button', { name: 'Next month' }).click();
     await calendar.getByRole('button').first().click();
   }
+  assert.match(await dateDialog.getByRole('status').innerText(), /Total parking days\s+2/);
   await dateDialog.getByRole('button', { name: 'Apply dates' }).click();
   assert.match(await dateButton.innerText(), /[–-]/);
   await confirm.click();

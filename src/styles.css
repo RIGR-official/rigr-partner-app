@@ -7372,12 +7372,17 @@ h4 {
 .parking-map-link svg { width: 16px; height: 16px; flex: none; margin: 0; }
 .parking-calendar { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .parking-calendar .hint { margin: 0 0 .5rem; }
+.parking-calendar-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .75rem; }
+.parking-calendar-fields button { display: grid; gap: .2rem; text-align: start; padding: .5rem .7rem; border: 1px solid #c8d2e0; border-radius: 10px; background: #fff; color: var(--navy); cursor: pointer; }
+.parking-calendar-fields button[aria-pressed="true"] { border-color: #486d9e; background: #edf4fd; box-shadow: inset 0 0 0 1px #486d9e; }
+.parking-calendar-fields span { font-size: var(--text-caption); }
 .parking-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .125rem; margin-top: .5rem; text-align: center; }
 .parking-calendar-grid span { color: var(--muted); font-size: var(--text-caption); }
 .parking-calendar-grid button { min-height: 40px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: #f4f7fa; color: var(--navy); font: inherit; cursor: pointer; }
 .parking-calendar-grid button[aria-pressed="true"] { border-color: #9bb2d2; background: #e1ebfa; font-weight: var(--font-semibold); }
+.parking-calendar-grid button.parking-calendar-endpoint[aria-pressed="true"] { background: var(--navy); color: #fff; }
 .parking-calendar-grid button:disabled { opacity: .45; cursor: default; }
-.parking-date-dialog > .btn { flex-shrink: 0; }
+.parking-calendar-footer { display: grid; gap: .5rem; flex-shrink: 0; padding-top: .5rem; border-top: 1px solid #e4e9f0; }
 .request-problem { order: 1; color: var(--navy); font-size: var(--text-label); font-weight: var(--font-medium); }
 .machine-custom-city { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr); grid-column: 1 / -1; align-items: center; gap: .25rem .75rem; margin-top: .625rem; min-width: 0; }
 .machine-custom-city > input { width: 100%; }
