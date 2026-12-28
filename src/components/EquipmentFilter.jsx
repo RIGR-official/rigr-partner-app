@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { t, useLang } from '../lib/i18n.js';
 
 export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange }) {
@@ -14,14 +14,36 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
   const close = () => { setOpen(false); setSearch(''); };
   const choose = option => { onChange(option); close(); };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return undefined;
     const element = dialog.current;
+    const viewport = window.visualViewport;
     const previousOverflow = document.body.style.overflow;
+    let frame = null;
+    const updateViewport = () => {
+      frame = null;
+      if (!viewport) return;
+      const layoutHeight = window.innerHeight;
+      element.style.setProperty('--filter-viewport-top', `${Math.max(0, viewport.offsetTop)}px`);
+      element.style.setProperty('--filter-viewport-bottom', `${Math.max(0, layoutHeight - viewport.height - viewport.offsetTop)}px`);
+      element.style.setProperty('--filter-viewport-height', `${viewport.height}px`);
+    };
+    const scheduleUpdate = () => {
+      if (frame === null) frame = window.requestAnimationFrame(updateViewport);
+    };
+    // Mobile keyboards can shrink and pan the visual viewport while the layout stays fixed.
+    updateViewport();
+    viewport?.addEventListener('resize', scheduleUpdate);
+    viewport?.addEventListener('scroll', scheduleUpdate);
+    window.addEventListener('resize', scheduleUpdate);
     element.showModal();
     document.body.style.overflow = 'hidden';
-    searchInput.current?.focus();
+    searchInput.current?.focus({ preventScroll: true });
     return () => {
+      viewport?.removeEventListener('resize', scheduleUpdate);
+      viewport?.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      if (frame !== null) window.cancelAnimationFrame(frame);
       element.close();
       document.body.style.overflow = previousOverflow;
       trigger.current?.focus({ preventScroll: true });
