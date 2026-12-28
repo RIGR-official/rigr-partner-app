@@ -7,6 +7,7 @@ import { useAuth, useRows } from '../../lib/auth.jsx';
 import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
 import { usePasswordAttemptLimit } from '../../lib/usePasswordAttemptLimit.js';
 import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
+import FeatureIcon from '../../components/FeatureIcon.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES } from '../../../shared/requestStatuses.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
@@ -135,9 +136,9 @@ function StaffRequestNotifications({ rows, reload, setTab }) {
 function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, heldQueue, highlightedRequest }) {
   useLang();
   const items = [
-    ['owners', 'Owner Approvals', '♙'], ['machines', 'Machine Requests', '⚒'],
-    ['tech', 'Technician Requests', '♙'], ['operator', 'Operator Requests', '▣'],
-    ['parking', 'Parking Requests', 'P'], ['chat', 'Flagged Chat', '⚑'],
+    ['owners', 'Owner Approvals', 'ownership'], ['machines', 'Machine Requests', 'equipment'],
+    ['tech', 'Technician Requests', 'service'], ['operator', 'Operator Requests', 'operator'],
+    ['parking', 'Parking Requests', 'parking'], ['chat', 'Flagged Chat', 'community'],
   ].filter(([key]) => TABS.some(([tabKey, , , roles]) => tabKey === key && roles.includes(me.role)));
   const pending = showTotal
     ? items.reduce((sum, [key]) => sum + (counts[key] || 0), 0)
@@ -145,7 +146,7 @@ function AdminQueueDashboard({ counts, setTab, current, showTotal, View, me, hel
   return (
     <section className="admin-dashboard admin-queue-dashboard" aria-label="Admin request queue">
       <div className="admin-dashboard-heading"><div><h1>{t('Requests')}</h1><p>{t('Select a queue to review')}</p></div><span className="admin-pending-badge">● {pending ?? '…'} {t('pending')}</span></div>
-      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><span className="admin-request-icon">{icon}</span><strong>{counts[key] ?? '…'}</strong><span>{t(label)}</span></button>)}</div>
+      <div className="admin-request-grid">{items.map(([key, label, icon]) => <button key={key} type="button" className={`admin-request-tile ${key === current[0] ? 'active' : ''}`} onClick={() => setTab(key)}><FeatureIcon name={icon} compact /><strong>{counts[key] ?? '…'}</strong><span>{t(label)}</span></button>)}</div>
       <div key={current[0]} className="admin-panel admin-queue-panel"><View me={me} heldQueue={heldQueue} highlightedRequest={highlightedRequest} /></div>
     </section>
   );
