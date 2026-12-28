@@ -1,15 +1,28 @@
+import { authorizeDocumentEnvironment, documentVerificationConfig } from './_documentVerificationConfig.js';
+import { sbAdmin } from './_lib.js';
+import { runDocumentProvider } from './_documentVerificationProvider.js';
 import { env } from './_lib.js';
 import { validGstin, validPan } from '../src/lib/validate.js';
 
 const reject = (status, message) => Object.assign(new Error(message), { status });
 
-export async function verifyRegistrationGst(profile, { includeBusiness = false } = {}) {
+function registrationGstInput(profile){
   const gstin = String(profile.gstin || '').replace(/\s/g, '').toUpperCase();
-  if (!gstin) return { status: 'not_provided', panMatched: false };
+  if (!gstin) return {gstin,pan:''};
   const pan = String(profile.pan || '').replace(/\s/g, '').toUpperCase();
   if (pan && !validPan(pan)) throw reject(400, 'Check your PAN before submitting.');
   const invalid = validGstin(gstin, pan);
   if (invalid || gstin.startsWith('00')) throw reject(400, invalid || 'Enter a real registered GSTIN.');
+  return {gstin,pan};
+}
+export async function verifyRegistrationGst(profile, options) {
+ const input=registrationGstInput(profile);
+ if(!input.gstin)return {status:'not_provided',panMatched:false};
+ if(documentVerificationConfig().enabled) await authorizeDocumentEnvironment(sbAdmin(),profile);
+ return runDocumentProvider('gst', realVerifyRegistrationGst, [{...profile,...input}, options], profile);
+}
+async function realVerifyRegistrationGst(profile, { includeBusiness = false } = {}) {
+  const {gstin,pan}=profile;
   const key = env('GSTINAPI_KEY').trim() || env('GST_API_KEY').trim();
   if (!key) throw reject(503, 'GST verification is not configured yet. Please contact RIGR support.');
   let response;

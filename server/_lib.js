@@ -1,3 +1,4 @@
+import {assertProductionDocumentAccount} from './_documentVerificationConfig.js';
 // Shared helpers for the server functions. Nothing here runs in the browser.
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
@@ -68,6 +69,7 @@ export async function authed(req, options = {}) {
     throw Object.assign(new Error('The server could not read your profile from Supabase.'), { status: 503 });
   }
   if (!profile) return null;
+  await assertProductionDocumentAccount(sbAdmin(),profile);
   return { user, profile, aal, token };
 }
 export const isStaffRole = (ctx, roles) => !!ctx && roles.includes(ctx.profile.role) && ctx.aal === 'aal2';
