@@ -10,6 +10,7 @@ import { COMMUNITY_TABLES, getCommunityTables, getHelpfulMarksTable, MACHINE_CHA
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 const MAX = 500;
 const INITIAL_MESSAGE_PAGE_SIZE = 3;
@@ -66,15 +67,7 @@ const roomBackgrounds = {
   'breakdown-support': '/images/community/gyan-center-bg.png',
 };
 
-function RoomIcon({ roomId }) {
-  if (roomId === 'delhi-ncr') {
-    return <img className="room-icon-image" src="/images/community/delhi-ncr-icon.png" alt="" aria-hidden="true" />;
-  }
-  if (roomId === 'breakdown-support') {
-    return <img className="room-icon-image" src="/images/community/gyan-center-icon.png" alt="" aria-hidden="true" />;
-  }
-  return <img className="room-icon-image" src="/images/community/technical-icon.png" alt="" aria-hidden="true" />;
-}
+const roomFeatureIcons = { 'delhi-ncr': 'location', 'breakdown-support': 'service' };
 const BLOCK_TEXT = {
   abuse: 'Abusive language is not allowed here.', sexual: 'Sexual content is not allowed here.',
   contact: 'Contact details cannot be shared here. Please ask RIGR to connect you.',
@@ -339,7 +332,7 @@ export default function Community() {
       <div className="community-room-list">
         {!rooms ? <Spinner /> : rooms.filter((r) => r.id !== 'excavator-technical' && !/^excavator\s*[-–]\s*technical$/i.test(r.name || '')).map((r) => (
           <Link key={r.id} to={`/app/community/${r.id}`} className="card room" style={{ '--room-bg': `url("${roomBackgrounds[r.id] || '/images/community/excavator.jpg'}")` }}>
-            <span className="room-icon"><RoomIcon roomId={r.id} /></span>
+            <span className="room-icon"><FeatureIcon name={roomFeatureIcons[r.id] || 'community'} compact /></span>
             <span className="room-divider" aria-hidden="true" />
             <span className="room-copy"><strong>{roomDisplayName(r)} {newRooms.has(r.id) && <span className="community-new-badge">New</span>}</strong><span className="small muted">{r.description}</span></span>
             <span className="room-arrow" aria-hidden="true">›</span>
@@ -474,7 +467,7 @@ export function Room() {
                     </div>
                   ) : (
                     <>
-                      <span className="machine-channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-6a7.5 7.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 14h5" /></svg></span>
+                      <FeatureIcon name="equipment" compact />
                       <strong className="machine-channel-name">{displayType}</strong>
                       <span className="machine-channel-count">Machine discussion</span>
                       <span className="machine-channel-action">Join Chat <span aria-hidden="true">→</span></span>

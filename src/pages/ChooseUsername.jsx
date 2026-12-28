@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
 import { Spinner, useToast } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 export default function ChooseUsername() {
   const { profile, refresh } = useAuth();
@@ -54,7 +55,7 @@ export default function ChooseUsername() {
     <div className="stack username-gate" style={{ maxWidth: 520, margin: '0 auto', paddingBottom: '5.5rem' }}>
       {toastEl}
       <div className="card stack" style={{ gap: '.45rem' }}>
-        <h1 style={{ margin: 0, fontSize: 'var(--text-large)' }}>Choose Your Username</h1>
+        <h1 className="feature-heading" style={{ margin: 0, fontSize: 'var(--text-large)' }}><FeatureIcon name="person" compact />Choose Your Username</h1>
         <p className="muted" style={{ margin: 0 }}>Choose one name to use in the vendor community.</p>
         <p className="small muted" style={{ margin: 0 }}>Only these five names are available for this login.</p>
       </div>

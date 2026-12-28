@@ -23,7 +23,7 @@ const bundle = await build({
       select: async opts => table === 'parking_locations' ? locations.filter(location => opts.eq?.active == null || location.active === opts.eq.active)
         : table === 'equipment' ? [{ id: 'machine', make_model: 'JCB', type: 'Excavator', status: 'live' }]
         : table === 'parking_requests' ? window.requests.filter(request => request.location_id).map(request => ({
-          ...request, id: 'booking', status: 'approved', created_at: '2026-12-28T10:00:00Z',
+          ...request, id: 'booking', status: 'declined', admin_note: 'The yard is full on these dates.', created_at: '2026-12-28T10:00:00Z',
           parking_location: opts.columns.includes('name,map_url') ? locations.find(location => location.id === request.location_id) : null,
         })) : [],
       insert: async data => { window.requests.push(data); return [{ id: 'booking' }]; },
@@ -109,7 +109,9 @@ try {
 
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('link', { name: 'Open parking notification' }).click();
-  await page.locator('[data-notification-ref="booking"].notification-highlight').waitFor();
+  const declinedBooking = page.locator('[data-notification-ref="booking"].notification-highlight');
+  await declinedBooking.getByText('Reason for decline', { exact: true }).waitFor();
+  assert.equal(await declinedBooking.locator('.parking-decline-note p').innerText(), 'The yard is full on these dates.');
   const historyLink = page.getByRole('link', { name: 'Open in Maps' });
   await historyLink.waitFor();
   assert.equal(await historyLink.getAttribute('href'), mapUrl);

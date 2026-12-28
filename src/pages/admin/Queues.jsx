@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EquipmentForm } from '../Equipment.jsx';
 import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
+import FeatureIcon from '../../components/FeatureIcon.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
@@ -1110,7 +1111,7 @@ export function Photos({ me }) {
   const owners = useOwners();
   if (!rows) return <Spinner />;
   return (
-    <div className="stack"><h1>Flagged photos</h1>
+    <div className="stack"><h1 className="feature-heading"><FeatureIcon name="equipment" compact />Flagged photos</h1>
       <p className="small muted">Photos that may show a phone number or contact details. Nude or abusive images are rejected automatically and never appear here.</p>
       {rows.length === 0 ? <Empty /> : rows.map((p) => { const m = machines?.find((x) => x.id === p.equipment_id); return (
         <article key={p.id} className="card stack"><div className="small muted">{m?.make_model} · {who(owners, m?.owner_id)} · {p.flag_reason}</div><div className="photo-grid"><div className="photo"><Img path={p.path} /></div></div>
@@ -1144,7 +1145,7 @@ export function Expert({ me }) {
   };
   if (!threads || !msgs) return <Spinner />;
   return (
-    <div className="stack"><div className="row between"><h1>Expert questions</h1>{me.role !== 'expert' && <button className="btn" onClick={newDay}>Start today's thread</button>}</div>
+    <div className="stack"><div className="row between wrap-r"><h1 className="feature-heading"><FeatureIcon name="service" compact />Expert questions</h1>{me.role !== 'expert' && <button className="btn" onClick={newDay}>Start today's thread</button>}</div>
       <p className="small muted">Your replies show a “RIGR Expert” badge. Rates and contact details are still blocked.</p>
       {err && <div className="field-error">{err}</div>}
       {open.length === 0 ? <Empty>No unanswered questions.</Empty> : open.map((m) => (
@@ -1171,7 +1172,7 @@ export function Orders({ me }) {
   };
   if (!rows) return <Spinner />;
   return (
-    <div className="stack"><div className="row between"><h1>Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
+    <div className="stack"><div className="row between wrap-r"><h1 className="feature-heading"><FeatureIcon name="payment" compact />Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
       <p className="small muted">Once the ERPNext link is switched on, orders and advices arrive automatically (ERP reference). Until then, add them here.</p>
       {rows.length === 0 ? <Empty>No orders.</Empty> : rows.map((o) => (
         <article key={o.id} className="card stack">
@@ -1276,7 +1277,7 @@ export function Settings({ me, onlyParking = true }) {
         <section className="card stack staff-settings-section"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
           <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
       )}
-      <section className="card stack staff-settings-section"><h2>Parking locations</h2>
+      <section className="card stack staff-settings-section"><h2 className="feature-heading"><FeatureIcon name="parking" compact />Parking locations</h2>
         <ParkingLocationList rows={locs} error={locationError} reload={reloadLocations} />
         <ParkingLocationForm onSaved={() => {
           reloadLocations();
@@ -1285,7 +1286,7 @@ export function Settings({ me, onlyParking = true }) {
         {locationMessage && <div className="alert-ok" role="status">{locationMessage}</div>}
       </section>
       {!onlyParking && me.role === 'super_admin' && (
-        <section className="card stack staff-settings-section"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email, password, and required mobile number.</p>
+        <section className="card stack staff-settings-section"><h2 className="feature-heading"><FeatureIcon name="person" compact />Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email, password, and required mobile number.</p>
           <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
             <div className="grid2">
               <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
@@ -1516,7 +1517,7 @@ export function Users({ me }) {
       {!showSettings && <div className="staff-stats" aria-label="Staff totals">
         <button type="button" className={`staff-stat staff-stat-total ${staffFilter === 'all' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('all')} aria-pressed={staffFilter === 'all'}>
           <span>Total Staff</span>
-          <span className="staff-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3" /><path d="M3.5 19c.5-3 2.4-4.5 5.5-4.5s5 1.5 5.5 4.5" /><path d="M16 11a2.5 2.5 0 1 0 0-5M18 14.5c1.8.4 2.7 1.6 3 3.5" /></svg></span>
+          <FeatureIcon name="person" compact />
           <strong>{profiles.length}</strong>
         </button>
         <div className="staff-stat-stack">

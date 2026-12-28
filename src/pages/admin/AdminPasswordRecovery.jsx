@@ -4,6 +4,7 @@ import { BackBtn, Brand, DemoFlag } from '../../components/ui.jsx';
 import { db } from '../../lib/db.js';
 import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
 import { t, useLang } from '../../lib/i18n.js';
+import FeatureIcon from '../../components/FeatureIcon.jsx';
 
 export function AdminAuthFrame({ title, subtitle, children }) {
   useLang();
@@ -14,7 +15,7 @@ export function AdminAuthFrame({ title, subtitle, children }) {
       <main className="staff-signin">
         <div className="staff-signin-shell">
           <div className="staff-signin-intro">
-            <h1>{t(title)}</h1>
+            <h1 className="feature-heading"><FeatureIcon name="access" compact />{t(title)}</h1>
             <p>{t(subtitle)}</p>
           </div>
           {children}

@@ -10,6 +10,7 @@ import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 import RegistrationReview from '../components/RegistrationReview.jsx';
 import RegistrationCorrections from '../components/RegistrationCorrections.jsx';
 import { readAddressProofType, saveAddressProofType } from '../lib/registrationAddressType.js';
@@ -444,7 +445,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {notice && !busy && <>{correction ? <RegistrationCorrections ref={correctionSummaryRef} title={notice.title} items={registrationCorrectionItems(current)} onFix={openCorrection} attention={attentionVersion > 0} /> : <div ref={correctionSummaryRef} tabIndex={-1} className="alert-warn registration-feedback-target" role="status"><strong>{notice.title}</strong><p>{notice.text}</p></div>}</>}
         {error && <div ref={genericErrorRef} tabIndex={-1} className="alert-error registration-feedback-target" role="alert">{error}</div>}
         {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness} noValidate>
-          <h1>Business and account details</h1>
+          <h1 className="feature-heading"><FeatureIcon name="company" compact />Business and account details</h1>
           <div><label htmlFor="local-reg-business">Business name <span className="required-mark" aria-hidden="true">*</span></label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} {...validation.input('business_name')} /><RegistrationFieldError validation={validation} name="business_name" /></div>
           <BusinessKycFields values={f} update={setField} prefix="local-reg" validation={validation} />
           <div className="grid2"><div><label htmlFor="local-reg-pan">{businessType?.panLabel || 'PAN'} <span className="required-mark" aria-hidden="true">*</span></label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} {...validation.input('pan')} /><RegistrationFieldError validation={validation} name="pan" /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} {...validation.input('gstin')} /><RegistrationFieldError validation={validation} name="gstin" /></div></div>
@@ -456,7 +457,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         </form>}
         {step === 2 && (
           <section className="reg-card stack page-slide">
-            <h1>Business Documents</h1>
+            <h1 className="feature-heading"><FeatureIcon name="ownership" compact />Business Documents</h1>
             <RegistrationDocuments highlightedKind={highlightedDocument} businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
               authorityProof={authorityRequired ? businessType?.proof : undefined}
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
@@ -466,7 +467,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           </section>
         )}
         {step === 3 && <section className="reg-card stack page-slide registration-username-step">
-          <h1 aria-label="Choose your community username">Choose your community username <span className="required-mark" aria-hidden="true">*</span></h1>
+          <h1 className="feature-heading" aria-label="Choose your community username"><FeatureIcon name="person" compact /><span>Choose your community username <span className="required-mark" aria-hidden="true">*</span></span></h1>
           {confirmedAlias ? <div className="alert-ok" role="status">@{confirmedAlias} is confirmed for your account.</div> : <>
             <p className="muted">Reserved for 24 hours. Your confirmed username cannot be changed.</p>
             {aliasLoading ? <Spinner /> : <div className="alias-list registration-username-grid" role="radiogroup" aria-required="true" tabIndex={-1} aria-invalid={aliasRequired && !alias ? 'true' : undefined} aria-describedby={aliasRequired && !alias ? 'registration-username-error' : undefined} aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" disabled={busy} role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => { setAlias(item); setAliasRequired(false); setError(''); }}><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8" />{alias === item && <path d="m6 10 3 3 5-6" />}</svg><span className="registration-username-value" data-no-translate>@{item}</span></button>)}</div>}
@@ -609,7 +610,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const validPhone = !!normMobile(details.mobile);
   if (finishingRegistration) return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={2} /><section className="auth-card stack register-transition" role="status" aria-live="polite"><span className="pull-refresh-spinner" aria-hidden="true" /><h1>Preparing your document step…</h1><p className="muted">Your account is being set up. This screen will continue as soon as it’s ready.</p></section></div></main></div>;
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><nav className="registration-back-nav registration-signup-back" aria-label="Registration navigation">{busy ? <BackBtn label="Back to login" disabled onClick={() => {}} /> : <BackBtn to="/login" label="Back to login" />}</nav><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={verify} noValidate>
-    <h2 style={{ margin: 0 }}>Business details</h2>
+    <h2 className="feature-heading" style={{ margin: 0 }}><FeatureIcon name="company" compact />Business details</h2>
     <div><label htmlFor="register-business-name">Business name <span className="required-mark" aria-hidden="true">*</span></label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} {...validation.input('business_name')} /><RegistrationFieldError validation={validation} name="business_name" /></div>
     <BusinessKycFields values={details} update={updateDetail} prefix="register" validation={validation} />
     <div className="grid2"><div><label htmlFor="register-pan">{businessKyc[details.business_type]?.panLabel || 'PAN'} <span className="required-mark" aria-hidden="true">*</span></label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} {...validation.input('pan')} /><RegistrationFieldError validation={validation} name="pan" /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} {...validation.input('gstin')} /><RegistrationFieldError validation={validation} name="gstin" /></div></div>

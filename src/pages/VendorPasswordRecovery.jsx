@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { BackBtn, Brand } from '../components/ui.jsx';
 import { db } from '../lib/db.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 function RecoveryFrame({ title, subtitle, children }) {
   return (
@@ -11,7 +12,7 @@ function RecoveryFrame({ title, subtitle, children }) {
       <main className="staff-signin vendor-signin">
         <div className="staff-signin-shell">
           <div className="staff-signin-intro">
-            <h1>{title}</h1>
+            <h1 className="feature-heading"><FeatureIcon name="access" compact />{title}</h1>
             <p>{subtitle}</p>
           </div>
           <div className="staff-signin-card stack">{children}</div>

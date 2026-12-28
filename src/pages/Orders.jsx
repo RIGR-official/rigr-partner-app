@@ -3,6 +3,7 @@ import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
 import { Chip, Spinner, fmtDate, fmtMoney, statusKind, useToast } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 const ORDER_LABEL = { confirmed: 'Confirmed', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled' };
 
@@ -27,7 +28,7 @@ export default function Orders() {
   return (
     <div className="stack">
       {toastEl}
-      <h1 className="compact-page-heading">{t('Order History')}</h1>
+      <h1 className="compact-page-heading feature-heading"><FeatureIcon name="payment" compact />{t('Order History')}</h1>
       {!orders ? <Spinner /> : orders.length === 0 ? (
         <div className="card center"><p><strong>No orders yet.</strong></p><p className="small muted">Orders appear here with payment advice.</p></div>
       ) : orders.map((o) => (
