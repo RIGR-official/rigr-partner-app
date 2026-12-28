@@ -197,6 +197,7 @@ export const INTERFACE_COPY = {
   'Preparing…': 'तैयार हो रहा है…',
   'Upload failed': 'अपलोड नहीं हुआ',
   'Add photos': 'फ़ोटो जोड़ें',
+  'Choose from device': 'डिवाइस से चुनें',
   'Take photo': 'फ़ोटो लें',
   'Upload photos': 'फ़ोटो अपलोड करें',
   'Choose one option': 'एक विकल्प चुनें',
