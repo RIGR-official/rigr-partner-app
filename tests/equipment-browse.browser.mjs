@@ -79,8 +79,26 @@ try {
  assert.equal(await page.locator('.eq-card').count(),1);assert.match(await page.locator('.eq-card').innerText(),/ACE/);
  assert.equal(await page.evaluate(()=>document.activeElement.id),'equipment-machine-type');
  await page.locator('#equipment-machine-type').click();await dialog().getByRole('option',{name:'All machines',exact:true}).click();
- await page.locator('#equipment-city').click();await dialog().getByRole('searchbox',{name:'Search locations'}).fill('customtown');
+ await page.locator('#equipment-city').click();
+ const locationSearch=dialog().getByRole('searchbox',{name:'Search locations'});
+ // The keyboard shrinks the visual viewport without changing the layout viewport.
+ await page.evaluate(()=>{
+  Object.defineProperties(visualViewport,{height:{configurable:true,value:320},offsetTop:{configurable:true,value:72}});
+  visualViewport.dispatchEvent(new Event('resize'));
+  visualViewport.dispatchEvent(new Event('scroll'));
+ });
+ await page.waitForFunction(()=>{
+  const sheet=document.querySelector('dialog[open]').getBoundingClientRect();
+  return sheet.top>=72&&sheet.bottom<=392;
+ });
+ assert.ok(await dialog().getByRole('listbox').evaluate(list=>list.clientHeight>=48&&list.scrollHeight>list.clientHeight));
+ assert.ok((await locationSearch.boundingBox()).y>=72);
+ await locationSearch.fill('customtown');
+ const customTown=await dialog().getByRole('option',{name:'Customtown',exact:true}).boundingBox();
+ assert.ok(customTown.y+customTown.height<=392);
  await dialog().getByRole('option',{name:'Customtown',exact:true}).click();
+ await page.evaluate(()=>{delete visualViewport.height;delete visualViewport.offsetTop;});
+ checks.push('Location search and scrollable results fit above a simulated phone keyboard');
  assert.equal(await page.locator('.eq-card').count(),1);assert.match(await page.locator('.eq-card').innerText(),/SANY/);
  await page.locator('#equipment-machine-type').click();await dialog().getByRole('searchbox',{name:'Search machines'}).fill('piling');
  await dialog().getByRole('option',{name:'Piling Rig',exact:true}).click();assert.equal(await page.locator('.eq-card').count(),1);
