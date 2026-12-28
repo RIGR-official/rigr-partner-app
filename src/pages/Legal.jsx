@@ -1,4 +1,5 @@
 import { BackBtn } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 // PLACEHOLDER WORDING. These pages must be replaced with text approved by RIGR's lawyer before launch.
 const Page = ({ title, backTo = '/', children }) => (
@@ -10,7 +11,7 @@ const Page = ({ title, backTo = '/', children }) => (
     </header>
     <article className="legal-document" aria-labelledby="legal-page-title">
       <div className="legal-intro">
-        <span className="legal-document-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6v20h12V6zM14 2v5h5M9 12h6M9 16h6" /></svg></span>
+        <FeatureIcon name="ownership" compact />
         <div><span className="legal-eyebrow">RIGR policies</span><h1 id="legal-page-title">{title}</h1></div>
       </div>
       <aside className="legal-draft" role="note">

@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { normMobile } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { Brand, DemoFlag } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 export default function Login() {
   useLang();
@@ -63,7 +64,7 @@ export default function Login() {
     <DemoFlag />
     <header className="topbar"><Brand /></header>
     <main className="staff-signin vendor-signin vendor-login"><div className="staff-signin-shell">
-      <div className="staff-signin-intro"><h1><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2" /><path d="M11 18h2" /></svg><span>{joining ? 'Register' : 'Log In'}</span></h1><p>{sent ? `WhatsApp code sent to +${normMobile(mobile)}` : 'Verify your mobile number on WhatsApp.'}</p></div>
+      <div className="staff-signin-intro"><h1 className="feature-heading"><FeatureIcon name="access" compact /><span>{joining ? 'Register' : 'Log In'}</span></h1><p>{sent ? `WhatsApp code sent to +${normMobile(mobile)}` : 'Verify your mobile number on WhatsApp.'}</p></div>
       <div className="staff-signin-card stack">
         {sessionError && <div className="field-error" role="alert"><p>{sessionError}</p><button type="button" className="btn small" onClick={refresh}>Retry session check</button></div>}
         {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team.</div>}

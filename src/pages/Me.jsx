@@ -5,10 +5,10 @@ import { useAuth, usePagedRows } from '../lib/auth.jsx';
 import { enablePush, hasPhonePush } from '../lib/push.js';
 import { getLang, loadInterfaceTranslations, setLang, t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, fmtDate, Spinner, useConfirm, useToast } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 const profileIconPaths = {
   account: 'M20 21v-2a7 7 0 0 0-14 0v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
-  language: 'M3 5h12M9 3v2M5 5c1 5 4 8 8 10M13 5c-1 5-4 8-8 10M14 21l4-10 4 10M15.5 17h5',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
   check: 'M5 12l4 4L19 6',
   checkAll: 'M2 12l4 4L16 6M11 15l2 2 9-10',
@@ -210,7 +210,7 @@ export default function Me() {
       </div>
 
       <section className="me-section me-account">
-        <h2 className="me-label"><span className="me-section-icon"><ProfileIcon name="account" /></span>Account</h2>
+        <h2 className="me-label"><FeatureIcon name="person" compact />Account</h2>
         <div className="me-account-row">
           <span className="me-avatar">{initials || 'R'}</span>
           <div className="me-account-name"><strong data-no-translate>{displayName}</strong><span data-no-translate>{handle}</span></div>
@@ -219,7 +219,7 @@ export default function Me() {
       {!alias && <UsernamePicker profile={profile} refresh={refresh} setToast={setToast} />}
 
       <section className="me-section me-language">
-        <h2 className="me-label"><span className="me-section-icon"><ProfileIcon name="language" /></span>App Language</h2>
+        <h2 className="me-label"><FeatureIcon name="language" compact />App Language</h2>
         <p className="me-description">Use RIGR in English or Hindi.</p>
         <div className="me-language-toggle" role="group" aria-label="App language">
           <button type="button" className={getLang() === 'en' ? 'active' : ''} aria-pressed={getLang() === 'en'} disabled={savingLanguage} onClick={() => changeLanguage('en')}><ProfileIcon name="check" className={getLang() === 'en' ? '' : 'is-hidden'} /><span>English</span></button>
@@ -229,7 +229,7 @@ export default function Me() {
 
       <section className="me-section me-notifications">
         <div className="me-section-head">
-          <h2 className="me-label"><span className="me-section-icon"><ProfileIcon name="bell" /></span>Notifications <b className="me-count" aria-label={`${(notes || []).filter((n) => !n.read).length} unread notifications`}>{(notes || []).filter((n) => !n.read).length}</b></h2>
+          <h2 className="me-label"><FeatureIcon name="notice" compact />Notifications <b className="me-count" aria-label={`${(notes || []).filter((n) => !n.read).length} unread notifications`}>{(notes || []).filter((n) => !n.read).length}</b></h2>
           {notes?.length > 0 && <div className="me-note-actions">
             {notes.some((n) => !n.read) && <button type="button" className="me-mark" disabled={clearing} onClick={markAll}><ProfileIcon name="checkAll" />Mark All Read</button>}
             <button type="button" className="me-mark" disabled={clearing} onClick={() => clearNotifications()}><ProfileIcon name="trash" />{clearing ? 'Clearing…' : 'Clear All'}</button>

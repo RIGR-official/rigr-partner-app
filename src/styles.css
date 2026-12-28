@@ -518,7 +518,7 @@ a.card:hover {
 .machine-channel-card:active { transform: scale(.995); }
 .machine-channel-card:focus-visible, .machine-channel-card:hover { cursor: pointer; }
 .machine-channel-card:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
-.machine-channel-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: var(--channel-tint); color: var(--channel-accent); margin-bottom: .85rem; }
+.machine-channel-card > .feature-icon { margin-bottom: .65rem; }
 .machine-channel-name { font-size: var(--text-body); line-height: 1.25; }
 .machine-channel-count { margin: .35rem 0 1rem; font-size: var(--text-caption); color: var(--muted); text-transform: none; }
 .machine-channel-action { margin-top: auto; width: 100%; padding-top: .7rem; border-top: 1px solid #eef2f6; display: flex; justify-content: space-between; align-items: center; color: var(--channel-accent); font-size: var(--text-label); font-weight: var(--font-bold); }
@@ -2030,8 +2030,7 @@ details summary {
 .registration-success-card { width: 100%; max-width: 480px; text-align: center; gap: 1rem; padding: 2rem; }
 .registration-success-card h1 { margin: 0; }
 .registration-success-card p { margin: 0; line-height: 1.6; }
-.registration-success-tick { width: 84px; height: 84px; margin: 0 auto .5rem; display: grid; place-items: center; border-radius: 50%; background: #e8f8ee; color: #15803d; box-shadow: 0 0 0 8px #f1fbf5; }
-.registration-success-tick svg { width: 56px; height: 56px; }
+.registration-success-card > .feature-icon { margin-inline: auto; }
 
 .registration-otp-row {
   display: flex;
@@ -4905,7 +4904,6 @@ label.row:has(input[type=checkbox]:not([role])) {
 .me-heading .chip .me-icon { width: 13px; height: 13px; }
 .me-heading > div { min-width: 0; }
 .me-label { display: flex; align-items: center; gap: .5rem; margin: 0 0 .75rem; color: var(--navy); font-size: var(--text-label); font-weight: var(--font-bold); line-height: 1.4; letter-spacing: 0; text-transform: none; }
-.me-section-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; color: #36547b; background: #edf2f9; }
 .me-description { margin: -.1rem 0 .875rem; color: #59677b; font-size: var(--text-label); line-height: 1.5; }
 .me-account-row { display: flex; align-items: center; gap: .75rem; }
 .me-avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--navy); color: #fff; font-size: var(--text-body); font-weight: var(--font-bold); }
@@ -4992,8 +4990,6 @@ label.row:has(input[type=checkbox]:not([role])) {
 .legal-document { padding: 1.5rem; border: 1px solid #dce1e8; border-radius: 20px; background: #fff; box-shadow: 0 4px 20px rgb(26 43 74 / 4%); }
 .legal-intro { display: flex; align-items: center; gap: .875rem; margin-bottom: 1.25rem; }
 .legal-intro > div { min-width: 0; }
-.legal-document-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 12px; color: #36547b; background: #edf2f9; }
-.legal-document-icon svg { width: 24px; height: 24px; }
 .legal-eyebrow { display: block; margin-bottom: .3rem; color: #64748b; font-size: var(--text-caption); font-weight: var(--font-semibold); letter-spacing: .06em; }
 .legal-page h1, .legal-page h2 { text-transform: none !important; }
 .legal-intro h1 { margin: 0; font-size: clamp(1.35rem, 4.5vw, 1.75rem); line-height: 1.3; overflow-wrap: anywhere; }
@@ -5013,8 +5009,6 @@ label.row:has(input[type=checkbox]:not([role])) {
 @media (max-width: 420px) {
   .legal-document { padding: 1rem; border-radius: 16px; }
   .legal-copy > .card { padding: .875rem; }
-  .legal-document-icon { width: 36px; height: 36px; border-radius: 10px; }
-  .legal-document-icon svg { width: 21px; height: 21px; }
   .legal-intro { gap: .65rem; }
 }
 @media (min-width: 900px) {
@@ -6259,7 +6253,7 @@ label.row:has(input[type=checkbox]:not([role])) {
   overflow: hidden;
   isolation: isolate;
   display: grid;
-  grid-template-columns: 3.35rem 1px minmax(0, 1fr) auto;
+  grid-template-columns: auto 1px minmax(0, 1fr) auto;
   align-items: center;
   gap: .8rem;
   min-height: 88px;
@@ -6283,24 +6277,11 @@ label.row:has(input[type=checkbox]:not([role])) {
 .room-icon {
   display: grid;
   place-items: center;
-  width: 3.35rem;
-  height: 3.35rem;
-  color: #fff;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f1f4f7;
   position: relative;
   z-index: 1;
-}
-
-.room-icon svg {
-  width: 2.9rem;
-  height: 2.9rem;
-}
-
-.room-icon-image {
-  display: block;
-  width: 3.15rem;
-  height: 3.15rem;
-  object-fit: contain;
-  filter: brightness(0) invert(1);
 }
 
 .room-divider {
@@ -7456,7 +7437,6 @@ h4 {
 .vendor-login .staff-signin-shell { max-width:29rem; }
 .vendor-login .staff-signin-intro { margin:1rem 0 1.5rem; }
 .vendor-login .staff-signin-intro h1 { display:flex; align-items:center; gap:.65rem; color:var(--navy); line-height:1.25; }
-.vendor-login .staff-signin-intro h1 svg { flex-shrink:0; width:1.9rem; height:1.9rem; }
 .vendor-login .staff-signin-intro p { color:var(--navy); line-height:1.5; margin-top:.6rem; }
 .vendor-login .staff-signin-card { border-radius:1rem; background:white; }
 .vendor-login .staff-signin-card label { color:var(--navy); }
