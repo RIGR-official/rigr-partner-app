@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { EquipmentForm } from '../Equipment.jsx';
 import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
 import MachineMediaViewer from '../../components/admin/MachineMediaViewer.jsx';
+import TechnicianQueue from './TechnicianQueue.jsx';
+import OperatorQueue from './OperatorQueue.jsx';
+import ParkingQueue from './ParkingQueue.jsx';
 import OwnerApprovalList, { OwnerListIcon } from '../../components/admin/OwnerApprovalList.jsx';
-import OwnerDocumentChecks, { OwnerReviewIcon } from '../../components/admin/OwnerDocumentChecks.jsx';
+import OwnerDocumentChecks, { OWNER_DOCUMENT_LABELS, OwnerReviewIcon } from '../../components/admin/OwnerDocumentChecks.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
@@ -14,7 +18,6 @@ import { machineDocumentOptions } from '../../../shared/machineDocuments.js';
 import { normMobile, validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
-import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LABELS } from '../../../shared/requestStatuses.js';
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 import { t, useLang } from '../../lib/i18n.js';
@@ -365,8 +368,17 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
   const canApprove = !!docs && !docsError && pan && !gstError && required.every(kind => mine.some(doc => doc.kind === kind));
   const assignedAlias = alias?.find(item => item.id === p.alias_id)?.alias;
   const noteId = 'owner-review-note-' + p.id;
+  const [imageId, setImageId] = useState(null);
+  const images = mine.filter(doc => /\.(?:jpe?g|png|webp|gif|avif|heic|heif|bmp)$/i.test(doc.original_name || doc.path || ''))
+    .map(doc => ({ ...doc, label: OWNER_DOCUMENT_LABELS[doc.kind] }));
+  const openEvidence = (bucket, path) => {
+    const image = images.find(item => item.path === path);
+    if (image) setImageId(image.id);
+    else openDoc(bucket, path);
+  };
   return (
     <article data-notification-ref={p.id} className="owner-review-card owner-review-surface">
+      {imageId && images.some(image => image.id === imageId) && <MachineMediaViewer items={images} initialId={imageId} gallery bucket="owner-docs" galleryTitle="Uploaded document images" onClose={() => setImageId(null)} />}
       <header className="owner-review-identity">
         <div><h2 data-no-translate>{p.business_name || t('Name not provided')}</h2>
           <p><span data-no-translate>{p.city || t('Not provided')}</span>{businessType && <> · {t(businessType.label)}</>}</p>
@@ -391,7 +403,7 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
       {!docs && !docsError && <p className="small" role="status">{t('Loading documents…')}</p>}
       <div className="owner-review-layout">
         <OwnerDocumentChecks key={p.registration_attempts} ownerId={p.id} documents={mine} kinds={kinds} documentsLoading={!docs && !docsError} documentsError={docsError}
-          onChecked={checks => setInspected(previous => ({ ...previous, [p.id]: checks }))} onViewed={() => audit(me, 'view_verification_checks', p.id)} onOpen={openDoc} disabled={decisionBusy} />
+          onChecked={checks => setInspected(previous => ({ ...previous, [p.id]: checks }))} onViewed={() => audit(me, 'view_verification_checks', p.id)} onOpen={openEvidence} disabled={decisionBusy} />
         <section className="owner-review-decision" aria-labelledby={'decision-heading-' + p.id}>
           <h3 id={'decision-heading-' + p.id}>{t('Your decision')}</h3>
           <label htmlFor={noteId}>{t('Review note')}</label>
@@ -411,11 +423,12 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
 const MACHINE_PROOF_NAMES = { rc: 'Registration certificate', insurance: 'Insurance', invoice: 'Purchase invoice' };
 function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload, onUploadBusy, photoError, proofError, reloadPhotos, reloadProofs }) {
   const [media, setMedia] = useState(null);
+  const thumbnailRoot = useRef(null);
   const ph = (photos || []).filter(p => p.equipment_id === m.id);
   const machineProofs = (proofs || []).filter(p => p.equipment_id === m.id);
   const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex(proof => proof.kind === p.kind) === index) : machineProofs;
   return <article data-notification-ref={m.id} className="machine-review-detail">
-    {media && <MachineMediaViewer key={media.gallery ? 'photos' : media.item.id} items={media.gallery ? ph : [media.item]} initialId={media.item.id} gallery={media.gallery} onClose={() => setMedia(null)} />}
+    {media && <MachineMediaViewer key={media.gallery ? 'photos' : media.item.id} items={media.gallery ? ph : [media.item]} initialId={media.item.id} gallery={media.gallery} thumbnailRoot={thumbnailRoot} onClose={() => setMedia(null)} />}
     <header className="machine-review-identity">
       <div><h2 data-no-translate>{m.make_model}</h2><p data-no-translate>{who(owners, m.owner_id)}</p><RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} /></div>
       <div className="machine-review-badges"><Chip kind={statusKind(m.status)}>{m.status === 'pending' ? t('Pending review') : m.status}</Chip>{m.added_by_admin && <Chip kind="orange">{t('Added by RIGR')}</Chip>}</div>
@@ -424,7 +437,7 @@ function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, me
     <dl className="machine-review-specs">{[['Monthly rate', fmtMoney(m.monthly_rate) + '/mo'], ['City', m.city], ['Vehicle type', m.type], ['Year', m.year], ['Registration no.', m.reg_number], ['Serial / Chassis No.', m.serial_number]].map(([label,value]) => <div key={label}><dt>{t(label)}</dt><dd data-no-translate>{value || '—'}</dd></div>)}</dl>
     <div className="machine-review-layout"><div className="machine-review-evidence">
       <section className="machine-review-section"><h3>{t('Photos')} {photos ? '(' + ph.length + ')' : ''}</h3>
-        {photoError ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reloadPhotos}>{t('Retry')}</button></p> : !photos ? <p role="status">{t('Loading photos…')}</p> : ph.length ? <div className="machine-review-photos">{ph.map(p => <button type="button" key={p.id} aria-label={t('Open photo')} onClick={() => setMedia({ gallery: true, item: p })}><Img path={p.path} /></button>)}</div> : <p className="muted">{t('No photos uploaded.')}</p>}
+        {photoError ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reloadPhotos}>{t('Retry')}</button></p> : !photos ? <p role="status">{t('Loading photos…')}</p> : ph.length ? <div className="machine-review-photos" ref={thumbnailRoot}>{ph.map(p => <button type="button" key={p.id} data-photo-path={p.path} aria-label={t('Open photo')} onClick={() => setMedia({ gallery: true, item: p })}><Img path={p.path} /></button>)}</div> : <p className="muted">{t('No photos uploaded.')}</p>}
       </section>
       <section className="machine-review-section"><h3>{t('Ownership documents')} {proofs ? '(' + pr.length + ')' : ''}</h3>
         {proofError ? <p role="alert">{t('Could not load ownership documents.')} <button type="button" className="btn small" onClick={reloadProofs}>{t('Retry')}</button></p> : !proofs ? <p role="status">{t('Loading documents…')}</p> : pr.length ? <div className="machine-review-proofs">{pr.map(p => <div key={p.id}><OwnerReviewIcon kind="document" /><span>{t(MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind)}{p.kind.endsWith('_pending') && <small>{t('Update pending')}</small>}</span><button type="button" className="btn small" onClick={() => setMedia({ gallery: false, item: { ...p, label: MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind } })} aria-label={t('Open') + ' ' + t(MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind)}>{t('Open')}<OwnerReviewIcon kind="open" /></button></div>)}</div> : <p className="muted">{t('No ownership documents uploaded.')}</p>}
@@ -439,7 +452,7 @@ function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, me
         </div>;
       })}
 
-        <details className="machine-review-upload"><summary>{t('Add files')}</summary><FileAdder m={m} me={me} onBusy={onUploadBusy} onUploaded={() => {reloadPhotos();reloadProofs();}} /></details>
+        <details className="machine-review-upload"><summary className="btn small"><span>{t('Add files')}</span><OwnerReviewIcon kind="chevron" /></summary><FileAdder m={m} me={me} onBusy={onUploadBusy} onUploaded={() => {reloadPhotos();reloadProofs();}} /></details>
       </section>
     </div><section className="machine-review-section machine-review-decision"><h3>{t('Your decision')}</h3>
       {review ? <><label htmlFor={'machine-reason-' + m.id}>{t('Review note')}</label><textarea id={'machine-reason-' + m.id} aria-label={t('Reason')} placeholder={t('Reason if sending back')} value={why[m.id] || ''} disabled={busyId === m.id} onChange={e => {setWhy(current => ({...current,[m.id]:e.target.value}));setWhyErr(current => ({...current,[m.id]:''}));}} aria-describedby={'machine-reason-help-' + m.id} /><p className="small muted" id={'machine-reason-help-' + m.id}>{t('Required when sending back.')}</p>
@@ -463,6 +476,15 @@ export function Machines({ me, highlightedRequest }) {
   useLang();
   const [selectedId, setSelectedId] = useState('');
   const [search, setSearch] = useState('');
+  const [machineStatus, setMachineStatus] = useState('pending');
+  const [params] = useSearchParams();
+  const notificationTarget = params.get('notification_ref');
+  const notificationStatus = all?.find(machine => machine.id === notificationTarget)?.status;
+  useEffect(() => {
+    if (!notificationStatus) return;
+    setMachineStatus(notificationStatus);
+    setSearch('');
+  }, [notificationTarget, notificationStatus]);
   const [uploadBusy, setUploadBusy] = useState(false);
   const deciding = useRef(false);
   const lastNotification = useRef('');
@@ -472,10 +494,6 @@ export function Machines({ me, highlightedRequest }) {
   useEffect(() => { if (selectedId) detailRef.current?.focus(); }, [selectedId]);
   const [adding, setAdding] = useState(false);
   const [, setToast, toastEl] = useToast();
-  // Admin-created machines are approved by RIGR at creation time and never
-  // belong in the owner approval queue. The migration below repairs any
-  // older rows that were left pending by an interrupted/legacy flow.
-  const pending = (all || []).filter((m) => m.status === 'pending' && !m.added_by_admin);
   const setStatus = async (m, status, reason = null) => {
     if (deciding.current || uploadBusy) return;
     if (status === 'rejected' && !(reason || '').trim()) {
@@ -488,7 +506,7 @@ export function Machines({ me, highlightedRequest }) {
     try {
       await db.from('equipment').update({ status, reject_reason: reason ? reason.trim() : null, review_note: status === 'live' ? null : m.review_note }, { eq: { id: m.id } });
       await audit(me, `machine_${status}`, m.id);
-      notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.');
+      notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.', 'machine_update', m.id);
       setWhy((w) => { const n = { ...w }; delete n[m.id]; return n; });
       reload();
     } catch (e) {
@@ -502,23 +520,27 @@ export function Machines({ me, highlightedRequest }) {
 
   const selected = all.find(item => item.id === selectedId);
   const matches = machine => [machine.make_model, machine.city, machine.type, who(owners,machine.owner_id), machine.reg_number].some(value => String(value || '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const statusOptions = [
+    ['pending', 'Pending'], ['live', 'Live'], ['rejected', 'Rejected'], ['draft', 'Draft'],
+  ].map(([status, label]) => [status, label, all.filter(machine => machine.status === status).length]);
+  const visibleMachines = all.filter(machine => machine.status === machineStatus && matches(machine));
   const openReview = (machine, button) => { returnButton.current = button; setSelectedId(machine.id); };
   const closeReview = () => {setSelectedId(''); requestAnimationFrame(() => returnButton.current?.isConnected ? returnButton.current.focus() : document.getElementById('machine-search')?.focus());};
-  const list = machines => <div className="machine-request-list">{machines.filter(matches).map(machine => {
+  const list = machines => <div className="machine-request-list">{machines.map(machine => {
     const photo = (photos || []).find(p => p.equipment_id === machine.id);
     return <article key={machine.id} className="machine-request-row" data-notification-ref={machine.id}>
       <div className="machine-request-thumb">{photo ? <Img path={photo.path} /> : <OwnerReviewIcon kind="document" />}</div>
-      <div className="machine-request-summary"><h3 data-no-translate>{machine.make_model}</h3><p data-no-translate>{owners.get(machine.owner_id)?.business_name || t('Owner')}</p><p data-no-translate>{[machine.city,machine.type].filter(Boolean).join(' · ')}</p><RequestTimestamp value={machine.review_submitted_at || machine.created_at} label={machine.review_submitted_at ? 'Submitted' : 'Machine added'} /><Chip kind={statusKind(machine.status)}>{machine.status === 'pending' ? t('Pending review') : machine.status}</Chip>{machine.review_note && <p className="machine-list-note">{t('Review reason:')} <span data-no-translate>{machine.review_note}</span></p>}</div>
+      <div className="machine-request-summary"><h3 data-no-translate>{machine.make_model}</h3><p data-no-translate>{owners.get(machine.owner_id)?.business_name || t('Owner')}</p><p data-no-translate>{[machine.city,machine.type].filter(Boolean).join(' · ')}</p><RequestTimestamp value={machine.review_submitted_at || machine.created_at} label={machine.review_submitted_at ? 'Submitted' : 'Machine added'} /><Chip kind={statusKind(machine.status)}>{machine.status === 'pending' ? t('Pending review') : machine.status}</Chip>{machine.status === 'rejected' && <p className="machine-list-note is-rejected"><strong>{t('Rejection reason')}</strong>{' '}<span data-no-translate={Boolean(machine.reject_reason || machine.review_note)}>{machine.reject_reason || machine.review_note || t('No reason recorded.')}</span></p>}{machine.status !== 'rejected' && machine.review_note && <p className="machine-list-note">{t('Review reason:')} <span data-no-translate>{machine.review_note}</span></p>}</div>
       <button type="button" className="btn small machine-request-open" onClick={event => openReview(machine,event.currentTarget)} aria-label={t('Review') + ' ' + machine.make_model}>{t('Review')}<OwnerReviewIcon kind="open" /></button>
     </article>;
   })}</div>;
   return <div className="stack machine-requests-workspace">{toastEl}
     {selected ? <><div ref={detailRef} tabIndex={-1} className="machine-review-back"><button type="button" className="btn small" disabled={!!busyId || uploadBusy} onClick={closeReview}><OwnerReviewIcon kind="chevron" />{t('Machine requests')}</button></div>
     <MachineCard key={selected.id} m={selected} review={selected.status === 'pending' && !selected.added_by_admin} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId || (uploadBusy ? selected.id : '')} reload={reload} onUploadBusy={setUploadBusy} photoError={photoError} proofError={proofError} reloadPhotos={reloadPhotos} reloadProofs={reloadProofs} /></> : <>
-      <div className="machine-request-toolbar"><h2>{t('Machine requests')}</h2><button type="button" className="btn small" onClick={() => setAdding(true)}>{t('+ Add machine')}</button></div>
+      <div className="machine-request-toolbar"><h2>{t('Machine requests')}</h2><button type="button" className="btn primary small" onClick={() => setAdding(true)}>{t('+ Add machine')}</button></div>
       <label className="sr" htmlFor="machine-search">{t('Search machines')}</label><input id="machine-search" type="search" placeholder={t('Search machines')} value={search} onChange={e=>setSearch(e.target.value)} />
-      {pending.length === 0 ? <Empty /> : pending.filter(matches).length ? list(pending) : <p role="status">{t('No matching machines.')}</p>}
-      <details className="machine-other-list"><summary>{t('Other machines')} ({all.filter(m => m.status !== 'pending' || m.added_by_admin).length})</summary>{list(all.filter(m => m.status !== 'pending' || m.added_by_admin).slice(0,20))}</details>
+      <QueueFilters label="Machine status" options={statusOptions} selected={machineStatus} onChange={setMachineStatus} />
+      {visibleMachines.length ? list(visibleMachines) : <Empty>{t(search.trim() ? 'No matching machines.' : 'No machines with this status.')}</Empty>}
     </>}
     {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => {setAdding(false);reload();setToast('Machine added to the vendor’s account.');}} />}
   </div>;
@@ -663,176 +685,76 @@ function AssignedVendorPicker({ ownerId, onSelect }) {
 // 2 business hours = Monday to Saturday, 9:00 to 18:00 (editable here).
 export function addBusinessHours(start, hours) {
   const d = new Date(start); let left = hours * 60;
+  if (!Number.isFinite(d.getTime())) return d;
   const open = (x) => x.getDay() !== 0 && x.getHours() >= 9 && x.getHours() < 18;
   while (left > 0) { d.setMinutes(d.getMinutes() + 1); if (open(d)) left -= 1; }
   return d;
 }
 
-function RequestQueue({ title, rows, activeStatuses, renderRequest, error }) {
-  useLang();
-  const active = rows.filter((request) => activeStatuses.includes(request.status));
-  const history = rows.filter((request) => !activeStatuses.includes(request.status));
-  return <div className="stack">
-    <h1>{t(title)}</h1>
-    {error && <div className="field-error" role="alert">{error}</div>}
-    {active.length ? active.map((request) => renderRequest(request, false)) : <Empty />}
-    <h2>{t('History')}</h2>
-    {history.length ? history.map((request) => renderRequest(request, true)) : <Empty>{t('No finished requests yet.')}</Empty>}
+function QueueFilters({ label, options, selected, onChange }) {
+  return <div className="admin-service-filters" role="group" aria-label={t(label)}>
+    {options.map(([key, title, count]) => <button key={key} type="button" className="btn small" data-filter={key} aria-pressed={selected === key} onClick={() => onChange(key)}>{t(title)}{count != null && <span data-no-translate>{count}</span>}</button>)}
   </div>;
 }
 
-export function Technician({ me, highlightedRequest }) {
-  const { rows, reload } = useRows('technician_requests', { order: ['created_at', false] });
-  const { rows: machines } = useRows('equipment');
-  const owners = useOwners();
-  const [names, setNames] = useState({});
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState('');
-  const set = async (r, status, extra = {}) => {
-    if (busy) return;
-    setBusy(r.id); setError('');
-    try {
-      const [updated] = await db.from('technician_requests').update({ status, ...extra }, { eq: { id: r.id, status: r.status } });
-      await reload();
-      if (!updated) throw new Error('The request changed. Check its current status.');
-      await audit(me, `tech_${status}`, r.id);
-      notify(r.owner_id, {
-        assigned: 'A RIGR technician is assigned to your request.',
-        visited: 'Your RIGR technician visit was marked complete.',
-        declined: 'Your technician request was declined.',
-      }[status] || 'Your technician request was updated.');
-    } catch (err) { setError(err.message); }
-    finally { setBusy(null); }
-  };
-  if (!rows) return <Spinner />;
-  return (
-    <RequestQueue title="Technician requests" rows={rows} activeStatuses={ACTIVE_TECHNICIAN_STATUSES} error={error}
-      renderRequest={(r, readOnly) => {
-        const ack = addBusinessHours(r.created_at, 2); const visit = new Date(new Date(r.created_at).getTime() + 48 * 3600e3);
-        const late = r.status === 'requested' ? ack < new Date() : visit < new Date() && r.status !== 'visited';
-        return (
-          <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-            {highlightedRequest === r.id && <span className="notification-highlight-label">New technician request</span>}
-            <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip kind={r.status === 'visited' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div></div>
-            <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
-            <RequestTimestamp value={r.created_at} />
-            {r.details && <p>{r.details}</p>}
-            {r.preferred_time && <div className="small">Preferred time: {r.preferred_time}</div>}
-            {readOnly && r.technician_name && <div className="small">Technician: {r.technician_name}</div>}
-            <div className="small">Acknowledge by {ack.toLocaleString('en-IN')} · Visit by {visit.toLocaleString('en-IN')} {!readOnly && late && <Chip kind="bad">Overdue</Chip>}</div>
-            {!readOnly && <div className="row wrap-r">
-              <input aria-label="Technician name" placeholder="Technician name" value={names[r.id] ?? r.technician_name ?? ''} onChange={(e) => setNames({ ...names, [r.id]: e.target.value })} style={{ maxWidth: 200 }} />
-              <button className="btn small" disabled={!!busy || !(names[r.id] ?? r.technician_name)} onClick={() => set(r, 'assigned', { technician_name: names[r.id] ?? r.technician_name })}>Assign</button>
-              <button className="btn small" disabled={!!busy} onClick={() => set(r, 'visited')}>Visited</button><button className="btn small" disabled={!!busy} onClick={() => set(r, 'declined')}>Decline</button>
-            </div>}
-          </article>
-        );
-      }} />
-  );
+function RequestQueue({ title, rows, activeStatuses, renderRequest, loadError, onRetry, error }) {
+  useLang();
+  const [view, setView] = useState('active');
+  const [params] = useSearchParams();
+  const target = params.get('notification_ref');
+  const active = (rows || []).filter(request => activeStatuses.includes(request.status));
+  const history = (rows || []).filter(request => !activeStatuses.includes(request.status));
+  const targetView = history.some(request => request.id === target) ? 'history' : active.some(request => request.id === target) ? 'active' : null;
+  useEffect(() => { if (targetView) setView(targetView); }, [target, targetView]);
+  const visible = view === 'active' ? active : history;
+  return <section className="admin-service-queue stack">
+    <h1>{t(title)}</h1>
+    <QueueFilters label="Request status" selected={view} onChange={setView} options={[[ 'active', 'Active', rows ? active.length : null ], [ 'history', 'History', rows ? history.length : null ]]} />
+    {loadError && <div className="field-error" role="alert">{t('Could not load requests.')} <button type="button" className="btn small" onClick={onRetry}>{t('Retry')}</button></div>}
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {!rows && !loadError ? <Spinner /> : visible.length ? visible.map(request => renderRequest(request, view === 'history')) : rows && !loadError && <Empty>{t(view === 'active' ? 'No active requests.' : 'No finished requests yet.')}</Empty>}
+  </section>;
 }
 
-// ------------------------------------------------------------------ operator
-export function Operator({ me, highlightedRequest }) {
-  const { rows, reload } = useRows('operator_requests', { order: ['created_at', false] });
-  const { rows: machines } = useRows('equipment');
-  const owners = useOwners();
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState('');
-  const set = async (r, status) => {
-    if (busy) return;
-    setBusy(r.id); setError('');
-    try {
-      const [updated] = await db.from('operator_requests').update({ status }, { eq: { id: r.id, status: r.status } });
-      await reload();
-      if (!updated) throw new Error('The request changed. Check its current status.');
-      await audit(me, `operator_${status}`, r.id);
-      notify(r.owner_id, {
-        matching: 'RIGR is matching an operator to your request.',
-        provided: 'RIGR has found an operator for you. We will share the details with you.',
-        declined: 'Your operator request was declined.',
-      }[status] || 'Your operator request was updated.');
-      if (status === 'provided' && r.show_success && !r.success_posted) {
-        const m = machines?.find((x) => x.id === r.equipment_id);
-        // Success story: no name, no community name, no salary, no city.
-        await db.from('threads').insert({ room_id: 'general', author_id: null, kind: 'success', pinned: false, status: 'ok', title: `Operator found for a ${m?.type || 'machine'}`, body: `An owner asked RIGR for a ${m?.type || 'machine'} operator, and RIGR connected them. Need one too? Request an operator from your Equipment tab.`, reply_count: 0, last_activity: new Date().toISOString() });
-        await db.from('operator_requests').update({ success_posted: true }, { eq: { id: r.id } });
-      }
-    } catch (err) { setError(err.message); }
-    finally { setBusy(null); }
-  };
-  if (!rows) return <Spinner />;
-  return (
-    <RequestQueue title="Operator requests" rows={rows} activeStatuses={ACTIVE_OPERATOR_STATUSES} error={error}
-      renderRequest={(r, readOnly) => (
-        <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-          {highlightedRequest === r.id && <span className="notification-highlight-label">New operator request</span>}
-          <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><Chip kind={r.status === 'provided' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div>
-          <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · Operators: {r.operator_count ?? 1} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
-          <RequestTimestamp value={r.created_at} />
-          {r.notes && <p>{r.notes}</p>}
-          <div className="small">{r.show_success ? 'Owner agreed to a success story.' : 'No success story.'}</div>
-          {!readOnly && <div className="row wrap-r"><button className="btn small" disabled={!!busy} onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" disabled={!!busy} onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" disabled={!!busy} onClick={() => set(r, 'declined')}>Decline</button></div>}
-        </article>
-      )} />
-  );
+function RequestMachinePhotos({ equipmentId }) {
+  return equipmentId ? <MachinePhotoEvidence key={equipmentId} equipmentId={equipmentId} /> : null;
 }
 
-// ------------------------------------------------------------------ parking
-export function Parking({ me, highlightedRequest }) {
-  const { rows } = useRows('parking_requests', { eq: { status: 'requested' } });
-  const { rows: assigned } = useRows('parking_requests', { eq: { status: 'approved' }, order: ['created_at', false] });
-  const { rows: locs, reload: reloadLocations, error: locationError } = useRows('parking_locations');
-  const { rows: machines } = useRows('equipment');
-  const owners = useOwners();
-  const [note, setNote] = useState({});
-  const [showAddLocation, setShowAddLocation] = useState(false);
-  const [, setToast, toastEl] = useToast();
-  const set = async (r, status) => { await db.from('parking_requests').update({ status, admin_note: note[r.id] || null, ...(status === 'approved' ? { assigned_at: new Date().toISOString() } : {}) }, { eq: { id: r.id } }); await audit(me, `parking_${status}`, r.id); notify(r.owner_id, status === 'approved' ? 'Your parking request is approved.' : 'Your parking request was declined.'); };
-  if (!rows) return <Spinner />;
-  return (
-    <div className="stack">{toastEl}
-      <div className="row between wrap-r">
-        <h1>Parking requests</h1>
-        <button type="button" className="btn primary small" onClick={() => setShowAddLocation(true)}>+ Add parking location</button>
-      </div>
-      {showAddLocation && <Sheet title="Add free parking location" onClose={() => setShowAddLocation(false)}>
-        <ParkingLocationForm onSaved={() => {
-          setShowAddLocation(false);
-          reloadLocations();
-          setToast('Parking location added to the Free Parking list.');
-        }} />
-      </Sheet>}
-      {rows.length === 0 ? <Empty /> : rows.map((r) => (
-        <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-          {highlightedRequest === r.id && <span className="notification-highlight-label">New parking request</span>}
-          <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
-          <RequestTimestamp value={r.created_at} />
-          {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
-          <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'} · {fmtDate(r.from_date)} to {fmtDate(r.to_date)}</div>
-          <div className="row wrap-r"><input aria-label="Note to owner" placeholder="Note to owner (optional)" value={note[r.id] || ''} onChange={(e) => setNote({ ...note, [r.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} /><button className="btn primary" onClick={() => set(r, 'approved')}>Approve</button><button className="btn" onClick={() => set(r, 'declined')}>Decline</button></div>
-        </article>
-      ))}
-      <h2>Assigned parking</h2>
-      {!assigned || assigned.length === 0 ? <Empty>No assigned parking yet.</Empty> : assigned.map((r) => (
-        <article key={r.id} className="card stack" style={{ gap: '.35rem' }}>
-          <div className="row between" style={{ alignItems: 'center' }}>
-            <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
-            <Chip kind="ok">Assigned</Chip>
-          </div>
-          <RequestTimestamp value={r.created_at} />
-          {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
-          <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'}</div>
-          <div className="small muted">
-            <strong>Assigned on:</strong> {fmtDate(r.assigned_at || r.updated_at || r.created_at)} · <strong>Period:</strong> {fmtDate(r.from_date)} to {fmtDate(r.to_date)}
-          </div>
-        </article>
-      ))}
-      <section className="card stack">
-        <h2>Free parking locations</h2>
-        <ParkingLocationList rows={locs} error={locationError} reload={reloadLocations} />
-      </section>
-    </div>
-  );
+function MachinePhotoEvidence({ equipmentId }) {
+  const [visible, setVisible] = useState(false);
+  const [initialId, setInitialId] = useState(null);
+  const sectionRef = useRef(null);
+  const thumbnailRoot = useRef(null);
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) { setVisible(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: '200px' });
+    observer.observe(sectionRef.current);
+    return () => observer.disconnect();
+  }, []);
+  const { rows, error, reload } = useRows('equipment_photos', { eq: { equipment_id: equipmentId } }, [], visible);
+  const images = rows?.filter(photo => photo.equipment_id === equipmentId && photo.path) || [];
+  return <section className="admin-service-media" aria-label={t('Machine photos')} ref={sectionRef}>
+    <h4>{t('Machine photos')}</h4>
+    {error ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reload}>{t('Retry')}</button></p> : !rows ? <p className="small muted" role="status">{t('Loading photos…')}</p> : images.length ?
+      <div className="machine-review-photos" ref={thumbnailRoot}>
+        {images.map((photo, index) => <button key={photo.id} data-photo-path={photo.path} type="button" aria-label={t('Open photo') + ' ' + (index + 1)} onClick={() => setInitialId(photo.id)}><Img path={photo.path} /></button>)}
+      </div> : <p className="small muted">{t('No photos uploaded.')}</p>}
+    {initialId && images.some(photo => photo.id === initialId) && <MachineMediaViewer items={images} initialId={initialId} gallery thumbnailRoot={thumbnailRoot} onClose={() => setInitialId(null)} />}
+  </section>;
+}
+
+export function Technician(props) {
+  return <TechnicianQueue {...props} {...{ RequestQueue, useOwners, who, audit, notify, addBusinessHours, RequestMachinePhotos }} />;
+}
+
+export function Operator(props) {
+  return <OperatorQueue {...props} {...{ RequestQueue, useOwners, who, audit, notify, RequestMachinePhotos }} />;
+}
+
+export function Parking(props) {
+  return <ParkingQueue {...props} {...{ useOwners, who, audit, notify, ParkingLocationForm, ParkingLocationList, RequestMachinePhotos }} />;
 }
 
 function ParkingLocationForm({ onSaved }) {
@@ -951,109 +873,112 @@ export function useHeldCommunityContent(reviewerId) {
 }
 
 export function Chat({ me, heldQueue }) {
-  const { rows: reviewable, failed: heldFailed } = heldQueue;
-  const { rows: reports } = useRows('reports', { order: ['created_at', false], limit: 30 });
-  const { rows: allMsgs } = useRows('messages');
+  useLang();
+  const { rows: reports, error: reportsError, reload: reloadReports } = useRows('reports', { order: ['created_at', false], limit: 30 });
+  const { rows: allMsgs, error: messagesError } = useRows('messages');
   const { rows: events, error: eventsError, reload: reloadEvents } = useRows('moderation_events', { eq: { verdict: 'block' }, order: ['created_at', false], limit: 30 });
   const owners = useOwners();
-  const [, setToast, toastEl] = useToast();
-  const [busyAction, setBusyAction] = useState('');
-  const approve = async (table, x) => {
-    try {
-      if (x.parent_id) {
-        const [parent] = await db.from(table).select({ eq: { id: x.parent_id }, limit: 1 });
-        if (parent?.status !== 'ok') {
-          setToast('Approve the parent message first.');
-          return;
-        }
-      }
-      await db.from(table).update({ status: 'ok' }, { eq: { id: x.id } });
-      heldQueue.reload();
-      await audit(me, 'approve_held', x.id);
-    } catch (e) {
-      setToast(e.message || 'Could not approve this message.');
-    }
+  const [confirm, confirmation] = useConfirm();
+  const [view, setView] = useState('reported');
+  const [busyAction, setBusyAction] = useState(false);
+  const actionLock = useRef(false);
+  const [error, setError] = useState('');
+  const canDismissReport = ['admin', 'super_admin'].includes(me.role);
+  const canDeleteMessage = item => Boolean(item && (canDismissReport || item.author_id === me.id));
+  const perform = async (action) => {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setBusyAction(true);
+    setError('');
+    try { await action(); }
+    catch (err) { setError(err.message || t('Could not complete this moderation action.')); }
+    finally { actionLock.current = false; setBusyAction(false); }
   };
-  const remove = async (table, x) => {
-    const actionKey = `${table}:${x.id}:delete`;
-    if (busyAction) return;
-    setBusyAction(actionKey);
-    try {
-      await db.from(table).delete({ eq: { id: x.id } });
-      heldQueue.reload();
-      await audit(me, 'delete_held', x.id);
-    } catch (e) {
-      setToast(e.message || 'Could not complete this moderation action.');
-    } finally {
-      setBusyAction('');
+  const approve = (table, item) => perform(async () => {
+    if (item.parent_id) {
+      const [parent] = await db.from(table).select({ eq: { id: item.parent_id }, limit: 1 });
+      if (parent?.status !== 'ok') throw new Error(t('Approve the parent message first.'));
     }
-  };
-  const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };
-  const Row = ({ table, x, title }) => (
-    <article className="card stack">
-      <div className="small muted">{who(owners, x.author_id)}</div>
-      <RequestTimestamp value={x.created_at} label="Posted" />
-      {title && <strong data-no-translate>{title}</strong>}<p data-no-translate>{x.body}</p>
-      <div className="row wrap-r"><button type="button" className="btn primary small" disabled={!!busyAction} onClick={() => approve(table, x)}>Approve</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x)}>Delete</button></div>
-    </article>
-  );
-  if (!reviewable) return <Spinner />;
-  return (
-    <div className="stack">{toastEl}<h1>{t('Flagged chat')}</h1>
-      <h2>{t('Reported by owners')}</h2>
-      {!reports || reports.length === 0 ? <Empty>{t('No reports.')}</Empty> : reports.map((r) => {
-        const roomTable = r.room_id && COMMUNITY_TABLES[r.room_id]?.messages;
-        const m = roomTable && r.message_id ? { id: r.message_id, author_id: r.author_id, body: r.message_body, created_at: r.message_created_at } : allMsgs?.find((x) => x.id === r.message_id);
-        const messageTable = roomTable || 'messages';
-        const authorId = m?.author_id || r.author_id;
-        const body = m?.body || r.message_body || '(message deleted)';
-        const isBlockedFeedback = r.reason === 'blocked_word_feedback';
-        const authorName = who(owners, authorId);
-        return (
-          <article key={r.id} style={{ background: '#fff', border: '1px solid #dbdbdb', borderRadius: 12, overflow: 'hidden' }}>
-            <div className="row between" style={{ padding: '.7rem .9rem', alignItems: 'center' }}>
-              <div className="row" style={{ gap: '.6rem', alignItems: 'center', minWidth: 0 }}>
-                <span style={{ width: 34, height: 34, borderRadius: '999px', background: 'linear-gradient(135deg, #f97316, #ec4899)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-caption)', flexShrink: 0 }}>
-                  {String(authorName).slice(0, 2).toUpperCase()}
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
-                  <RequestTimestamp value={r.created_at} label="Reported" />
-                  <RequestTimestamp value={m?.created_at} label="Posted" />
-                </div>
-              </div>
-              <span style={{ fontSize: 'var(--text-caption)', fontWeight: 'var(--font-semibold)', color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
-            </div>
-            <div style={{ padding: '0 .9rem .75rem', fontSize: 'var(--text-label)', color: '#262626', wordBreak: 'break-word', lineHeight: 1.45 }}>
-              {body}
-              <div style={{ fontSize: 'var(--text-caption)', color: '#8e8e8e', marginTop: '.35rem' }}>Reported by {who(owners, r.reporter_id)}</div>
-            </div>
-            <div style={{ display: 'flex', borderTop: '1px solid #efefef' }}>
-              <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Dismiss</button>
-              {m && <button type="button" onClick={async () => { await remove(messageTable, m); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Delete</button>}
-            </div>
-          </article>
-        );
-      })}
-      <h2>{t('Held for review')}</h2>
-      {heldFailed && <p role="alert">{t('Some Community queues couldn’t be loaded.')}</p>}
-      {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
-      <h2>{t('Blocked messages')}</h2>
-      {eventsError ? <div className="field-error" role="alert">{t('Could not load blocked messages.')} <button type="button" className="btn small" onClick={reloadEvents}>{t('Retry')}</button></div>
-        : !events ? <Spinner /> : events.length === 0 ? <Empty>{t('No blocked messages.')}</Empty>
-        : events.map((event) => (
-          <article className="card stack" key={event.id}>
-            <div className="small muted">{who(owners, event.author_id)}</div>
-            <RequestTimestamp value={event.created_at} label={t('Blocked')} />
-            <div className="row wrap-r">
-              {event.details?.severity && <Chip kind="warn">{t(event.details.severity)}</Chip>}
-              {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{t(type.replace(/_/g, ' '))}</Chip>)}
-            </div>
-            {(event.original_text || event.masked_text) && <p style={{ overflowWrap: 'anywhere' }}>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
-          </article>
-        ))}
-    </div>
-  );
+    const [saved] = await db.from(table).update({ status: 'ok' }, { eq: { id: item.id, status: 'held' } });
+    if (!saved) throw new Error(t('The message changed. Refresh and try again.'));
+    await audit(me, 'approve_held', item.id);
+    heldQueue.reload();
+  });
+  const dismiss = (report) => perform(async () => {
+    if (!canDismissReport) return;
+    const [removed] = await db.from('reports').delete({ eq: { id: report.id } });
+    if (!removed) throw new Error(t('Could not dismiss this report. Refresh and try again.'));
+    await reloadReports();
+  });
+  const remove = (table, item, report) => perform(async () => {
+    if (!canDeleteMessage(item) || !await confirm('Delete message?', 'This removes the message from Community.', 'Delete message')) return;
+    const [removed] = await db.from(table).delete({ eq: { id: item.id } });
+    if (!removed) throw new Error(t('Could not delete this message. Refresh and try again.'));
+    await audit(me, 'delete_held', item.id);
+    heldQueue.reload();
+    if (report) {
+      // A legacy report might already be removed by the message foreign key.
+      try { if (canDismissReport) await db.from('reports').delete({ eq: { id: report.id } }); }
+      finally { await reloadReports(); }
+    }
+  });
+  const visibleRows = view === 'reported' ? reports : view === 'held' ? heldQueue.rows : events;
+  const loadError = view === 'reported' ? reportsError : view === 'held' ? heldQueue.failed : eventsError;
+  const retry = view === 'reported' ? reloadReports : view === 'held' ? heldQueue.reload : reloadEvents;
+  return <section className="admin-service-queue stack">{confirmation}
+    <h1>{t('Flagged chat')}</h1>
+    <QueueFilters label="Moderation queue" selected={view} onChange={next => { setView(next); setError(''); }}
+      options={[[ 'reported', 'Reported', reports?.length ], [ 'held', 'Held', heldQueue.rows?.length ], [ 'blocked', 'Blocked', events?.length ]]} />
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {loadError && <div className="field-error" role="alert">{t('Some Community records could not be loaded.')} <button type="button" className="btn small" onClick={retry}>{t('Retry')}</button></div>}
+    {view === 'reported' && messagesError && <p className="small muted" role="status">{t('Original messages are unavailable. Saved report text is shown where available.')}</p>}
+    {!visibleRows && !loadError ? <Spinner /> : visibleRows?.length === 0 && !loadError && <Empty>{t(view === 'reported' ? 'No reports.' : view === 'held' ? 'No messages held for review.' : 'No blocked messages.')}</Empty>}
+    {view === 'reported' && reports?.map(report => {
+      const roomTable = report.room_id && COMMUNITY_TABLES[report.room_id]?.messages;
+      const message = roomTable && report.message_id
+        ? { id: report.message_id, author_id: report.author_id, body: report.message_body, created_at: report.message_created_at }
+        : allMsgs?.find(item => item.id === report.message_id);
+      return <article key={report.id} className="admin-service-card admin-moderation-card">
+        <header className="admin-service-heading">
+          <div><h2 data-no-translate>{who(owners, message?.author_id || report.author_id)}</h2><RequestTimestamp value={report.created_at} label="Reported" /></div>
+          <Chip kind="warn">{t(report.reason === 'blocked_word_feedback' ? 'Blocked word' : 'Reported')}</Chip>
+        </header>
+        <div className="admin-service-body">
+          <p className="admin-moderation-message" data-no-translate>{message?.body || report.message_body || t('(message deleted)')}</p>
+          <dl className="admin-service-fields">
+            <div><dt>{t('Reported by')}</dt><dd data-no-translate>{who(owners, report.reporter_id)}</dd></div>
+            {message?.created_at && <div><dt>{t('Original message')}</dt><dd><RequestTimestamp value={message.created_at} label="Posted" /></dd></div>}
+            {report.reason && report.reason !== 'blocked_word_feedback' && <div><dt>{t('Reason')}</dt><dd data-no-translate>{report.reason}</dd></div>}
+          </dl>
+        </div>
+        {(canDismissReport || canDeleteMessage(message)) && <footer className="admin-service-actions">
+          {canDismissReport && <button type="button" className="btn" disabled={busyAction} onClick={() => dismiss(report)}>{t('Dismiss report')}</button>}
+          {canDeleteMessage(message) && <button type="button" className="btn danger" disabled={busyAction} onClick={() => remove(roomTable || 'messages', message, report)}>{t('Delete message')}</button>}
+        </footer>}
+      </article>;
+    })}
+    {view === 'held' && heldQueue.rows?.map(item => <article key={item.table + ':' + item.id} className="admin-service-card admin-moderation-card">
+      <header className="admin-service-heading"><div><h2 data-no-translate>{item.title || who(owners, item.author_id)}</h2>
+        {item.title && <p className="muted" data-no-translate>{who(owners, item.author_id)}</p>}
+        <RequestTimestamp value={item.created_at} label="Posted" /></div><Chip kind="warn">{t('Held for review')}</Chip></header>
+      <div className="admin-service-body"><p className="admin-moderation-message" data-no-translate>{item.body}</p></div>
+      <footer className="admin-service-actions">
+        <button type="button" className="btn primary" disabled={busyAction} onClick={() => approve(item.table, item)}>{t('Approve')}</button>
+        {canDeleteMessage(item) && <button type="button" className="btn danger" disabled={busyAction} onClick={() => remove(item.table, item)}>{t('Delete message')}</button>}
+      </footer>
+    </article>)}
+    {view === 'blocked' && events?.map(event => <article key={event.id} className="admin-service-card admin-moderation-card">
+      <header className="admin-service-heading"><div><h2 data-no-translate>{who(owners, event.author_id)}</h2><RequestTimestamp value={event.created_at} label="Blocked" /></div>
+        <Chip kind="bad">{t('Blocked')}</Chip></header>
+      <div className="admin-service-body">
+        <div className="admin-service-badges">
+          {event.details?.severity && <Chip kind="warn">{t(event.details.severity)}</Chip>}
+          {(event.details?.types || [event.category || 'other']).map(type => <Chip key={type}>{t(type.replace(/_/g, ' '))}</Chip>)}
+        </div>
+        {(event.original_text || event.masked_text) && <p className="admin-moderation-message" data-no-translate>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
+      </div>
+    </article>)}
+  </section>;
 }
 
 // ------------------------------------------------------------------ flagged photos
@@ -1115,12 +1040,12 @@ export function Orders({ me }) {
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
   const [adding, setAdding] = useState(false);
-  const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path, advice_original_name: file.name }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.'); };
+  const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path, advice_original_name: file.name }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.', 'order_update', o.id); };
   const upd = async (o, patch) => {
     const [updated] = await db.from('orders').update(patch, { eq: { id: o.id } });
     if (!updated) return;
-    if (updated.order_status !== o.order_status) notify(o.owner_id, `Your order is now ${updated.order_status.replace(/_/g, ' ')}.`);
-    if (updated.payment_status !== o.payment_status) notify(o.owner_id, `Your order payment is now ${updated.payment_status}.`);
+    if (updated.order_status !== o.order_status) notify(o.owner_id, `Your order is now ${updated.order_status.replace(/_/g, ' ')}.`, 'order_update', o.id);
+    if (updated.payment_status !== o.payment_status) notify(o.owner_id, `Your order payment is now ${updated.payment_status}.`, 'order_update', o.id);
   };
   if (!rows) return <Spinner />;
   return (
