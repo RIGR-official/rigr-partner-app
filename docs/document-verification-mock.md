@@ -12,7 +12,23 @@ The real services remain the default. This mode replaces external document-servi
 | server/_vendorVerification.js | Existing cross-document matching, GST ordering/cache, consent, duplicate checks, retries, rejection and staff-review workflow remain. A valid manual-review scenario injects a review disposition only after existing checks pass. |
 | Database decision/staff functions | Existing SQL approvals remain; additional table triggers enforce permanent simulation quarantine across direct updates and approval functions. |
 
-Machine ownership uploads do not currently call an extraction/registry API. Their upload/review behavior is unchanged. Current registration categories pan, gst, cheque, address and personal_id are supported. Legacy authority/declaration fixtures also exist; their paused requirements are not re-enabled. Address fixtures support electricity bill, rent agreement and MSME; applicant ID supports personal PAN or masked Aadhaar. OTP, translation, moderation, Supabase storage and authentication are NOT mocked. They may still have their own network costs.
+Machine ownership uploads do not currently call an extraction/registry API. Their upload/review behavior is unchanged. Current registration categories pan, gst, cheque, address and personal_id are supported. Legacy authority/declaration fixtures also exist; their paused requirements are not re-enabled. Address fixtures support electricity bill, rent agreement and MSME; applicant ID supports personal PAN or masked Aadhaar. Supabase storage, authentication, and OTP validation use the real QA services. The local QA launcher captures WhatsApp OTP delivery in its inbox. Translation and moderation are outside the document mock.
+
+## Prepare an empty QA project
+
+Restore the RIGR schema and its Storage access policies using a schema-only export or an already validated setup for the current branch. Keep production application rows, Auth users, and stored files out of QA. The schema-only export does not create bucket records or seed data.
+
+In the **QA** SQL Editor, create these private buckets if they are missing:
+
+```sql
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('owner-docs', 'owner-docs', false, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+  ('machine-photos', 'machine-photos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+on conflict (id) do nothing;
+```
+
+Verify both buckets are private and that the restored Storage policies permit the expected vendor uploads. Run [supabase/seed_nicknames.sql](../supabase/seed_nicknames.sql) in QA to populate username offers. Then use the migration and isolation marker steps below and start the local QA launcher. The normal Register flow creates a fresh synthetic Auth user and vendor profile when the QA code is verified.
 
 ## Safe setup
 
