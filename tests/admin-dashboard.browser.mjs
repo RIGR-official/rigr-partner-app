@@ -13,7 +13,7 @@ const mode=new URLSearchParams(location.search).get('case')||'normal';
 const names=['Sharma Equipments','Northline Rentals','Metro Infra','Pioneer Machines','Eastern Equipment','Western Plant Hire','City Crane Services','Capital Earthmovers'];
 const types=['proprietor','partnership','company','llp'];
 const profiles=names.map((business_name,i)=>({id:'owner-'+i,business_name,city:['Gurugram','Delhi','Jaipur','Noida'][i%4],business_type:types[i%4],representative_role:'principal',representative_name:'Sample Applicant',status:'pending',role:'owner',created_by:[0,4].includes(i)?null:'staff',pan:i===6?'invalid':i%4===0?'AABPS1234F':i%4===2?'AAACN1234F':'AAAFN1234F',gstin:i===5?'INVALIDGST':'',alias_id:'alias-'+i,created_at:'2026-12-25T09:00:00Z'}));
-const docs=profiles.flatMap((owner,i)=>['pan','cheque',...(i===2?[]:['address']),...(i===5?['gst']:[])].map(kind=>({id:owner.id+'-'+kind,owner_id:owner.id,kind,path:owner.id+'/'+kind+'.pdf'})));
+const docs=profiles.flatMap((owner,i)=>['pan','cheque',...(i%4===0?[]:['personal_id']),...(i===2?[]:['address']),...(i===5?['gst']:[])].map(kind=>({id:owner.id+'-'+kind,owner_id:owner.id,kind,path:owner.id+'/'+kind+'.pdf'})));
 const model='gpt-5.4-mini:upright-pages-v1:registration-v3';
 const extractions=docs.map(doc=>({document_id:doc.id,owner_id:doc.owner_id,source_path:doc.path,model,content_hash:'hash-'+doc.id,cache_hit:true,
  extracted:{document_type:doc.kind==='pan'?'pan':doc.kind==='cheque'?'bank':doc.kind==='gst'?'gst':'electricity_bill',readable:true,holder_name:'Sample Applicant',business_name:doc.kind==='cheque'?'Sharma Equipments':null,pan:doc.kind==='pan'?'AABPS1234F':null,gstin:null,ifsc:doc.kind==='cheque'?'HDFC0000341':null,account_number:doc.kind==='cheque'?'1234567890123456':null,address:doc.kind==='address'?'Sample Street, Gurugram':null,uncertain_fields:[],visual_issues:[]},checks:{issues:doc.id==='owner-0-address'?['document_type_mismatch']:[],identityVerified:false,fieldsConsistent:doc.id!=='owner-0-address'}}));
@@ -425,5 +425,28 @@ try{
  await page.locator('article[data-notification-ref="request-parking0"].notification-highlight').waitFor();
  assert.equal(await page.locator('article[data-notification-ref="request-parking1"].notification-highlight').count(),0);
  checks.push('Staff parking notification opens the Parking queue and highlights only the referenced request');
+
+ // Integration with main's applicant identity and background-draft safeguards.
+ for(const id of [1,2,3]) for(const gst of [false,true]){
+  await open();
+  await page.evaluate(({id,gst})=>{const owner=fixture.tables.profiles[id];owner.gstin='';
+   fixture.tables.kyc_documents=fixture.tables.kyc_documents.filter(d=>!(d.owner_id===owner.id&&['personal_id','gst'].includes(d.kind)));
+   for(const kind of ['address',...(gst?['gst']:[])])if(!fixture.tables.kyc_documents.some(d=>d.owner_id===owner.id&&d.kind===kind))fixture.tables.kyc_documents.push({id:owner.id+'-'+kind,owner_id:owner.id,kind,path:owner.id+'/'+kind+'.pdf'});
+   window.emit();
+  },{id,gst});
+  await row(id).getByText('Document missing',{exact:true}).waitFor();await review(id);
+  await page.locator('[data-review-document="personal_id"]').getByText('Not uploaded',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).isDisabled(),true);
+  await page.evaluate(id=>{fixture.tables.kyc_documents.push({id:'restored-id',owner_id:'owner-'+id,kind:'personal_id',path:'owner-'+id+'/applicant.pdf'});window.emit();},id);
+  await page.waitForFunction(()=>!document.querySelector('.owner-review-decision button')?.disabled);
+ }
+ checks.push('Partnership, LLP and company reviews require the applicant identity file in GST and non-GST flows, and refresh approval eligibility after it is restored');
+ await open();await page.evaluate(()=>{
+  fixture.tables.equipment_photos=[{id:'unsubmitted-photo',equipment_id:'machine-0',path:'private-draft.png',is_draft:true}];
+  fixture.tables.equipment_proofs=[{id:'unsubmitted-proof',equipment_id:'machine-0',kind:'rc',path:'private-draft.pdf',is_draft:true}];window.emit();
+ });await queue('Machine Requests').click();await machineRow(0).getByRole('button',{name:/^Review /}).click();
+ await page.getByText('No photos uploaded.',{exact:true}).waitFor();await page.getByText('No ownership documents uploaded.',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>fixture.calls.some(c=>c.name==='doc-url'&&c.args.path.includes('private-draft'))),false);
+ checks.push('Vendor background-draft photos and proofs stay out of admin review until explicitly submitted');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,dialogsHandled:dialogs.length,screenshots:out},null,2));
 }finally{await browser.close();}

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { db } from '../../lib/db.js';
 import { t, useLang } from '../../lib/i18n.js';
 
-export const OWNER_DOCUMENT_LABELS = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof', authority: 'Signing authority proof' };
+export const OWNER_DOCUMENT_LABELS = { personal_id: 'Applicant’s PAN or masked Aadhaar', declaration: 'Legacy signed declaration', pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof', authority: 'Signing authority proof' };
 export function OwnerReviewIcon({ kind = 'document' }) {
   const paths = {
     document: 'M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h6',

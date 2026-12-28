@@ -1,3 +1,4 @@
+import { applicantFixture } from './fixtures/applicantDocuments.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkVendorRegistration } from '../server/_vendorVerification.js';
@@ -21,10 +22,11 @@ for (const type of ['proprietor','company','llp','partnership']) {
           authority_basis:'authorization_letter',authorized_representatives:['Test Applicant'],valid_until:null},
       };
       const kinds=['pan','cheque',gst?'gst':'address',...(type==='proprietor'?[]:['authority'])];
-      const docs=kinds.map(kind=>({id:kind,path:'fixture/'+kind,kind}));
-      const rows=docs.map(doc=>({document_id:doc.id,source_path:doc.path,
-        extracted:{readable:true,visual_issues:[],uncertain_fields:[],...fields[doc.kind]}}));
-      const lookup={gstLookup:async()=>({status:'active',legalName:holder,tradeName:'Example Services'})};
+      const applicant=applicantFixture(profile);
+      const docs=kinds.map(kind=>({id:kind,path:'fixture/'+kind,kind})).concat(applicant.docs);
+      const rows=docs.filter(doc=>!['personal_id','declaration'].includes(doc.kind)).map(doc=>({document_id:doc.id,source_path:doc.path,
+        extracted:{readable:true,visual_issues:[],uncertain_fields:[],...fields[doc.kind]}})).concat(applicant.rows);
+      const lookup={identityDeclaration:true,gstLookup:async()=>({status:'active',legalName:holder,tradeName:'Example Services'})};
       const result=await checkVendorRegistration(profile,docs,rows,lookup);
       assert.equal(result.decision,'approve',JSON.stringify(result.reasons));
       assert.equal(result.report.automaticDecision,true);

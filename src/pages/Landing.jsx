@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { t, useLang } from '../lib/i18n.js';
 import { Brand, DemoFlag, PolicyFooter, InstallBanner } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
 // The logged-out teaser. It proves the app is alive and useful but never shows real owner data.
 // Locked areas are plain placeholders (not blurred real data), and every number shown is a real figure.
@@ -40,32 +41,32 @@ export default function Landing() {
 
   const features = [
     {
-      num: '01',
+      icon: 'equipment',
       title: 'Continuous Rentals',
       desc: "Don't let your machine be idle",
     },
     {
-      num: '02',
+      icon: 'payment',
       title: 'Timely Payments',
       desc: 'Worry free timely payments',
     },
     {
-      num: '03',
+      icon: 'parking',
       title: 'Free Parking',
       desc: 'Parking issues resolved forever',
     },
     {
-      num: '04',
+      icon: 'operator',
       title: 'Operator Support',
       desc: 'Access our operator network',
     },
     {
-      num: '05',
+      icon: 'service',
       title: 'Free Service Engineer',
       desc: 'Fast and reliable Technical support',
     },
     {
-      num: '06',
+      icon: 'community',
       title: 'Community Support',
       desc: 'Interact with industry veterans like yourself',
     },
@@ -124,12 +125,12 @@ export default function Landing() {
           </div>
           <div className="lp-feature-grid">
             {features.map((f) => (
-              <article key={f.num} className="lp-feature-card">
-                <div className="lp-feature-top">
-                  <span className="lp-feature-num">{f.num}</span>
+              <article key={f.icon} className="lp-feature-card">
+                <FeatureIcon name={f.icon} lazy />
+                <div className="lp-feature-copy">
                   <h3>{f.title}</h3>
+                  <p className="small muted">{f.desc}</p>
                 </div>
-                <p className="small muted" style={{ margin: 0 }}>{f.desc}</p>
               </article>
             ))}
           </div>

@@ -4,61 +4,32 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, FN } from './config.js';
 import { adminPasswordRecovery } from './adminPasswordRecovery.js';
 import { isStandalone } from './install.js';
 
-// Installed apps keep their session across launches in a separate storage namespace.
-export const trustedNow = () => false;
-const tabId = () => {
-  const key = 'rigr_browser_tab_id';
-  try {
-    let id = window.sessionStorage.getItem(key);
-    if (!id) { id = crypto.randomUUID(); window.sessionStorage.setItem(key, id); }
-    return id;
-  } catch { return 'memory-tab'; }
-};
-const sessionStorageTarget = () => isStandalone() ? window.localStorage : window.sessionStorage;
-const sessionKey = (key) => isStandalone() ? `rigr-installed:${key}` : `rigr-browser:${tabId()}:${key}`;
-const sessionMaxAge = () => isStandalone() ? 10 * 365 * 86400 : 3 * 86400;
-const cookieName = (key, index = '') => `rigr_auth_${encodeURIComponent(sessionKey(key))}${index}`;
-const cookieMetaName = (key) => cookieName(key, '_count');
-const readCookie = (name) => document.cookie.split('; ').find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) || null;
-const cookieStorage = {
-  getItem: (key) => {
-    const first = readCookie(cookieMetaName(key));
-    if (first) {
-      const count = Number(first);
-      const value = Array.from({ length: Number.isInteger(count) && count > 0 ? count : 1 }, (_, index) => readCookie(cookieName(key, index ? String(index) : '')) || '').join('');
-      try { return decodeURIComponent(value); } catch { return null; }
-    }
-    // Migrate an existing tab or installed-app session into the cookie once.
-    try { return sessionStorageTarget().getItem(sessionKey(key)); } catch { return null; }
-  },
-  setItem: (key, value) => {
-    const encoded = encodeURIComponent(value);
-    const chunkSize = 3000;
-    const chunks = Array.from({ length: Math.ceil(encoded.length / chunkSize) }, (_, index) => encoded.slice(index * chunkSize, (index + 1) * chunkSize));
-    const secure = location.protocol === 'https:' ? '; Secure' : '';
-    const maxAge = sessionMaxAge();
-    document.cookie = `${cookieMetaName(key)}=${chunks.length}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`;
-    chunks.forEach((chunk, index) => { document.cookie = `${cookieName(key, index ? String(index) : '')}=${chunk}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`; });
-    try { sessionStorageTarget().removeItem(sessionKey(key)); } catch { /* optional legacy storage */ }
-  },
-  removeItem: (key) => {
-    const first = readCookie(cookieMetaName(key));
-    const count = Number(first);
-    const total = Number.isInteger(count) && count > 0 ? count : 1;
-    document.cookie = `${cookieMetaName(key)}=; Max-Age=0; Path=/; SameSite=Lax`;
-    for (let index = 0; index < total; index += 1) {
-      const suffix = index ? String(index) : '';
-      document.cookie = `${cookieName(key, suffix)}=; Max-Age=0; Path=/; SameSite=Lax`;
-    }
-    try { sessionStorageTarget().removeItem(sessionKey(key)); } catch { /* optional legacy storage */ }
-  },
-};
+import { createSessionStorage } from './sessionStorage.js';
+import { sessionRequest } from './sessionRecovery.js';
 
+export const trustedNow = () => false;
+const installedClient = isStandalone();
+const legacyStorageKey = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
+const storageKey = legacyStorageKey + (installedClient ? '-installed' : '-browser');
+const authStorage = typeof window !== 'undefined' ? createSessionStorage({ installed: installedClient, storageKey, legacyStorageKey }) : undefined;
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true, storage: typeof window !== 'undefined' ? cookieStorage : undefined },
+  auth: { persistSession: true, autoRefreshToken: true, storageKey,
+    storage: authStorage },
 });
 
-const unwrap = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+function clearLocalLogin() {
+  let token = null;
+  try { token = JSON.parse(authStorage?.getItem(storageKey) || 'null')?.access_token; } catch { /* Local cleanup still works if storage is unavailable. */ }
+  authStorage?.removeItem(storageKey);
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('rigr:local-signout', { detail: storageKey }));
+  return token;
+}
+
+function revokeLogin(token, scope) {
+  if (token) void sessionRequest(() => sb.auth.admin.signOut(token, scope)).catch(() => {});
+}
+
+const unwrap = ({ data, error, status }) => { if (error) throw Object.assign(new Error(error.message), { code: error.code, status: error.status ?? status }); return data; };
 
 function table(name) {
   const filt = (q, { eq, neq } = {}) => {
@@ -92,7 +63,8 @@ function table(name) {
 }
 
 async function authHeader() {
-  const { data } = await sb.auth.getSession();
+  const { data, error } = await sb.auth.getSession();
+  if (error) throw error;
   return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
 }
 
@@ -125,18 +97,14 @@ async function callFn(name, body) {
 }
 
 async function registerSessionClient() {
-  const res = await fetch(`${FN}/session-policy`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(await authHeader()),
-      'X-Rigr-Client': isStandalone() ? 'installed' : 'browser',
-    },
-  });
+  const res = await sessionRequest(async signal => fetch(`${FN}/session-policy`, {
+    signal, method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(await authHeader()), 'X-Rigr-Client': installedClient ? 'installed' : 'browser' },
+  }));
   const raw = await res.text();
-  const json = raw ? JSON.parse(raw) : null;
-  if (!res.ok) throw Object.assign(new Error(json?.error || 'Could not verify your session.'), { code: json?.code });
+  let json;
+  try { json = raw ? JSON.parse(raw) : null; } catch { throw Object.assign(new Error('Session verification is temporarily unavailable.'), { status: res.status >= 500 ? res.status : 503 }); }
+  if (!res.ok) throw Object.assign(new Error(json?.error || 'Could not verify your session.'), { code: json?.code, status: res.status });
   return json;
 }
 
@@ -157,19 +125,28 @@ function ensureChannel(tableName) {
 export const supa = {
   mode: 'supabase',
   auth: {
-    async getSession() { const { data } = await sb.auth.getSession(); return data.session; },
+    async getSession() { const { data, error } = await sb.auth.getSession(); if (error) throw error; return data.session; },
     async registerSessionClient() { return registerSessionClient(); },
     async sessionDeadline() {
-      const { data, error } = await sb.rpc('rigr_current_session_deadline');
+      const { data, error, status } = await sessionRequest(signal => sb.rpc('rigr_current_session_deadline').abortSignal(signal));
       if (error?.code === 'PT401') return null;
-      if (error) throw error;
+      if (error) throw Object.assign(error, { status: error.status ?? status });
       return data;
     },
     async expireSession() {
-      await (await import('./push.js')).disablePhonePush().catch(() => {});
-      unwrap(await sb.auth.signOut({ scope: 'local' }));
+      const token = clearLocalLogin();
+      revokeLogin(token, 'local');
+      void import('./push.js').then(module => module.disablePhonePush()).catch(() => {});
+      await sb.auth.signOut({ scope: 'local' });
     },
-    onChange(cb) { const { data } = sb.auth.onAuthStateChange((event, s) => cb(s, event)); return () => data.subscription.unsubscribe(); },
+    onChange(cb) {
+      const { data } = sb.auth.onAuthStateChange((event, s) => cb(s, event));
+      const onLocalLogout = event => { if (event.detail === storageKey) cb(null, 'SIGNED_OUT'); };
+      const onStorage = event => { if (event.key === (installedClient ? 'rigr-installed:' : 'rigr-browser:') + storageKey + ':migrated' && event.newValue === 'out') cb(null, 'SIGNED_OUT'); };
+      window.addEventListener('rigr:local-signout', onLocalLogout);
+      window.addEventListener('storage', onStorage);
+      return () => { data.subscription.unsubscribe(); window.removeEventListener('rigr:local-signout', onLocalLogout); window.removeEventListener('storage', onStorage); };
+    },
     async sendOtp(mobile) { return callFn('send-otp', { mobile }); },
     async verifyOtp(mobile, code, { join = false } = {}) {
       try { localStorage.removeItem(STAFF_KEY); localStorage.removeItem(TRUST_KEY); } catch { /* ignore */ }
@@ -296,7 +273,7 @@ export const supa = {
       unwrap(await sb.auth.mfa.verify({ factorId: id, challengeId: ch.id, code }));
       return true;
     },
-    async signOut() { await (await import('./push.js')).disablePhonePush().catch(() => {}); try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut(); },
+    async signOut() { const token = clearLocalLogin(); revokeLogin(token, 'global'); void import('./push.js').then(module => module.disablePhonePush()).catch(() => {}); try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut({ scope: 'local' }); },
     async signOutEverywhere() { await (await import('./push.js')).disablePhonePush().catch(() => {}); try { localStorage.removeItem(TRUST_KEY); localStorage.removeItem(STAFF_KEY); } catch { /* ignore */ } await sb.auth.signOut({ scope: 'global' }); },
   },
   from: table,

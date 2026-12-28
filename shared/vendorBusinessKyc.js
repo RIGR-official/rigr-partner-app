@@ -23,3 +23,11 @@ export function checkBusinessKyc({ business_type, representative_role, represent
   }
   return '';
 }
+
+// Self-service registration accepts the principal role shown for each business.
+// Keep the general KYC checker compatible with already-saved staff/legacy records.
+export function checkRegistrationApplicant(values) {
+  if (!Object.hasOwn(businessKyc, values.business_type)) return 'Select your business type.';
+  if (values.representative_role !== 'principal') return 'Select your role in the business.';
+  return checkBusinessKyc(values);
+}

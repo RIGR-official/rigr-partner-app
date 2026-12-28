@@ -23,14 +23,14 @@ export default function OwnerApprovalList({ owners, documents, documentsError, s
     <div role="rowgroup" className="owner-table-body">{matches.map(owner => {
       const mine = documents?.filter(doc => doc.owner_id === owner.id) || [];
       const kinds = new Set(mine.map(doc => doc.kind));
-      const required = requiredRegistrationDocuments(Boolean(owner.gstin?.trim()) || kinds.has('gst'), requiresRepresentativeProof(owner.business_type, owner.representative_role));
+      const required = requiredRegistrationDocuments(Boolean(owner.gstin?.trim()) || kinds.has('gst'), requiresRepresentativeProof(owner.business_type, owner.representative_role), owner.business_type);
       const missing = required.some(kind => !kinds.has(kind));
       // A failed or potentially truncated response is not evidence of a missing file.
       const unknown = !!documentsError || documents?.length >= 1000;
       const loading = documents === null && !documentsError;
       const status = loading ? 'Loading documents…' : unknown ? 'Check documents' : missing ? 'Document missing' : 'Pending review';
       const type = t(TYPE_LABELS[owner.business_type] || 'Not provided');
-      const uploaded = [...kinds].filter(kind => ['pan', 'gst', 'cheque', 'address', 'authority'].includes(kind)).length;
+      const uploaded = [...kinds].filter(kind => ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].includes(kind)).length;
       return <div role="row" key={owner.id} data-notification-ref={owner.id} className={`owner-table-row${highlightedRequest === owner.id ? ' notification-highlight' : ''}`}>
         <div role="cell" className="owner-row-business"><strong data-no-translate>{owner.business_name || t('Name not provided')}</strong>
           <span className="owner-row-mobile-meta" aria-hidden="true"><span data-no-translate>{owner.city || t('Not provided')}</span><span> · {type}</span></span>

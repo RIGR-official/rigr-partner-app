@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkVendorRegistration } from '../server/_vendorVerification.js';
+import { checkVendorRegistration as verifyBusinessRegistration } from '../server/_vendorVerification.js';
 import { gstChecksum } from '../src/lib/validate.js';
 
+// Supply the new required evidence here so these existing tests continue to isolate business checks.
+import { applicantFixture } from './fixtures/applicantDocuments.js';
+const checkVendorRegistration=(profile,documents,rows,options={})=>{const evidence=applicantFixture(profile);return verifyBusinessRegistration(profile,[...documents,...evidence.docs],[...rows,...evidence.rows],{...options,identityDeclaration:true});};
 const pan = 'AAAPR5055K';
 const gstBase = `07${pan}1Z`;
 const gstin = gstBase + gstChecksum(gstBase);
@@ -189,7 +192,7 @@ for (const [business_type, entityPan] of [['company', 'AAACR5055K'], ['llp', 'AA
     assert.equal((await checkVendorRegistration({ ...profile, pan }, [...docs, authority], entityRows, options)).decision, 'incomplete');
     const result = await checkVendorRegistration(profile, [...docs, authority], [...entityRows, authorityRow('Example Services','Authorized Person')], options);
     assert.equal(result.decision, 'approve', result.reasons?.join(' '));
-    assert.equal(result.report.checks.representative, 'not_required');
+    assert.equal(result.report.checks.representative, 'self_declared');
     const individualBank = entityRows.map(row => row.document_id === 'cheque' ? { ...row, extracted: { ...row.extracted, holder_name: 'Authorized Person' } } : row);
     assert.equal((await checkVendorRegistration(profile, [...docs, authority], [...individualBank, authorityRow('Example Services','Authorized Person')], options)).decision, 'reject');
   });

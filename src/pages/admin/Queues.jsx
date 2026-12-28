@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { EquipmentForm } from '../Equipment.jsx';
 import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
+import FeatureIcon from '../../components/FeatureIcon.jsx';
 import MachineMediaViewer from '../../components/admin/MachineMediaViewer.jsx';
 import TechnicianQueue from './TechnicianQueue.jsx';
 import OperatorQueue from './OperatorQueue.jsx';
@@ -363,8 +364,8 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
   const mine = docs || [];
   const businessType = businessKyc[p.business_type];
   const authorityRequired = requiresRepresentativeProof(p.business_type, p.representative_role);
-  const required = requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired);
-  const kinds = ['pan', 'gst', 'cheque', 'address', 'authority'].filter(kind => required.includes(kind) || mine.some(doc => doc.kind === kind) || (kind === 'authority' && authorityRequired));
+  const required = requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired, p.business_type);
+  const kinds = ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].filter(kind => required.includes(kind) || mine.some(doc => doc.kind === kind) || (kind === 'authority' && authorityRequired));
   const canApprove = !!docs && !docsError && pan && !gstError && required.every(kind => mine.some(doc => doc.kind === kind));
   const assignedAlias = alias?.find(item => item.id === p.alias_id)?.alias;
   const noteId = 'owner-review-note-' + p.id;
@@ -424,8 +425,8 @@ const MACHINE_PROOF_NAMES = { rc: 'Registration certificate', insurance: 'Insura
 function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload, onUploadBusy, photoError, proofError, reloadPhotos, reloadProofs }) {
   const [media, setMedia] = useState(null);
   const thumbnailRoot = useRef(null);
-  const ph = (photos || []).filter(p => p.equipment_id === m.id);
-  const machineProofs = (proofs || []).filter(p => p.equipment_id === m.id);
+  const ph = (photos || []).filter(p => p.equipment_id === m.id && !p.is_draft);
+  const machineProofs = (proofs || []).filter(p => p.equipment_id === m.id && !p.is_draft);
   const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex(proof => proof.kind === p.kind) === index) : machineProofs;
   return <article data-notification-ref={m.id} className="machine-review-detail">
     {media && <MachineMediaViewer key={media.gallery ? 'photos' : media.item.id} items={media.gallery ? ph : [media.item]} initialId={media.item.id} gallery={media.gallery} thumbnailRoot={thumbnailRoot} onClose={() => setMedia(null)} />}
@@ -527,7 +528,7 @@ export function Machines({ me, highlightedRequest }) {
   const openReview = (machine, button) => { returnButton.current = button; setSelectedId(machine.id); };
   const closeReview = () => {setSelectedId(''); requestAnimationFrame(() => returnButton.current?.isConnected ? returnButton.current.focus() : document.getElementById('machine-search')?.focus());};
   const list = machines => <div className="machine-request-list">{machines.map(machine => {
-    const photo = (photos || []).find(p => p.equipment_id === machine.id);
+    const photo = (photos || []).find(p => p.equipment_id === machine.id && !p.is_draft);
     return <article key={machine.id} className="machine-request-row" data-notification-ref={machine.id}>
       <div className="machine-request-thumb">{photo ? <Img path={photo.path} /> : <OwnerReviewIcon kind="document" />}</div>
       <div className="machine-request-summary"><h3 data-no-translate>{machine.make_model}</h3><p data-no-translate>{owners.get(machine.owner_id)?.business_name || t('Owner')}</p><p data-no-translate>{[machine.city,machine.type].filter(Boolean).join(' · ')}</p><RequestTimestamp value={machine.review_submitted_at || machine.created_at} label={machine.review_submitted_at ? 'Submitted' : 'Machine added'} /><Chip kind={statusKind(machine.status)}>{machine.status === 'pending' ? t('Pending review') : machine.status}</Chip>{machine.status === 'rejected' && <p className="machine-list-note is-rejected"><strong>{t('Rejection reason')}</strong>{' '}<span data-no-translate={Boolean(machine.reject_reason || machine.review_note)}>{machine.reject_reason || machine.review_note || t('No reason recorded.')}</span></p>}{machine.status !== 'rejected' && machine.review_note && <p className="machine-list-note">{t('Review reason:')} <span data-no-translate>{machine.review_note}</span></p>}</div>
@@ -591,14 +592,14 @@ function AddMachine({ me, onClose, onAdded }) {
         onCancel={onClose}
         onSubmitting={setSubmitting}
         onAdded={onAdded}
-        renderOwnerPicker={(ownerId, onSelect) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} />}
+        renderOwnerPicker={(ownerId, onSelect, triggerValidation) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} triggerValidation={triggerValidation} />}
         onDraftCreated={(machine) => audit(me, 'admin_add_machine', machine.id)}
       />
     </Sheet>
   );
 }
 
-function AssignedVendorPicker({ ownerId, onSelect }) {
+function AssignedVendorPicker({ ownerId, onSelect, triggerValidation }) {
   const [ownerSearch, setOwnerSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef(null);
@@ -648,6 +649,7 @@ function AssignedVendorPicker({ ownerId, onSelect }) {
     }}>
       <label htmlFor="ao">Assign to vendor</label>
       <button id="ao" ref={triggerRef} type="button" className="machine-owner-trigger" aria-expanded={pickerOpen}
+        {...triggerValidation}
         onClick={() => { setOwnerSearch(''); setPickerOpen(!pickerOpen); }}>
         <span>{selectedVendor ? `@${selectedVendor.username}` : 'Select a vendor'}</span>
         <svg className={pickerOpen ? 'machine-owner-chevron is-open' : 'machine-owner-chevron'} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -734,7 +736,7 @@ function MachinePhotoEvidence({ equipmentId }) {
     return () => observer.disconnect();
   }, []);
   const { rows, error, reload } = useRows('equipment_photos', { eq: { equipment_id: equipmentId } }, [], visible);
-  const images = rows?.filter(photo => photo.equipment_id === equipmentId && photo.path) || [];
+  const images = rows?.filter(photo => photo.equipment_id === equipmentId && !photo.is_draft && photo.path) || [];
   return <section className="admin-service-media" aria-label={t('Machine photos')} ref={sectionRef}>
     <h4>{t('Machine photos')}</h4>
     {error ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reload}>{t('Retry')}</button></p> : !rows ? <p className="small muted" role="status">{t('Loading photos…')}</p> : images.length ?
@@ -988,7 +990,7 @@ export function Photos({ me }) {
   const owners = useOwners();
   if (!rows) return <Spinner />;
   return (
-    <div className="stack"><h1>Flagged photos</h1>
+    <div className="stack"><h1 className="feature-heading"><FeatureIcon name="equipment" compact />Flagged photos</h1>
       <p className="small muted">Photos that may show a phone number or contact details. Nude or abusive images are rejected automatically and never appear here.</p>
       {rows.length === 0 ? <Empty /> : rows.map((p) => { const m = machines?.find((x) => x.id === p.equipment_id); return (
         <article key={p.id} className="card stack"><div className="small muted">{m?.make_model} · {who(owners, m?.owner_id)} · {p.flag_reason}</div><div className="photo-grid"><div className="photo"><Img path={p.path} /></div></div>
@@ -1022,7 +1024,7 @@ export function Expert({ me }) {
   };
   if (!threads || !msgs) return <Spinner />;
   return (
-    <div className="stack"><div className="row between"><h1>Expert questions</h1>{me.role !== 'expert' && <button className="btn" onClick={newDay}>Start today's thread</button>}</div>
+    <div className="stack"><div className="row between wrap-r"><h1 className="feature-heading"><FeatureIcon name="service" compact />Expert questions</h1>{me.role !== 'expert' && <button className="btn" onClick={newDay}>Start today's thread</button>}</div>
       <p className="small muted">Your replies show a “RIGR Expert” badge. Rates and contact details are still blocked.</p>
       {err && <div className="field-error">{err}</div>}
       {open.length === 0 ? <Empty>No unanswered questions.</Empty> : open.map((m) => (
@@ -1049,7 +1051,7 @@ export function Orders({ me }) {
   };
   if (!rows) return <Spinner />;
   return (
-    <div className="stack"><div className="row between"><h1>Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
+    <div className="stack"><div className="row between wrap-r"><h1 className="feature-heading"><FeatureIcon name="payment" compact />Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
       <p className="small muted">Once the ERPNext link is switched on, orders and advices arrive automatically (ERP reference). Until then, add them here.</p>
       {rows.length === 0 ? <Empty>No orders.</Empty> : rows.map((o) => (
         <article key={o.id} className="card stack">
@@ -1154,7 +1156,7 @@ export function Settings({ me, onlyParking = true }) {
         <section className="card stack staff-settings-section"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
           <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
       )}
-      <section className="card stack staff-settings-section"><h2>Parking locations</h2>
+      <section className="card stack staff-settings-section"><h2 className="feature-heading"><FeatureIcon name="parking" compact />Parking locations</h2>
         <ParkingLocationList rows={locs} error={locationError} reload={reloadLocations} />
         <ParkingLocationForm onSaved={() => {
           reloadLocations();
@@ -1163,7 +1165,7 @@ export function Settings({ me, onlyParking = true }) {
         {locationMessage && <div className="alert-ok" role="status">{locationMessage}</div>}
       </section>
       {!onlyParking && me.role === 'super_admin' && (
-        <section className="card stack staff-settings-section"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email, password, and required mobile number.</p>
+        <section className="card stack staff-settings-section"><h2 className="feature-heading"><FeatureIcon name="person" compact />Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email, password, and required mobile number.</p>
           <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
             <div className="grid2">
               <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
@@ -1468,7 +1470,7 @@ export function Users({ me }) {
         <div className="staff-detail-docs">
           <h3>KYC Documents</h3>
           <div className="staff-docs-list">
-            {Object.entries(KYC_LABEL).map(([kind, docLabel]) => {
+            {Object.entries({ ...KYC_LABEL, personal_id: OWNER_DOCUMENT_LABELS.personal_id }).filter(([kind]) => kind !== 'personal_id' || userDocs.some(doc => doc.kind === kind)).map(([kind, docLabel]) => {
               const doc = userDocs.find((item) => item.kind === kind);
               return (
                 <div key={kind} className="staff-document-row">
