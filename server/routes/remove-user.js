@@ -6,6 +6,7 @@ export async function POST(req) {
   if (req.method !== 'POST') return fail(405, 'Method not allowed');
   try {
     const ctx = await authed(req, { reportBackendErrors: true });
+    if (!ctx) return fail(401, 'Your session has expired. Sign in again before removing a user.');
     if (!isStaffRole(ctx, ['super_admin'])) return fail(403, 'Only Super Admin can remove users.');
     if (!throttle(`remove-user:${ctx.user.id}`, 10, 3600e3)) return fail(429, 'Too many removal requests. Please try again later.');
 

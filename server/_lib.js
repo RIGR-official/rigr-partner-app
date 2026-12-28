@@ -1,3 +1,4 @@
+import { rejectedUserToken, sessionFailureDiagnostic } from './_sessionVerification.js';
 import { notificationPath } from '../shared/notificationPaths.js';
 export { notificationPath };
 // Shared helpers for the server functions. Nothing here runs in the browser.
@@ -43,8 +44,8 @@ export async function verifiedCaller(req, { reportBackendErrors = false, measure
   const sessionId = claims?.session_id;
   if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionId)) return null;
   const { data, error } = await measure('auth_user', () => sbAdmin().auth.getUser(token));
-  if (reportBackendErrors && error && (error.status !== 401 && error.status !== 403 || error.code === 'invalid_api_key')) {
-    console.error('Supabase session lookup failed', { status: error.status, code: error.code });
+  if (reportBackendErrors && error && !rejectedUserToken(error)) {
+    console.error('Supabase session lookup failed', sessionFailureDiagnostic(error, token, env('SUPABASE_SERVICE_ROLE_KEY')));
     throw Object.assign(new Error('The server could not verify your session with Supabase.'), { status: 503 });
   }
   if (error || !data?.user) return null;

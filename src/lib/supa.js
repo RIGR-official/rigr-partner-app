@@ -5,7 +5,7 @@ import { adminPasswordRecovery } from './adminPasswordRecovery.js';
 import { isStandalone } from './install.js';
 
 import { createSessionStorage } from './sessionStorage.js';
-import { sessionRequest } from './sessionRecovery.js';
+import { sessionRequest, freshActionSession } from './sessionRecovery.js';
 
 export const trustedNow = () => false;
 const installedClient = isStandalone();
@@ -62,7 +62,11 @@ function table(name) {
   };
 }
 
-async function authHeader() {
+async function authHeader(fresh = false) {
+  if (fresh) {
+    const session = await freshActionSession(sb.auth);
+    return { Authorization: `Bearer ${session.access_token}` };
+  }
   const { data, error } = await sb.auth.getSession();
   if (error) throw error;
   return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
@@ -72,7 +76,7 @@ async function callFn(name, body) {
   const isPublicRead = name === 'teaser';
   const res = await fetch(`${FN}/${name}`, isPublicRead
     ? { method: 'GET', credentials: 'include' }
-    : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify(body || {}) });
+    : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(await authHeader(name === 'remove-user')) }, body: JSON.stringify(body || {}) });
   const raw = await res.text();
   let json = null;
   try { json = raw ? JSON.parse(raw) : null; } catch { /* A missing API route may return an HTML page. */ }
