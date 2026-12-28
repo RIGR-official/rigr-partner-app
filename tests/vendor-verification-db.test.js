@@ -384,6 +384,7 @@ test('vendor verification records one correction and routes the same application
     await db.exec("create function auth.role() returns text language sql as 'select ''service_role''::text'");
     await db.exec(await readFile(new URL('../supabase/migrations/20261226130000_applicant_identity_declaration.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261226140000_applicant_checkbox_only.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261226160000_document_verification_mock_safety.sql', import.meta.url),'utf8'));
     for(const [index,type] of ['company','llp','partnership'].entries())for(const gst of [true,false]){
       const item=await draft('919400000'+index+(gst?'11':'22'),gst);
       const pan='AAA'+(type==='company'?'C':'F')+'R'+(gst?'6':'7')+index+'55K',base='07'+pan+'1Z',gstin=gst?base+gstChecksum(base):null;
