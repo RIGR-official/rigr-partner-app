@@ -7430,6 +7430,10 @@ h4 {
 .registration-upload-title { grid-column:1; display:flex; align-items:center; gap:.625rem; min-width:0; overflow-wrap:anywhere; }
 .registration-upload-title strong { font-size:var(--text-label); line-height:1.4; }
 .registration-upload-content { grid-column:1 / -1; min-width:0; padding-left:2rem; }
+.registration-gst-pages { display:grid; justify-items:start; gap:.35rem; margin-top:.5rem; }
+.registration-gst-pages ol { display:grid; gap:.25rem; width:100%; margin:.25rem 0; padding:0; list-style:none; }
+.registration-gst-pages li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.25rem .75rem; font-size:var(--text-caption); }
+.registration-gst-pages li .linkbtn { min-height:44px; }
 .registration-upload-state { display:flex; align-items:center; gap:.35rem; font-size:var(--text-caption); }
 .is-uploaded .registration-upload-state { color:#166344; }
 .registration-upload-state svg { width:18px; height:18px; }

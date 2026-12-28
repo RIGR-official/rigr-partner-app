@@ -1,5 +1,6 @@
-export async function prepareRegistrationCameraPhoto(file, maximumBytes) {
-  if (file.size <= maximumBytes && /^image\/(jpeg|png|webp)$/i.test(file.type)) return file;
+export async function prepareRegistrationCameraPhoto(file, maximumBytes, { forceJpeg = false } = {}) {
+  const acceptedImage = forceJpeg ? /^image\/jpeg$/i : /^image\/(jpeg|png|webp)$/i;
+  if (file.size <= maximumBytes && acceptedImage.test(file.type)) return file;
 
   let image;
   try {

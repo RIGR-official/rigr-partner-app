@@ -11,6 +11,7 @@ import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
 import { prepareRegistrationCameraPhoto } from '../lib/registrationCameraPhoto.js';
+import { GST_CERTIFICATE_MIN_PAGES, GST_CERTIFICATE_PAGE_ERROR, requiresMultiPageGst, validateGstCertificate } from '../../shared/gstCertificate.js';
 import FeatureIcon from '../components/FeatureIcon.jsx';
 import RegistrationReview from '../components/RegistrationReview.jsx';
 import RegistrationCorrections from '../components/RegistrationCorrections.jsx';
@@ -173,6 +174,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [wantsGstCertificate, setWantsGstCertificate] = useState(false);
   const [uploading, setUploading] = useState({});
   const uploadsInProgress = useRef(new Set());
+  const checkedGstPaths = useRef(new Set());
   const extractionJobs = useRef(new Map());
   const { refresh: refreshProfile } = useAuth();
   const [checks, setChecks] = useState({});
@@ -317,15 +319,23 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     extractionJobs.current.set(doc.path, job);
     return job;
   };
-  const uploadDocuments = async (kind, selected, fromCamera) => {
+  const uploadDocuments = async (kind, selected, fromCamera, { combineGstPhotos = false } = {}) => {
     if (!ownerId || uploadsInProgress.current.has(kind)) return;
     uploadsInProgress.current.add(kind);
     setUploading(current => ({ ...current, [kind]: true }));
     try {
+      const multiPageGst = kind === 'gst' && requiresMultiPageGst(f.business_type);
+      if (multiPageGst && combineGstPhotos) {
+        if (selected.length !== GST_CERTIFICATE_MIN_PAGES) throw new Error(GST_CERTIFICATE_PAGE_ERROR);
+        const { combineGstCertificatePhotos } = await import('../lib/gstCertificatePhotos.js');
+        selected = [await combineGstCertificatePhotos(selected, MAX_REGISTRATION_DOCUMENT_BYTES)];
+      }
+      if (multiPageGst && selected.length !== 1) throw new Error(GST_CERTIFICATE_PAGE_ERROR);
       const existing = await db.from('kyc_documents').select({ eq: { owner_id: ownerId, kind }, order: ['created_at', false] });
       for (const [index, original] of selected.entries()) {
         const file = fromCamera ? await prepareRegistrationCameraPhoto(original, MAX_REGISTRATION_DOCUMENT_BYTES) : original;
         if (file.size > MAX_REGISTRATION_DOCUMENT_BYTES) throw new Error('File size must be between 1 byte and 1 MB.');
+        if (multiPageGst) await validateGstCertificate(file);
         const upload = await createRegistrationDocumentUpload(ownerId, kind, file);
         const path = await db.upload('owner-docs', upload.path, file, { upsert: false, minimumBytes: 1, contentType: upload.contentType });
         const record = { owner_id: ownerId, kind, path, original_name: file.name };
@@ -333,12 +343,14 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           ? await db.from('kyc_documents').update(record, { eq: { id: existing[index].id, owner_id: ownerId } })
           : await db.from('kyc_documents').insert(record);
         if (!saved?.id) throw new Error('Could not save the document upload.');
+        if (multiPageGst) checkedGstPaths.current.add(saved.path || path);
         setSavedDocuments(current => [...current.filter(doc => doc.id !== saved.id), saved]);
         void startExtraction(saved);
       }
       const obsolete = existing.slice(selected.length);
       await Promise.all(obsolete.map(doc => db.from('kyc_documents').delete({ eq: { id: doc.id, owner_id: ownerId } })));
       if (obsolete.length) setSavedDocuments(current => current.filter(doc => !obsolete.some(old => old.id === doc.id)));
+      return true;
     } catch (err) { setError(t(err.message || 'Could not save the document upload.')); }
     finally {
       uploadsInProgress.current.delete(kind);
@@ -421,6 +433,10 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       const message = err.message || 'Could not submit your application. Please try again.';
       setError(message);
       if (/community name.*available|username.*available/i.test(message)) setStep(3);
+      if (err.code === 'GST_CERTIFICATE_PAGES' || message === GST_CERTIFICATE_PAGE_ERROR) {
+        setStep(2);
+        requestAnimationFrame(() => focusMissingDocument('gst'));
+      }
     } finally { setBusy(false); setProgress(''); onSubmitting(false); setAttentionVersion(value => value + 1); }
   };
   const matchingAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
@@ -438,7 +454,36 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const authorityRequired = requiresRepresentativeProof(f.business_type, f.representative_role);
   const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired, f.business_type).every(hasFile) && !Object.values(uploading).some(Boolean);
   const focusMissingDocument = kind => {const row=document.querySelector('[data-document-kind="'+kind+'"]');const control=row?.querySelector('select:not(:disabled),button.registration-upload-action:not(:disabled)');control?.focus({preventScroll:true});row?.scrollIntoView({block:'center'});};
-  const nextFromDocuments = () => {const missing=requiredRegistrationDocuments(hasGst,authorityRequired,f.business_type).filter(kind=>!hasFile(kind));setDocumentErrors(missing);if(missing.length){requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}setStep(3);};
+  const nextFromDocuments = async () => {
+    if (busy || uploadsInProgress.current.size) return;
+    const missing = requiredRegistrationDocuments(hasGst, authorityRequired, f.business_type).filter(kind => !hasFile(kind));
+    setDocumentErrors(missing);
+    if (missing.length) { requestAnimationFrame(() => focusMissingDocument(missing[0])); return; }
+    const certificate = hasGst && requiresMultiPageGst(f.business_type) && savedDocuments.find(doc => doc.kind === 'gst');
+    if (certificate && !checkedGstPaths.current.has(certificate.path)) {
+      setBusy(true);
+      setError('');
+      try {
+        const url = await db.url('owner-docs', certificate.path);
+        if (!url) throw new Error('Could not open the saved GST certificate.');
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Could not open the saved GST certificate.');
+        await validateGstCertificate(await response.blob());
+        checkedGstPaths.current.add(certificate.path);
+      } catch (error) {
+        setError(t(error.message));
+        requestAnimationFrame(() => focusMissingDocument('gst'));
+        return;
+      } finally { setBusy(false); }
+    }
+    if (requiresApplicantIdentity(f.business_type) && !identityAccepted) {
+      setIdentityError(true);
+      requestAnimationFrame(() => focusRegistrationField('registration-identity-consent'));
+      return;
+    }
+    setError('');
+    setStep(3);
+  };
   return (
     <div className="reg-page">
       <header className="topbar"><Brand /></header>
@@ -466,7 +511,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
               onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />
             <p className="small muted">RIGR uses automated checks to read your documents. See the <Link to="/privacy" target="_blank">Privacy policy</Link>.</p>
-            <div className="row"><button className="btn primary grow" disabled={Object.values(uploading).some(Boolean)} onClick={nextFromDocuments}>Next Page</button></div>
+            <div className="row"><button className="btn primary grow" disabled={busy || Object.values(uploading).some(Boolean)} onClick={nextFromDocuments}>Next Page</button></div>
           </section>
         )}
         {step === 3 && <section className="reg-card stack page-slide registration-username-step">

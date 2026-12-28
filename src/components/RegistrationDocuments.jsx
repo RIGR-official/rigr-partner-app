@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
 import { t, useLang } from '../lib/i18n.js';
 import UploadSourcePicker from './UploadSourcePicker.jsx';
+import { GST_CERTIFICATE_MIN_PAGES, GST_CERTIFICATE_PAGE_ERROR, requiresMultiPageGst } from '../../shared/gstCertificate.js';
 
 const DOCUMENTS = [['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof']];
 const SHORT_NAMES = { pan: 'PAN card', gst: 'GST certificate', cheque: 'Bank proof', address: 'Business address proof', authority: 'Proof of signing authority', personal_id:'Applicant’s PAN or masked Aadhaar' };
@@ -18,6 +19,9 @@ export default function RegistrationDocuments({ hasGst, onToggleGst, onError, sa
   const addressType = selectedAddressType ?? localAddressType;
   const setAddressType = value => { if (selectedAddressType === undefined) setLocalAddressType(value); onAddressTypeChange?.(value); };
   const [fileErrors, setFileErrors] = useState({});
+  const [gstPages, setGstPages] = useState(() => Array(GST_CERTIFICATE_MIN_PAGES).fill(null));
+  const requiresGstPages = hasGst && requiresMultiPageGst(businessType);
+  const gstPhotoCount = gstPages.filter(Boolean).length;
   const requiredKinds = requiredRegistrationDocuments(hasGst, !!authorityProof, businessType);
   const businessDocuments = authorityProof ? [...DOCUMENTS, ['authority', 'Proof of signing authority']] : DOCUMENTS;
   const documents = requiresApplicantIdentity(businessType) ? [...businessDocuments,['personal_id','Applicant’s PAN or masked Aadhaar']] : businessDocuments;
@@ -34,13 +38,28 @@ export default function RegistrationDocuments({ hasGst, onToggleGst, onError, sa
       setFileErrors(current => ({ ...current, [kind]: error }));
       onError(error);
     };
-    const choose = ([file], fromCamera) => {
-      const error = needsType ? 'Select the address-proof type first.' : !file.size || (!fromCamera && file.size > maximumBytes) ? `File size must be between 1 byte and ${maximumBytes / (1024 * 1024)} MB.` : '';
+    const multiPageGst = kind === 'gst' && requiresGstPages;
+    const choose = async (files, fromCamera) => {
+      const [file] = files;
+      if (multiPageGst && files.every(candidate => candidate.type.startsWith('image/'))) {
+        const available = files.length === GST_CERTIFICATE_MIN_PAGES ? GST_CERTIFICATE_MIN_PAGES : GST_CERTIFICATE_MIN_PAGES - gstPhotoCount;
+        if (files.length > available || files.some(candidate => !candidate.size)) return showFileError(t(GST_CERTIFICATE_PAGE_ERROR));
+        setGstPages(current => {
+          if (files.length === GST_CERTIFICATE_MIN_PAGES) return files;
+          let index = 0;
+          return current.map(page => page || files[index++] || null);
+        });
+        showFileError('');
+        return;
+      }
+      const error = needsType ? 'Select the address-proof type first.'
+        : !file.size || (!fromCamera && file.size > maximumBytes) ? `File size must be between 1 byte and ${maximumBytes / (1024 * 1024)} MB.`
+          : multiPageGst && files.length !== 1 ? t(GST_CERTIFICATE_PAGE_ERROR) : '';
       showFileError(error);
-      if (!error) onChoose(kind, [file], fromCamera);
+      if (!error && await onChoose(kind, [file], fromCamera) && multiPageGst) setGstPages(Array(GST_CERTIFICATE_MIN_PAGES).fill(null));
     };
     const uploadControl = <UploadSourcePicker disabled={isBusy || needsType} onFiles={choose}
-      accept="image/jpeg,image/png,image/webp,application/pdf" title="Upload document"
+      accept="image/jpeg,image/png,image/webp,application/pdf" multiple={multiPageGst} title="Upload document"
       triggerClassName="btn small registration-upload-action" triggerLabel={`${t(label)}: ${t(action)}`}
       deviceLabel={`${action} ${label}`} invalid={Boolean(missingKinds.includes(kind) || fileErrors[kind]) || undefined}
       describedBy={fileErrors[kind] ? `${id}-${kind}-error` : missingKinds.includes(kind) ? `${id}-${kind}-missing` : kind === 'address' ? `${id}-address-help` : undefined}>
@@ -55,6 +74,22 @@ export default function RegistrationDocuments({ hasGst, onToggleGst, onError, sa
         {reading && !['Ready for verification','Saved','Uploaded'].includes(reading) && <p className={`registration-reading-state ${warning ? 'needs-attention' : ''}`} role="status">{reading}</p>}
         {kind === 'personal_id' && <p className="registration-upload-help">Upload a self-attested copy, signed by the applicant. For Aadhaar, hide the first eight digits.</p>}
         {kind === 'cheque' && <p className="registration-upload-help">Upload Clear Cancel Cheque</p>}
+        {multiPageGst && <div className="registration-gst-pages">
+          <p className="registration-upload-help">{t(GST_CERTIFICATE_PAGE_ERROR)}</p>
+          <p className="registration-upload-help">{t('Photograph each page in order. You can remove and retake any page before uploading.')}</p>
+          <p className="registration-upload-help" role="status">{t('{count} of 3 page photos added').replace('{count}', gstPhotoCount)}</p>
+          {gstPhotoCount > 0 && <ol aria-label={t('GST page photos')}>
+            {gstPages.map((photo, index) => <li key={index}>
+              <span>{t('Page {number}').replace('{number}', index + 1)}{photo ? ` · ${photo.name}` : ''}</span>
+              {photo && <button type="button" className="linkbtn" disabled={isBusy} aria-label={t('Remove page {number}').replace('{number}', index + 1)}
+                onClick={() => setGstPages(current => current.map((page, i) => i === index ? null : page))}>{t('Remove')}</button>}
+            </li>)}
+          </ol>}
+          {gstPhotoCount === GST_CERTIFICATE_MIN_PAGES && <button type="button" className="btn small" disabled={isBusy} onClick={async () => {
+            showFileError('');
+            if (await onChoose(kind, gstPages, false, { combineGstPhotos: true })) setGstPages(Array(GST_CERTIFICATE_MIN_PAGES).fill(null));
+          }}>{t('Upload 3 GST page photos')}</button>}
+        </div>}
         {kind === 'address' && <p className="sr" id={`${id}-address-help`}>Choose the type, then upload your proof.</p>}
         {kind === 'authority' && <p className="registration-upload-help">{authorityProof}. Combine multiple pages into one PDF.</p>}
         {missingKinds.includes(kind) && <p id={`${id}-${kind}-missing`} className="registration-field-error" role="alert">Upload {SHORT_NAMES[kind].toLowerCase()}.</p>}

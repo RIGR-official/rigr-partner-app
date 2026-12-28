@@ -8,6 +8,8 @@ import { getOrExtractKycDocument } from './_storedKycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
 import { businessNameKey, matchesBankBusiness, matchesBankPerson, comparePerson, inspectBankTitle, compareGstAddress, exactNameKey, matchesProprietorBankTitle } from './_vendorKycMatching.js';
 import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
+import { requiresMultiPageGst, validateGstCertificate } from '../shared/gstCertificate.js';
+import { isSafeStoragePath } from '../shared/storagePaths.js';
 import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../shared/vendorBusinessKyc.js';
 import { normMobile, validGstin, validPan } from '../src/lib/validate.js';
 
@@ -426,6 +428,19 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
   }
   const snapshot = registrationSnapshot(profile, documents);
   if (retryJob && !isDeepStrictEqual(snapshot, retryJob.snapshot)) return { mode: 'changed' };
+  const gstCertificate = requiresMultiPageGst(profile.business_type) && documents.find(doc => doc.kind === 'gst');
+  if (gstCertificate) {
+    if (!isSafeStoragePath(gstCertificate.path, profile.id)) {
+      throw Object.assign(new Error('Could not open the saved GST certificate.'), { status: 400, code: 'GST_CERTIFICATE_PAGES' });
+    }
+    const { data: file, error } = await sb.storage.from('owner-docs').download(gstCertificate.path);
+    if (error || !file) throw Object.assign(new Error('Could not open the saved GST certificate.'), { status: 503 });
+    try {
+      await validateGstCertificate(file);
+    } catch (error) {
+      throw Object.assign(error, { status: 400, code: 'GST_CERTIFICATE_PAGES' });
+    }
+  }
   let extractions = [];
   const recheckRejected = profile.rejection_source !== 'admin' && (canRecheckRejection(profile) || canRecheckBank(profile));
   if (documents.length) {
