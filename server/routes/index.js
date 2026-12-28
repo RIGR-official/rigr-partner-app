@@ -1,3 +1,4 @@
+import * as documentVerificationMode from './document-verification-mode.js';
 import * as createAdmin from './create-admin.js';
 import * as authEmail from './auth-email.js';
 import * as createVendor from './create-vendor.js';
@@ -24,6 +25,7 @@ import * as updateVendor from './update-vendor.js';
 import * as whatsappWebhook from './whatsapp-webhook.js';
 
 export default {
+  'document-verification-mode':documentVerificationMode,
   'auth-email': authEmail,
   'create-admin': createAdmin, 'create-vendor': createVendor, digest, 'doc-url': docUrl, 'edit-message': editMessage,
   'health-alert': healthAlert, moderate, notify, 'notification-worker': notificationWorker,
