@@ -8,6 +8,7 @@ import {createRoot} from 'react-dom/client';
 import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {AuthContext} from './src/lib/authContext.js';
 import EquipmentList from './src/pages/Equipment.jsx';
+import {TabBar} from './src/components/ui.jsx';
 import {db} from './src/lib/db.js';
 import {startTranslator,setLang} from './src/lib/i18n.js';
 const machines=[
@@ -21,7 +22,9 @@ window.fixture={machines,photos,urlRequests:[],selects:[]};window.lang=setLang;
 const watchers=new Set();db.subscribe=(_t,cb)=>{watchers.add(cb);return()=>watchers.delete(cb);};window.refresh=()=>watchers.forEach(cb=>cb());
 db.url=async(_bucket,path)=>{fixture.urlRequests.push(path);return 'https://listing.fixture.invalid/'+path;};
 db.from=table=>({select:async(opts={})=>{fixture.selects.push({table,opts});const rows=table==='equipment'?fixture.machines:table==='equipment_photos'?fixture.photos:[];return rows.filter(r=>Object.entries(opts.eq||{}).every(([k,v])=>Array.isArray(v)?v.includes(r[k]):r[k]===v));}});
-createRoot(document.getElementById('root')).render(<AuthContext.Provider value={{profile:{id:'owner',business_name:'Spintex India',status:'approved',role:'vendor'},isAdmin:false,mfa:null}}><MemoryRouter initialEntries={['/app/equipment']}><div className="shell"><main className="wrap"><Routes><Route path="/app/equipment" element={<EquipmentList/>}/><Route path="/app/equipment/:id" element={<h1>Machine details</h1>}/></Routes></main></div></MemoryRouter></AuthContext.Provider>);startTranslator();
+const root = createRoot(document.getElementById('root'));
+root.render(<AuthContext.Provider value={{profile:{id:'owner',business_name:'Spintex India',status:'approved',role:'vendor'},isAdmin:false,mfa:null}}><MemoryRouter initialEntries={['/app/equipment']}><div className="shell"><main className="wrap"><Routes><Route path="/app/equipment" element={<EquipmentList/>}/><Route path="/app/equipment/:id" element={<h1>Machine details</h1>}/></Routes></main></div></MemoryRouter></AuthContext.Provider>);startTranslator();
+window.showNavigation = () => root.render(<MemoryRouter initialEntries={['/app/equipment']}><TabBar /></MemoryRouter>);
 `},bundle:true,write:false,jsx:'automatic',format:'iife',logOverride:{'duplicate-object-key':'silent'},define:{'import.meta.env':JSON.stringify({VITE_SUPABASE_URL:'https://fixture.invalid',VITE_SUPABASE_ANON_KEY:'fixture'}),'process.env.NODE_ENV':'"production"'}});
 const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':undefined,headless:true});
 const checks=[];
@@ -135,5 +138,17 @@ try {
  checks.push('Realtime photo removal clamps the active slide safely; resizing preserves the current photo');
  await card('b').getByRole('button',{name:/View machine/}).click();await page.getByRole('heading',{name:'Machine details'}).waitFor();
  checks.push('Photo tap still opens the machine details');
+ await page.evaluate(() => window.showNavigation());
+ const addMachine = page.getByRole('link', { name: 'Add machine', exact: true });
+ await addMachine.waitFor();
+ for (const width of [390, 900, 1280]) {
+  await page.setViewportSize({ width, height: 844 });
+  const button = await addMachine.boundingBox();
+  const icon = await addMachine.locator('svg').boundingBox();
+  assert.ok(Math.abs((button.x + button.width / 2) - (icon.x + icon.width / 2)) < 1, `Centered horizontally at ${width}px`);
+  assert.ok(Math.abs((button.y + button.height / 2) - (icon.y + icon.height / 2)) < 1, `Centered vertically at ${width}px`);
+  assert.equal(await page.locator('.machine-add-dock-shape').isVisible(), width < 900);
+ }
+ checks.push('Add Machine plus is centered in desktop and mobile navigation');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks},null,2));
 } finally {await browser.close();}

@@ -7281,6 +7281,7 @@ h4 {
 @media (min-width: 900px) {
   .machine-add-dock { top: auto; bottom: 1.25rem; width: 100%; height: auto; }
   .machine-add-dock-shape { display: none; }
+  .tabbar .machine-add-action { justify-content: center; }
 }
 
 /* Keep navigation outlines light at every viewport. */
