@@ -47,6 +47,29 @@ SUPABASE_URL must exactly equal DOCUMENT_VERIFICATION_MOCK_SUPABASE_URL; VITE_SU
 4. Run node scripts/document-mock-fixtures.mjs. It prints the temporary output folder and creates four business-type folders, each with registration.json and seven small, valid dummy PDFs. Choose a business type in the registration form and use the matching folder's registration.json values. The backend selects the fixture from the saved business type for extraction and GST. PAN, names, and GSTIN are still checked against that fixture. A business type change invalidates results cached for the old type. The PDFs are visibly labelled synthetic and under 1 MB. Ordinary OTP, alias, checkbox, upload and submission requirements still apply. Omit GSTIN and upload address proof to test non-GST. Use the same account for its correction/resubmission flow; reset the disposable database between independent repeated registrations because normal duplicate PAN/mobile checks still apply.
 5. Restart npm run dev after changing scenario/configuration. The application shows an amber Testing mode banner from a read-only backend status endpoint. That endpoint returns only a boolean and cannot change configuration. Do not enable mock mode on the current project unless its QA isolation is confirmed.
 
+## Run the full app locally with the QA OTP inbox
+
+Create an ignored `.env.qa.local` in the worktree. Use keys from the same isolated QA project as the marker:
+
+```dotenv
+DOCUMENT_VERIFICATION_MOCK_ENABLED=true
+DOCUMENT_VERIFICATION_MOCK_ENVIRONMENT_ID=qa-documents
+DOCUMENT_VERIFICATION_MOCK_SUPABASE_URL=https://YOUR-QA-PROJECT.supabase.co
+RIGR_QA_SUPABASE_ANON_KEY=YOUR-QA-PUBLISHABLE-KEY
+RIGR_QA_SUPABASE_SERVICE_ROLE_KEY=YOUR-QA-SERVER-KEY
+RIGR_QA_OTP_MOBILES=9000000095,9000000096
+# Optional existing QA vendor UUIDs for password sign-in
+DOCUMENT_VERIFICATION_MOCK_OWNER_IDS=
+# Optional. Defaults to 5179.
+RIGR_QA_PORT=5179
+```
+
+Run `node scripts/run-local-qa.mjs` from the worktree. The launcher verifies the QA marker and binds only to localhost. Open `http://127.0.0.1:5179/register` in a private browser window, enter one configured synthetic mobile number, and select **Send OTP**. Read the six-digit code at `http://127.0.0.1:5179/qa-otp-inbox` in a separate local tab. Verification uses the existing OTP routes and adds the verified synthetic vendor to the QA allowlist. Use `/qa-sign-in` for an existing synthetic vendor with a QA email and password.
+
+The inbox keeps active codes in process memory and never sends a WhatsApp message. It clears a code after successful verification. Keep API keys and account passwords in ignored local files. To use a different local config file, set `RIGR_QA_CONFIG_FILE` to its path before starting the launcher.
+
+To use paid providers against the same QA database, set `DOCUMENT_VERIFICATION_MOCK_ENABLED=false`, supply `RIGR_QA_OPENAI_API_KEY` and `RIGR_QA_GSTINAPI_KEY`, and restart. The OTP inbox remains local in both modes.
+
 ## Configuration and scenarios
 
 All settings are server-owned, documented in .env.example. The flag accepts exactly true or false; missing/blank means disabled, malformed values throw. Missing isolation/account configuration throws. Scenario/fixture defaults are used only AFTER explicit mock authorization.
