@@ -13,7 +13,7 @@ const bundle = await build({
     import { MemoryRouter, Routes, Route } from 'react-router-dom';
     import { AuthContext } from './src/lib/authContext.js';
     import { db } from './src/lib/db.js';
-    import { EquipmentForm } from './src/pages/Equipment.jsx';
+    import EquipmentList, { EquipmentForm } from './src/pages/Equipment.jsx';
     import { startTranslator, setLang } from './src/lib/i18n.js';
     const mode = location.hash.slice(1), admin = mode.startsWith('staff');
     const state = window.fixture = {
@@ -22,7 +22,7 @@ const bundle = await build({
         reg_number:'HR55AB1234', serial_number:'JCB2026A1234', insurance_expiry:'2099-12-31' },
       photos: Array.from({length:2},(_,i)=>({id:'photo'+i,path:'photo'+i+'.jpg',locked:mode.includes('live')&&i===0})),
       proofs:[{id:'approved-rc',kind:'rc',path:'approved.pdf',original_name:'approved.pdf'}],
-      uploads:[], equipmentCreates:0, failUploads:0, failProofInsert:0, failPhotoDelete:0, failProofDelete:0,
+      uploads:[], equipmentCreates:0, failEquipmentInsert:0, failUploads:0, failProofInsert:0, failPhotoDelete:0, failProofDelete:0,
       failRefreshAfterInsert:false, failRefresh:0, sequence:0, photoDeletes:0,
     };
     window.lang = setLang;
@@ -44,12 +44,13 @@ const bundle = await build({
     db.from = table => ({
       select: async () => {
         if(table==='equipment_proofs'&&state.failRefresh>0){state.failRefresh--;throw new Error('Refresh failed.');}
-        return table==='equipment'?(mode==='staff-new'&&state.equipmentCreates===0?[]:[state.machine]):table==='equipment_photos'?state.photos:table==='equipment_proofs'?state.proofs:[];
+        return table==='equipment'?(mode.endsWith('-new')&&state.equipmentCreates===0?[]:[state.machine]):table==='equipment_photos'?state.photos:table==='equipment_proofs'?state.proofs:[];
       },
       insert: async patch => {
+        if(table==='equipment'&&state.failEquipmentInsert>0){state.failEquipmentInsert--;throw new Error('Could not save machine details.');}
         if(table==='equipment_proofs'&&state.failProofInsert>0){state.failProofInsert--;throw new Error('Document could not be saved.');}
         const row={id:'saved-'+ ++state.sequence,...patch};
-        if(table==='equipment')state.equipmentCreates++;
+        if(table==='equipment'){state.equipmentCreates++;state.machine=row;}
         if(table==='equipment_proofs'){
           state.proofs.push(row);
           if(state.failRefreshAfterInsert){state.failRefreshAfterInsert=false;state.failRefresh=1;}
@@ -79,11 +80,11 @@ const bundle = await build({
     const root=createRoot(document.getElementById('root'));
     window.remount=()=>root.render(
       <AuthContext.Provider key={Math.random()} value={{profile:{id:admin?'staff':'owner',role:admin?'admin':'vendor',status:'approved'},isAdmin:admin,mfa:null}}>
-        <MemoryRouter initialEntries={['/app/equipment/'+(mode==='staff-new'?'new':'fixture')]}><main className="wrap nobar"><Routes>
+        <MemoryRouter initialEntries={['/app/equipment/'+(mode.endsWith('-new')?'new':'fixture')]}><main className="wrap nobar"><Routes>
           <Route path="/app/equipment/:id" element={<EquipmentForm {...(mode==='staff-new'?{
-            onCancel:()=>{},onAdded:()=>{window.finished=true;},renderOwnerPicker:(value,set)=><button type="button" onClick={()=>set('owner')}>Choose fixture owner</button>
+            onCancel:()=>{},onAdded:()=>{window.finished=true;},renderOwnerPicker:(value,set,validation)=><button id="ao" type="button" {...validation} onClick={()=>set('owner')}>Choose fixture owner</button>
           }:{})}/>}/>
-          <Route path="/app/equipment" element={<h1>Equipment list</h1>}/>
+          <Route path="/app/equipment" element={<EquipmentList/>}/>
         </Routes></main></MemoryRouter>
       </AuthContext.Provider>);
     window.remount(); startTranslator();
@@ -115,7 +116,7 @@ try {
   const doc = (kind = 'rc') => page.locator('[data-document-kind="' + kind + '"]');
   const selectProof = (kind = 'rc', file = pdf) => doc(kind).locator('input[type=file]').setInputFiles(file);
   const photos = () => page.locator('#machine-photos');
-  const selectPhotos = files => photos().locator('input[type=file]').setInputFiles(files);
+  const selectPhotos = files => photos().locator('input[type=file]:not([capture])').setInputFiles(files);
   const saveFiles = async () => {
     await page.locator('.machine-save-draft').click();
     await page.locator('.sheet').getByRole('button', { name: /^(Save changes|Save & send for review)$/ }).click();
@@ -224,11 +225,143 @@ try {
   }
   checks.push('English/Hindi photo and ownership layouts fit 320/390/768/1280px');
 
+  const pickDetail = async (id, name, query = name) => {
+    await page.locator(id).click();
+    const picker = page.getByRole('dialog');
+    await picker.getByRole('searchbox').fill(query);
+    await picker.getByRole('option', { name, exact: true }).click();
+    await picker.waitFor({ state: 'hidden' });
+  };
+  await open('vendor-new', 320);
+  const saveDetails = () => page.getByRole('button', { name: 'Save & continue' }).click();
+  const expectDetailError = async (id, text) => {
+    const field = page.locator('#' + id);
+    const message = page.locator('#' + id + '-error');
+    await message.waitFor();
+    assert.equal(await message.innerText(), text);
+    assert.equal(await field.getAttribute('aria-describedby'), id + '-error');
+    assert.equal(await page.evaluate(() => document.activeElement.id), id);
+    const fieldBounds = await field.boundingBox();
+    const messageBounds = await message.boundingBox();
+    assert.ok(messageBounds.y >= fieldBounds.y + fieldBounds.height - 1);
+    assert.equal(await message.evaluate(el => getComputedStyle(el).color), 'rgb(166, 44, 34)');
+    assert.equal(await page.locator('#eq-form > .field-error').count(), 0);
+  };
+  await saveDetails();
+  await expectDetailError('ci', 'Select the city.');
+  await pickDetail('#mk', 'Other');
+  await saveDetails();
+  await expectDetailError('mk-other', 'Enter the brand name.');
+  await page.locator('#mk-other').fill('Custom Brand');
+  assert.equal(await page.locator('#mk-other-error').count(), 0);
+  await pickDetail('#ty', 'Forklift', 'fork');
+  assert.equal(await page.locator('#ty').innerText(), 'Forklift');
+  await pickDetail('#yr', '2020');
+  assert.equal(await page.locator('#yr').innerText(), '2020');
+  await pickDetail('#ci', 'Other');
+  await saveDetails();
+  await expectDetailError('ci-other', 'Enter the city name.');
+  await page.locator('#ci-other').fill('Custom City');
+  await pickDetail('#ci', 'Other');
+  assert.equal(await page.locator('#ci-other').inputValue(), 'Custom City');
+  await page.locator('#ci').click();
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 300 });
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  const cityPicker = page.getByRole('dialog', { name: 'Select city' });
+  await page.waitForFunction(() => document.querySelector('dialog[open]').getBoundingClientRect().bottom <= 300);
+  const citySearch = cityPicker.getByRole('searchbox');
+  assert.deepEqual(await citySearch.evaluate(input => {
+    const field = getComputedStyle(input);
+    return [field.borderTopWidth, field.boxShadow, field.backgroundColor, getComputedStyle(input.parentElement).borderTopWidth];
+  }), ['0px', 'none', 'rgba(0, 0, 0, 0)', '1px']);
+  await citySearch.fill('del');
+  await citySearch.press('Enter');
+  await cityPicker.getByRole('option', { name: 'Delhi', exact: true }).click();
+  await page.evaluate(() => { delete visualViewport.height; });
+  assert.equal(await page.locator('#ci').innerText(), 'Delhi');
+  assert.equal(await page.locator('#ci-other').count(), 0);
+  assert.equal(await page.evaluate(() => fixture.equipmentCreates), 0);
+  checks.push('Add Machine pickers support search, custom entries and city selection above a simulated keyboard');
+  await saveDetails();
+  await expectDetailError('rt', 'Enter a positive rate.');
+  await page.locator('#rt').fill('120000');
+  await saveDetails();
+  await expectDetailError('rg', 'Enter the registration number.');
+  checks.push('Incomplete details show one red message under the field and move focus to it');
+
+  const rentalNote = page.locator('.machine-rate-note');
+  assert.equal(await rentalNote.innerText(), 'Diesel and transport excluded.');
+  assert.equal(await rentalNote.evaluate(note => getComputedStyle(note).borderInlineStartWidth), '3px');
+  await page.locator('#rg').fill('HR55AB1234');
+  await page.locator('#sn').fill('JCB2026A1234');
+  await page.locator('#ie').fill('2099-12-31');
+  await page.evaluate(() => { fixture.failEquipmentInsert = 1; });
+  await saveDetails();
+  await page.locator('#eq-form > .field-error').waitFor();
+  assert.equal(await page.locator('#ci').innerText(), 'Delhi');
+  assert.equal(await page.evaluate(() => fixture.equipmentCreates), 0);
+  await saveDetails();
+  await photos().waitFor();
+  await page.waitForFunction(() => document.querySelector('#machine-photos').getBoundingClientRect().top < innerHeight);
+  assert.match(await page.locator('.machine-form-progress [aria-current="step"]').innerText(), /Photos/);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.deepEqual(await page.evaluate(() => [fixture.equipmentCreates, fixture.machine.status, fixture.submissions]), [1, 'draft', 0]);
+  checks.push('Save & continue saves a draft without confirmation, opens Photos, and keeps details available for retry on failure');
+
+  await selectPhotos(image('review-photo.png'));
+  await settled();
+  await send();
+  await page.getByRole('heading', { name: 'Equipment', exact: true }).waitFor();
+  const reviewConfirmation = page.locator('.equipment-review-confirmation[role="status"]');
+  await reviewConfirmation.waitFor();
+  assert.equal(await reviewConfirmation.textContent(), 'Machine sent to RIGR for review.');
+  await page.getByText('Pending Review', { exact: true }).waitFor();
+  assert.equal(await page.locator('.toast').count(), 0);
+  checks.push('Successful submission returns to Equipment with an inline confirmation and a Pending Review badge');
+
+  await open('draft');
+  const addPhotosButton = photos().getByRole('button', { name: 'Add photos', exact: true });
+  const chooseFiles = async button => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button.click()]);
+    return chooser;
+  };
+  const desktopChooser = await chooseFiles(addPhotosButton);
+  assert.equal(desktopChooser.isMultiple(), true);
+  await desktopChooser.setFiles([]);
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const sources = page.getByRole('dialog', { name: 'Add photos' });
+  await addPhotosButton.click();
+  await sources.waitFor();
+  await page.keyboard.press('Escape');
+  await sources.waitFor({ state: 'hidden' });
+  assert.equal(await addPhotosButton.evaluate(button => document.activeElement === button), true);
+  await addPhotosButton.click();
+  const deviceChooser = await chooseFiles(sources.getByRole('button', { name: 'Choose from device' }));
+  assert.equal(deviceChooser.isMultiple(), true);
+  assert.equal(await deviceChooser.element().getAttribute('capture'), null);
+  await deviceChooser.setFiles([image('library-one.png'), image('library-two.png')]);
+  await page.waitForFunction(() => fixture.photos.filter(photo => /library-/.test(photo.original_name || '')).length === 2);
+  await addPhotosButton.click();
+  const cameraChooser = await chooseFiles(sources.getByRole('button', { name: 'Take photo' }));
+  assert.equal(cameraChooser.isMultiple(), false);
+  assert.equal(await cameraChooser.element().getAttribute('capture'), 'environment');
+  await cameraChooser.setFiles(image('camera.png'));
+  await page.waitForFunction(() => fixture.photos.some(photo => photo.original_name === 'camera.png' && photo.is_draft));
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await touch.detach();
+  checks.push('Desktop opens files directly; touch devices offer multi-file selection or rear-camera capture and both upload as drafts');
+
   for(const failure of ['failUploads','failProofInsert']) {
-    await open('staff-new');await page.getByRole('button',{name:'Choose fixture owner'}).click();
-    await page.locator('#ci').selectOption('Delhi');await page.locator('#rt').fill('120000');
+    await open('staff-new');
+    await page.getByRole('button',{name:'Save',exact:true}).click();
+    await expectDetailError('ao', 'Choose a customer.');
+    await page.getByRole('button',{name:'Choose fixture owner'}).click();
+    await pickDetail('#ci', 'Delhi');await page.locator('#rt').fill('120000');
     await page.locator('#rg').fill('HR55AB1234');await page.locator('#sn').fill('JCB2026A1234');await page.locator('#ie').fill('2099-12-31');
-    await page.getByLabel('Add photos',{exact:true}).setInputFiles([image('one.png'),image('two.png'),image('three.png')]);
+    await page.getByLabel('Choose from device',{exact:true}).setInputFiles([image('one.png'),image('two.png'),image('three.png')]);
     await selectProof();await page.evaluate(key=>fixture[key]=1,failure);
     await page.getByRole('button',{name:'Save',exact:true}).click();
     await page.locator('.upload-feedback.is-error').waitFor();

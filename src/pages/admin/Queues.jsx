@@ -615,14 +615,14 @@ function AddMachine({ me, onClose, onAdded }) {
         onCancel={onClose}
         onSubmitting={setSubmitting}
         onAdded={onAdded}
-        renderOwnerPicker={(ownerId, onSelect) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} />}
+        renderOwnerPicker={(ownerId, onSelect, triggerValidation) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} triggerValidation={triggerValidation} />}
         onDraftCreated={(machine) => audit(me, 'admin_add_machine', machine.id)}
       />
     </Sheet>
   );
 }
 
-function AssignedVendorPicker({ ownerId, onSelect }) {
+function AssignedVendorPicker({ ownerId, onSelect, triggerValidation }) {
   const [ownerSearch, setOwnerSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef(null);
@@ -672,6 +672,7 @@ function AssignedVendorPicker({ ownerId, onSelect }) {
     }}>
       <label htmlFor="ao">Assign to vendor</label>
       <button id="ao" ref={triggerRef} type="button" className="machine-owner-trigger" aria-expanded={pickerOpen}
+        {...triggerValidation}
         onClick={() => { setOwnerSearch(''); setPickerOpen(!pickerOpen); }}>
         <span>{selectedVendor ? `@${selectedVendor.username}` : 'Select a vendor'}</span>
         <svg className={pickerOpen ? 'machine-owner-chevron is-open' : 'machine-owner-chevron'} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
