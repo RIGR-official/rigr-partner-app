@@ -30,7 +30,7 @@ const matches=(row,opts={})=>Object.entries(opts.eq||{}).every(([key,value])=>Ar
 db.from=table=>({
  select:async(opts={})=>{state.selects.push({table,opts});if(state.failMachineTable===table)throw Error('Machine service unavailable');if(table==='profiles'&&state.failOwners)throw Error('Owner service unavailable');
  if(table==='kyc_documents'){if(state.holdDocuments)await new Promise(resolve=>{(state.documentWaiters??=[]).push(resolve);});if(opts.eq?.owner_id?state.failSelectedDocs:state.failOverviewDocs)throw Error('Document service unavailable');}
- let rows=(state.tables[table]||[]).filter(row=>matches(row,opts));if(opts.limit)rows=rows.slice(0,opts.limit);
+ let rows=(state.tables[table]||[]).filter(row=>matches(row,opts));if(opts.limit)rows=rows.slice(opts.offset||0,(opts.offset||0)+opts.limit);
  if(table==='kyc_document_extractions'&&state.failExtraction)throw Error('Extraction unavailable');
  if(table==='vendor_review_attempts'&&state.failAttempts)throw Error('Attempt service unavailable');
  if(table==='vendor_pan_reads'&&state.failSecondRead)throw Error('Second reading unavailable');
@@ -67,6 +67,62 @@ try{
  const review=async(id=0)=>{await row(id).getByRole('button',{name:/^Review /}).click();await page.locator('.owner-review-card').waitFor();await page.waitForFunction(id=>fixture.selects.some(q=>q.table==='kyc_documents'&&q.opts.eq?.owner_id==='owner-'+id),id);};
  const back=async()=>{await page.getByRole('button',{name:'Owner approvals',exact:true}).click();await page.locator('.owner-approval-table').waitFor();};
  const queue=label=>page.locator('.admin-request-tile').filter({hasText:label});
+
+
+ const statusShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-owner-status-'));
+ await open();await row(0).waitFor();
+ await page.evaluate(()=>{
+  Object.assign(fixture.tables.profiles[1],{status:'approved',role:'vendor',reviewed_at:'2026-12-27T12:00:00Z'});
+  Object.assign(fixture.tables.profiles[2],{status:'rejected',reviewed_at:'2026-12-28T08:00:00Z',reject_reason:'Replace the unreadable applicant identity document and upload the complete business address proof.'});
+  Object.assign(fixture.tables.profiles[3],{status:'approved',role:'vendor',reviewed_at:null});
+  fixture.tables.profiles[4].status='draft';
+  fixture.tables.profiles.push({...fixture.tables.profiles[0],id:'staff-account',role:'admin',status:'approved'});window.emit();
+ });
+ const ownerFilters=page.getByRole('group',{name:'Owner status',exact:true});
+ const filter=status=>ownerFilters.getByRole('button',{name:new RegExp('^'+status)});
+ await page.waitForFunction(()=>document.querySelector('.owner-status-filters .is-pending').textContent.replace(/\s/g,'')==='Pending4');
+ assert.equal(await filter('Pending').getAttribute('aria-pressed'),'true');
+ assert.match(await filter('Approved').innerText(),/2$/);assert.match(await filter('Rejected').innerText(),/1$/);
+ assert.equal(await page.locator('.owner-table-body > [role=row]').count(),4);
+ await page.getByRole('searchbox',{name:'Search owners'}).fill('north');await page.getByText('No matching owners',{exact:true}).waitFor();
+ await filter('Approved').click();await row(1).waitFor();assert.equal(await page.locator('.owner-table-body > [role=row]').count(),1);assert.match(await filter('Approved').innerText(),/2$/);
+ await row(1).getByText('Approved on',{exact:true}).waitFor();assert.equal(await row(1).locator('time').getAttribute('datetime'),'2026-12-27T12:00:00.000Z');
+ await row(1).getByRole('button',{name:/^View details/}).click();await page.locator('.owner-review-card').waitFor();
+ assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Send back',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Open PAN',exact:true}).waitFor();await back();
+ assert.equal(await filter('Approved').getAttribute('aria-pressed'),'true');assert.equal(await page.getByRole('searchbox').inputValue(),'north');
+ assert.equal(await page.evaluate(()=>document.activeElement.textContent.includes('View details')),true);
+ await page.getByRole('searchbox').clear();await row(3).getByText('Not recorded',{exact:true}).waitFor();
+ for(const width of [320,417,768,1440])for(const language of ['en','hi']){
+  await page.setViewportSize({width,height:900});await page.evaluate(language=>window.lang(language),language);await page.evaluate(()=>document.fonts.ready);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'Approved history width '+width+' '+language);
+  await page.screenshot({path:statusShots+'/approved-'+width+'-'+language+'.png',fullPage:true});
+  if(width===320){await page.evaluate(()=>document.documentElement.style.fontSize='200%');await page.evaluate(()=>document.fonts.ready);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'Owner filters with 200 percent text '+language);
+   await page.evaluate(()=>document.documentElement.style.fontSize='');}
+ }
+ await page.evaluate(()=>window.lang('en'));await filter('Rejected').click();await row(2).getByText('Rejection reason',{exact:true}).waitFor();
+ assert.match(await row(2).textContent(),/Replace the unreadable applicant identity document/);
+ assert.equal(await row(2).locator('time').getAttribute('datetime'),'2026-12-28T08:00:00.000Z');
+ for(const width of [320,417,1440]){
+  await page.setViewportSize({width,height:900});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'Rejected history '+width);
+  await page.screenshot({path:statusShots+'/rejected-'+width+'.png',fullPage:true});
+ }
+ await row(2).getByRole('button',{name:/^View details/}).click();await page.locator('.owner-review-card .owner-rejection-reason').waitFor();
+ assert.equal(await page.locator('.owner-review-decision').count(),0);await back();
+ assert.equal(await filter('Rejected').getAttribute('aria-pressed'),'true');
+ await page.evaluate(()=>{fixture.tables.profiles[2].status='pending';window.emit();});
+ await page.getByText('No rejected owners',{exact:true}).waitFor();assert.match(await filter('Rejected').innerText(),/0$/);assert.match(await filter('Pending').innerText(),/5$/);
+ assert.equal(await page.evaluate(()=>fixture.writes.length),0,'History browsing never changes approval state');
+ for(const role of ['kyc','admin']){
+  await open(role,417);await page.getByRole('group',{name:'Owner status'}).waitFor();
+  assert.equal(await page.locator('.owner-status-filters .btn').count(),3,role);
+ }
+ await open('moderator',417);assert.equal(await page.getByRole('group',{name:'Owner status'}).count(),0);
+ await open('vendor',417);assert.equal(await page.getByRole('group',{name:'Owner status'}).count(),0);
+ checks.push('Owner history filters have accurate search-independent counts, exclude staff/drafts, show approval dates and rejection reasons, preserve search/focus, refresh after status changes, and enforce read-only decisions and role access at mobile/desktop English/Hindi sizes');
+ if(process.env.RIGR_OWNER_FILTERS_ONLY){assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,screenshots:statusShots},null,2));process.exitCode=0;} else {
  await open();await row(0).waitFor();await page.waitForFunction(()=>document.querySelector('.admin-pending-badge').textContent.includes('24'));
  assert.equal(await page.locator('.admin-request-tile').count(),6);assert.equal(await page.locator('.owner-review-card').count(),0);assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);
  assert.equal(await row(0).getByText('Pending review',{exact:true}).count(),1);assert.equal(await row(2).getByText('Document missing',{exact:true}).count(),1);
@@ -98,7 +154,7 @@ try{
  checks.push('Overview and per-owner document failures show actionable retries without false missing-document or approval states');
  await open('truncated');await row(0).getByText('Check documents',{exact:true}).waitFor();assert.equal(await page.getByText('Document missing',{exact:true}).count(),0);await review(0);assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).isEnabled(),true);
  await open('loading');await row(0).getByText('Loading documents…',{exact:true}).waitFor();assert.equal(await page.getByText('Document missing',{exact:true}).count(),0);await page.evaluate(()=>{fixture.holdDocuments=false;fixture.documentWaiters.forEach(resolve=>resolve());});await row(2).getByText('Document missing',{exact:true}).waitFor();
- await open('owner-error');await page.getByText('Could not load pending registrations.',{exact:false}).waitFor();await page.getByText('Counts unavailable',{exact:true}).waitFor();assert.equal(await page.getByText('No owners awaiting review',{exact:true}).count(),0);
+ await open('owner-error');await page.getByText('Could not load owner applications.',{exact:false}).waitFor();await page.getByText('Counts unavailable',{exact:true}).waitFor();assert.equal(await page.getByText('No owners awaiting review',{exact:true}).count(),0);
  await page.evaluate(()=>fixture.failOwners=false);await page.getByRole('button',{name:'Retry',exact:true}).click();await row(0).waitFor();await page.getByRole('button',{name:'Retry counts',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.admin-pending-badge').textContent.includes('24'));
  await open('empty');await page.getByText('No owners awaiting review',{exact:true}).waitFor();assert.match(await page.locator('.admin-pending-badge').innerText(),/0/);
  checks.push('Loading, genuine empty queues and failed owner/count requests remain distinct; retries restore real counts');
@@ -449,4 +505,5 @@ try{
  assert.equal(await page.evaluate(()=>fixture.calls.some(c=>c.name==='doc-url'&&c.args.path.includes('private-draft'))),false);
  checks.push('Vendor background-draft photos and proofs stay out of admin review until explicitly submitted');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,dialogsHandled:dialogs.length,screenshots:out},null,2));
+}
 }finally{await browser.close();}

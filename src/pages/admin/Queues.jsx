@@ -8,6 +8,9 @@ import MachineMediaViewer from '../../components/admin/MachineMediaViewer.jsx';
 import TechnicianQueue from './TechnicianQueue.jsx';
 import OperatorQueue from './OperatorQueue.jsx';
 import ParkingQueue from './ParkingQueue.jsx';
+import { useOwnerApplications } from '../../lib/useOwnerApplications.js';
+import { OWNER_APPLICATION_STATUSES, OWNER_REVIEW_ROLES } from '../../lib/ownerApplications.js';
+import OwnerDecisionSummary from '../../components/admin/OwnerDecisionSummary.jsx';
 import OwnerApprovalList, { OwnerListIcon } from '../../components/admin/OwnerApprovalList.jsx';
 import OwnerDocumentChecks, { OWNER_DOCUMENT_LABELS, OwnerReviewIcon } from '../../components/admin/OwnerDocumentChecks.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
@@ -107,7 +110,10 @@ const who = (owners, id) => {
 
 // ------------------------------------------------------------------ owners
 export function Owners({ me, registrationOnly = false, onRegistrationClose, highlightedRequest, onReviewed }) {
-  const { rows, error: ownersError, reload } = useRows('profiles', { eq: { status: 'pending' } });
+  const { rows, error: ownersError, reload } = useOwnerApplications(!registrationOnly && OWNER_REVIEW_ROLES.includes(me.role));
+  const [ownerStatus, setOwnerStatus] = useState('pending');
+  const statusCounts = Object.fromEntries(OWNER_APPLICATION_STATUSES.map(status => [status, rows?.filter(owner => owner.status === status).length ?? 0]));
+  const visibleOwners = rows?.filter(owner => owner.status === ownerStatus) || [];
   const { rows: docs, error: documentsError, reload: reloadDocuments } = useRows('kyc_documents', { limit: 1000 });
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
   const [search, setSearch] = useState('');
@@ -124,6 +130,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
     if (lastNotificationOwner.current !== highlightedRequest && rows?.some(owner => owner.id === highlightedRequest)) {
       lastNotificationOwner.current = highlightedRequest;
       setInspected(previous => { const next = { ...previous }; delete next[highlightedRequest]; return next; });
+      setOwnerStatus(rows.find(owner => owner.id === highlightedRequest).status);
       setSearch(''); setReviewId(highlightedRequest);
     }
   }, [highlightedRequest, rows]);
@@ -182,7 +189,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
   const draftVendor = useRef(null);
   const finish = async (p, approve) => {
     const reason = (rej[p.id] || '').trim();
-    if (deciding.current.has(p.id) || (!approve && !reason)) return;
+    if (!OWNER_REVIEW_ROLES.includes(me.role) || p.status !== 'pending' || deciding.current.has(p.id) || (!approve && !reason)) return;
     deciding.current.add(p.id); setDecisionBusy(p.id);
     try {
       if (approve && p.business_type && requiresRepresentativeProof(p.business_type, p.representative_role)) {
@@ -335,18 +342,22 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
       {selectedOwner ? <div className="owner-review-heading" ref={reviewHeading} tabIndex={-1} aria-label={t('Owner review')}>
         <BackBtn onClick={closeReview} disabled={!!decisionBusy} label="Owner approvals" />
       </div> : <div className="owner-approvals-toolbar">
-        <h2 ref={listHeading} tabIndex={-1}>{t('Owner approvals')} <span className="owner-count" data-no-translate>{rows?.length ?? '…'}</span></h2>
+        <h2 ref={listHeading} tabIndex={-1}>{t('Owner approvals')} <span className="owner-count" data-no-translate>{rows ? visibleOwners.length : '…'}</span></h2>
         <label className="owner-search"><OwnerListIcon kind="search" /><input type="search" aria-label={t('Search owners')} placeholder={t('Search owners')}
           value={search} onChange={event => setSearch(event.target.value)} /></label>
         {['admin', 'super_admin'].includes(me.role) && <button type="button" className="btn primary owner-new-registration"
           onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>}
       </div>}
+      {!selectedOwner && <div className="owner-status-filters" role="group" aria-label={t('Owner status')}>
+        {OWNER_APPLICATION_STATUSES.map(status => <button key={status} type="button" className={`btn is-${status}`} aria-pressed={ownerStatus === status}
+          onClick={() => setOwnerStatus(status)}>{t({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected' }[status])}<span data-no-translate>{ownersError ? '—' : statusCounts[status]}</span></button>)}
+      </div>}
       {addOk && <div className="alert-ok small" role="status">{addOk}</div>}
       {decisionNotice && <div className="alert-ok small" role="status">{decisionNotice}</div>}
       {registrationSheet}
       {documentsError && !selectedOwner && <div className="owner-data-warning" role="status">{t('Document status is unavailable. Open Review to check this owner.')} <button type="button" className="btn small" onClick={reloadDocuments}>{t('Retry documents')}</button></div>}
-      {ownersError && <div className="field-error" role="alert">Could not load pending registrations. <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
-      {!selectedOwner && !ownersError && <OwnerApprovalList owners={rows || []} documents={docs} documentsError={documentsError}
+      {ownersError && <div className="field-error" role="alert">{t('Could not load owner applications.')} <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
+      {!selectedOwner && !ownersError && <OwnerApprovalList owners={visibleOwners} ownerStatus={ownerStatus} documents={docs} documentsError={documentsError}
         search={search} onSearch={setSearch} onReview={openReview} reviewButtons={reviewButtons} highlightedRequest={highlightedRequest} />}
       {selectedOwner && <OwnerReviewCard key={selectedOwner.id} p={selectedOwner} alias={alias} me={me}
         rej={rej} setRej={setRej} setInspected={setInspected} finish={finish} openDoc={openDoc} decisionBusy={decisionBusy === selectedOwner.id} />}
@@ -366,7 +377,8 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
   const authorityRequired = requiresRepresentativeProof(p.business_type, p.representative_role);
   const required = requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired, p.business_type);
   const kinds = ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].filter(kind => required.includes(kind) || mine.some(doc => doc.kind === kind) || (kind === 'authority' && authorityRequired));
-  const canApprove = !!docs && !docsError && pan && !gstError && required.every(kind => mine.some(doc => doc.kind === kind));
+  const canDecide = p.status === 'pending' && OWNER_REVIEW_ROLES.includes(me.role);
+  const canApprove = canDecide && !!docs && !docsError && pan && !gstError && required.every(kind => mine.some(doc => doc.kind === kind));
   const assignedAlias = alias?.find(item => item.id === p.alias_id)?.alias;
   const noteId = 'owner-review-note-' + p.id;
   const [imageId, setImageId] = useState(null);
@@ -384,8 +396,9 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
         <div><h2 data-no-translate>{p.business_name || t('Name not provided')}</h2>
           <p><span data-no-translate>{p.city || t('Not provided')}</span>{businessType && <> · {t(businessType.label)}</>}</p>
         </div>
-        <span className="owner-status is-pending">{t('Pending review')}</span>
+        <span className={`owner-status ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-missing' : 'is-pending'}`}>{t(p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending review')}</span>
       </header>
+      <OwnerDecisionSummary owner={p} />
       <dl className="owner-identity-values">
         <div><dt>{t('Applicant')}</dt><dd data-no-translate>{p.representative_name || t('Not provided')}</dd></div>
         <div><dt>{t('PAN')}</dt><dd><span data-no-translate>{p.pan || t('Not provided')}</span><span className={`owner-status ${pan ? 'is-neutral' : 'is-missing'}`}>{t(pan ? 'Format valid' : 'Check PAN format')}</span></dd></div>
@@ -405,7 +418,7 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
       <div className="owner-review-layout">
         <OwnerDocumentChecks key={p.registration_attempts} ownerId={p.id} documents={mine} kinds={kinds} documentsLoading={!docs && !docsError} documentsError={docsError}
           onChecked={checks => setInspected(previous => ({ ...previous, [p.id]: checks }))} onViewed={() => audit(me, 'view_verification_checks', p.id)} onOpen={openEvidence} disabled={decisionBusy} />
-        <section className="owner-review-decision" aria-labelledby={'decision-heading-' + p.id}>
+        {canDecide && <section className="owner-review-decision" aria-labelledby={'decision-heading-' + p.id}>
           <h3 id={'decision-heading-' + p.id}>{t('Your decision')}</h3>
           <label htmlFor={noteId}>{t('Review note')}</label>
           <textarea id={noteId} maxLength={500} rows={4} disabled={decisionBusy} aria-describedby={noteId + '-help'} placeholder={t('Add a note or explain the correction')}
@@ -414,7 +427,7 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
           <button type="button" className="btn primary" disabled={decisionBusy || !canApprove} onClick={() => finish(p, true)}>{t('Approve')}</button>
           <button type="button" className="btn" disabled={decisionBusy || !(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>{t('Send back')}</button>
           {decisionBusy && <p role="status">{t('Saving decision…')}</p>}
-        </section>
+        </section>}
       </div>
     </article>
   );

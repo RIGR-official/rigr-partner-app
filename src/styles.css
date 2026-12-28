@@ -12549,3 +12549,22 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
   .admin-service-heading, .admin-service-card > .field-error { grid-column: 1 / -1; }
   .admin-service-card > .admin-service-actions { align-self: start; }
 }
+
+/* Owner application history keeps status and decision details visible at a glance. */
+.owner-status-filters { display: flex; flex-wrap: wrap; gap: .5rem; }
+.admin .owner-status-filters .btn { flex: 1 1 6rem; min-width: 0; white-space: normal; display: flex; justify-content: center; align-items: center; gap: .375rem; min-height: 44px; padding: .5rem; border: 1px solid var(--admin-border); border-radius: 10px; color: var(--navy); background: var(--white); font-size: var(--text-label); }
+.owner-status-filters .btn span { font-variant-numeric: tabular-nums; font-size: var(--text-caption); }
+.admin .owner-status-filters .is-pending[aria-pressed="true"] { color: #765000; border-color: #b47b00; background: #fff0c2; }
+.admin .owner-status-filters .is-approved[aria-pressed="true"] { color: #155b43; border-color: #28785c; background: #e2f4e9; }
+.admin .owner-status-filters .is-rejected[aria-pressed="true"] { color: #a32823; border-color: #bc403a; background: #fdebea; }
+.owner-status.is-approved { color: #155b43; background: #e2f4e9; }
+.owner-decision-summary { display: grid; gap: .375rem; margin: .5rem 0 0; font-size: var(--text-caption); line-height: 1.5; overflow-wrap: anywhere; }
+.owner-decision-summary > div { display: flex; flex-wrap: wrap; column-gap: .375rem; }
+.owner-decision-summary dt { color: var(--admin-muted); }
+.owner-decision-summary dd { margin: 0; font-weight: var(--font-semibold); color: var(--navy); }
+.owner-decision-summary .owner-rejection-reason { display: grid; gap: .125rem; }
+.owner-rejection-reason dd { color: #a32823; }
+.owner-review-card > .owner-decision-summary { padding: .75rem; margin: 1rem 0; border: 1px solid #c5e3d2; border-radius: 10px; background: #f0faf4; font-size: var(--text-label); }
+.owner-review-card > .owner-decision-summary.is-rejected { border-color: #efc6c3; background: #fff3f1; }
+.owner-review-card:has(> .owner-decision-summary) .owner-review-layout { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) { .owner-status-filters { display: flex; } .admin .owner-status-filters .btn { flex: 0 1 auto; min-width: 128px; padding-inline: 1rem; } }

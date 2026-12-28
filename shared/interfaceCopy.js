@@ -1,6 +1,19 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "View details": "विवरण देखें",
+  "Could not load owner applications.": "आवेदन लोड नहीं हो सके।",
+  "rejected owners": "अस्वीकृत आवेदक",
+  "approved owners": "स्वीकृत आवेदक",
+  "Applications will appear here after a decision.": "फ़ैसले के बाद आवेदन यहाँ दिखेंगे।",
+  "No rejected owners": "कोई अस्वीकृत आवेदक नहीं है",
+  "No approved owners": "कोई स्वीकृत आवेदक नहीं है",
+  "Reason not recorded": "कारण दर्ज नहीं है",
+  "Not recorded": "दर्ज नहीं है",
+  "Rejection reason": "अस्वीकृति का कारण",
+  "Rejected on": "अस्वीकृति की तारीख",
+  "Approved on": "स्वीकृति की तारीख",
+  "Owner status": "आवेदक की स्थिति",
   "Machine photos": "मशीन की फ़ोटो",
   "Machine photo": "मशीन की फ़ोटो",
   "Previous photo": "पिछली फ़ोटो",
