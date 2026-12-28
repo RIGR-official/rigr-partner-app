@@ -1,6 +1,19 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Fix GST pages": "GST के पेज ठीक करें",
+  "Fix GST applicant details": "GST में आवेदक का विवरण ठीक करें",
+  "Retry reading the GST certificate.": "GST प्रमाणपत्र दोबारा पढ़ने की कोशिश करें।",
+  "Include Annexure B with the applicant’s name and designation.": "आवेदक के नाम और पद वाला अनुलग्नक B भी दें।",
+  "Annexure B must confirm the selected Partner or Director role.": "अनुलग्नक B में चुने गए भागीदार या निदेशक के पद की पुष्टि होनी चाहिए।",
+  "Upload clear, consistent applicant entries in Annexure B.": "अनुलग्नक B में आवेदक का साफ़ और एक जैसा विवरण दें।",
+  "Annexure B must show the same GSTIN as the certificate.": "अनुलग्नक B और प्रमाणपत्र पर एक ही GSTIN होना चाहिए।",
+  "The applicant’s name was not found in Annexure B.": "अनुलग्नक B में आवेदक का नाम नहीं मिला।",
+  "Check the applicant’s full name against Annexure B.": "आवेदक का पूरा नाम अनुलग्नक B से मिलाएँ।",
+  "The listed designation differs from the selected role.": "लिखा हुआ पद चुनी गई भूमिका से अलग है।",
+  "Upload a clear entry showing the applicant’s designation.": "आवेदक का पद दिखाने वाला साफ़ विवरण दें।",
+  "Upload clearer Annexure B pages.": "अनुलग्नक B के साफ़ पेज दें।",
+
   "Fix upload": "अपलोड ठीक करें",
   "Fix applicant PAN or Aadhaar": "आवेदक का PAN या आधार ठीक करें",
   "Upload an actual document; samples aren’t accepted.": "असली दस्तावेज़ दें। नमूना स्वीकार नहीं है।",

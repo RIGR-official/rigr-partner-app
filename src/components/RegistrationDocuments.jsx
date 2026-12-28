@@ -44,6 +44,7 @@ export default function RegistrationDocuments({ hasGst, onToggleGst, onError, sa
         <div className="registration-upload-summary"><div className="registration-upload-state" role="status">{isBusy ? 'Uploading…' : attached ? <><DocumentIcon kind="check" /><span>Uploaded</span></> : null}</div>
         {saved.map(doc=><div key={doc.id || doc.path} className="registration-upload-filename" data-no-translate>{doc.original_name || 'Uploaded document'}</div>)}</div>
         {reading && !['Ready for verification','Saved','Uploaded'].includes(reading) && <p className={`registration-reading-state ${warning ? 'needs-attention' : ''}`} role="status">{reading}</p>}
+        {kind === 'gst' && requiresApplicantIdentity(businessType) && <p className="registration-upload-help">Include Annexure B with the applicant’s name and designation.</p>}
         {kind === 'personal_id' && <p className="registration-upload-help">Upload a self-attested copy, signed by the applicant. For Aadhaar, hide the first eight digits.</p>}
         {kind === 'cheque' && <p className="registration-upload-help">CANCEL/CANCELLED accepted. Keep name, account no. and IFSC clear.</p>}
         {kind === 'address' && <p className="sr" id={`${id}-address-help`}>Choose the type, then upload your proof.</p>}

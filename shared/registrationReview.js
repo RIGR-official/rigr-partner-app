@@ -73,13 +73,35 @@ function applicantCorrectionPoint(source) {
  if (/could not be read|is unreadable/i.test(source)) return {key:'unreadable',text:'Upload a clear, complete copy.'};
  return {key:source,text:source};
 }
+const gstApplicantSource=/GST Annexure B|GST certificate person details|GST certificate including Annexure B|Upload Annexure B|GST shows the applicant as an authorized signatory/i;
+const gstApplicantFollowups=new Set(['Retry the GST document check.','Upload clearer pages.','Check the applicant details or upload the matching certificate.','Upload a clear designation entry.','Check the role and certificate.','Upload a clear matching certificate.','Upload pages from the same certificate.']);
+function gstApplicantPoint(source){
+ if(/not been read/i.test(source))return 'Retry reading the GST certificate.';
+ if(/authorized signatory|Upload Annexure B confirming/i.test(source))return 'Annexure B must confirm the selected Partner or Director role.';
+ if(/conflicting designations/i.test(source))return 'Upload clear, consistent applicant entries in Annexure B.';
+ if(/GSTIN/i.test(source))return 'Annexure B must show the same GSTIN as the certificate.';
+ if(/name was not found/i.test(source))return 'The applicant’s name was not found in Annexure B.';
+ if(/full name against/i.test(source))return 'Check the applicant’s full name against Annexure B.';
+ if(/designation.*differs/i.test(source))return 'The listed designation differs from the selected role.';
+ if(/not clearly confirm/i.test(source))return 'Upload a clear entry showing the applicant’s designation.';
+ if(/names and designations.*unclear/i.test(source))return 'Upload clearer Annexure B pages.';
+ if(/including Annexure B/i.test(source))return 'Include Annexure B with the applicant’s name and designation.';
+ return source;
+}
 export function registrationCorrectionItems(profile) {
  if (canRequestNameReview(profile)) return [{title:'Name checks',text:correctionText(profile),action:'Review application',step:4}];
  const text=correctionText(profile);
  if(profile?.rejection_source!=='ai')return [{title:'Review requested',text,action:'Review documents',step:2}];
  const sentences=[...new Set(text.split(/(?<=[.!?])\s+(?=[A-Z])/u).map(value=>value.trim()).filter(Boolean))];
- const items=[];let applicantItem=null;let followingApplicant=false;const applicantPoints=[];
+ const items=[];let applicantItem=null;let followingApplicant=false;const applicantPoints=[];let gstItem=null,followingGst=false;
  for(const source of sentences){
+  if(followingGst&&gstApplicantFollowups.has(source))continue;
+  if(gstApplicantSource.test(source)){
+   followingGst=true;followingApplicant=false;
+   if(!gstItem){gstItem={title:'GST certificate',text:'',points:[],action:'Fix GST pages',ariaLabel:'Fix GST applicant details',step:2,document:'gst'};items.push(gstItem);}
+   const point=gstApplicantPoint(source);if(!gstItem.points.includes(point))gstItem.points.push(point);continue;
+  }
+  followingGst=false;
   if(followingApplicant&&applicantFollowups.has(source))continue;
   if(applicantSource.test(source)){
    followingApplicant=true;
@@ -104,5 +126,6 @@ export function registrationCorrectionItems(profile) {
   if(points.some(p=>p.key==='sample')&&points.some(p=>p.key==='wrong_type'))points=[{key:'document',text:'Upload an actual PAN or masked Aadhaar; samples aren’t accepted.'},...points.filter(p=>!['sample','wrong_type'].includes(p.key))];
   applicantItem.points=points.map(point=>point.text);applicantItem.text=applicantItem.points.join(' ');
  }
+ if(gstItem)gstItem.text=gstItem.points.join(' ');
  return items;
 }
