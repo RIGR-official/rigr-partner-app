@@ -7,6 +7,7 @@ import { useAuth, useRows, usePagedRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
 import EquipmentFilter from '../components/EquipmentFilter.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 import ParkingDates from '../components/ParkingDates.jsx';
 import { localDateValue } from '../../shared/insuranceExpiry.js';
 
@@ -43,8 +44,6 @@ function ParkingMapLink({ location }) {
 function BenefitIcon({ type }) {
   const paths = {
     parking: <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M9 17V7h4a3 3 0 0 1 0 6H9" /></>,
-    operator: <><path d="M5 10a7 7 0 0 1 14 0M3 10h18M10 3v4M14 3v4M7 12a5 5 0 0 0 10 0M3 22v-2c0-4 4-6 9-6s9 2 9 6v2" /></>,
-    expert: <path d="m14 6 4-4a6 6 0 0 0-7 8L3 18a2 2 0 0 0 3 3l8-8a6 6 0 0 0 8-7l-4 4z" />,
     history: <><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></>,
     arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
   };
@@ -113,7 +112,7 @@ export default function Parking({ requestsOnly = false }) {
           ['operator', 'Request Operator', 'Request an operator for your machine'],
           ['expert', 'Expert Service', 'Get help with a machine problem'],
         ].map(([type, title, description]) => <button key={type} type="button" className="benefit-action" onClick={() => setSheet({ type, data: type === 'expert' ? machines?.[0] || null : null })}>
-          <span className="benefit-icon"><BenefitIcon type={type} /></span><span className="benefit-action-copy"><strong>{title}</strong><span>{description}</span></span><span className="benefit-arrow"><BenefitIcon type="arrow" /></span>
+          <FeatureIcon name={type === 'expert' ? 'service' : type} /><span className="benefit-action-copy"><strong>{title}</strong><span>{description}</span></span><span className="benefit-arrow"><BenefitIcon type="arrow" /></span>
         </button>)}
       </div>
       <section className="mp-reference-section" aria-labelledby="active-benefits-heading">

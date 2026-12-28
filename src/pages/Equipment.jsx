@@ -14,6 +14,7 @@ import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
 import EquipmentFilter from '../components/EquipmentFilter.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 import EquipmentPhotoCarousel from '../components/EquipmentPhotoCarousel.jsx';
 import MachinePhotoPreview from '../components/MachinePhotoPreview.jsx';
 import UploadFeedback from '../components/UploadFeedback.jsx';
@@ -380,7 +381,7 @@ export default function EquipmentList() {
         </Sheet>
       )}
       {!isAdmin && <div className="equipment-company" aria-label={t('Your company')}>
-        <span className="equipment-company-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V7l10-4v18M14 10h6v11M2 21h20M8 8h2M8 12h2M8 16h2M17 14h1M17 17h1" /></svg></span>
+        <FeatureIcon name="company" compact />
         <div><strong data-no-translate>{profile.business_name?.trim() || t('Your company')}</strong>{profile.business_name?.trim() && <span>{t('Your company')}</span>}</div>
       </div>}
       <div className="equipment-toolbar">
@@ -705,7 +706,6 @@ const OWNERSHIP_DOCUMENTS = [['rc', 'Registration certificate (RC)'], ['insuranc
 
 function MachineFormIcon({ kind }) {
   const icons = {
-    machine: <><path d="M3 17h10l2 3H3zM6 17v-5h6v5M12 12l3-7 4 2-3 7M19 7l2 8-3 2" /><circle cx="6" cy="20" r="1" /><circle cx="12" cy="20" r="1" /></>,
     rate: <><path d="M13 3h6a2 2 0 0 1 2 2v6L10 22 2 14zM10 8h5M10 10h5M11 8c4 0 4 4 0 4h-1l4 4" /></>,
     photo: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8" cy="8" r="1.5" /><path d="m3 17 5-5 4 4 4-6 5 7" /></>,
     save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2M7 3v6h9V3M7 21v-8h10v8" /></>,
@@ -1343,7 +1343,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           {machineOwner && <p className="hint" style={{ margin: 0 }}>This machine will be approved and added to @{machineOwner.username || machineOwner.business_name || 'customer'}’s Equipment section.</p>}
         </div>)}
         <section className="machine-form-section" aria-labelledby="machine-details-title">
-          <div className="machine-form-section-heading"><h2 id="machine-details-title"><MachineFormIcon kind="machine" />Machine details</h2>{requireDetails && <span>All fields required</span>}</div>
+          <div className="machine-form-section-heading"><h2 id="machine-details-title"><FeatureIcon name="equipment" compact />Machine details</h2>{requireDetails && <span>All fields required</span>}</div>
           <div className="grid2">
             <EquipmentFilter id="mk" label="Brand" title="Select brand" searchLabel="Search brands"
               emptyLabel="No matching brands." options={EQUIPMENT_BRANDS} value={make} errorId={errorId('mk')}
@@ -1391,7 +1391,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         </section>
 
         <section className="machine-form-section" aria-labelledby="machine-rate-title">
-          <div className="machine-form-section-heading"><h2 id="machine-rate-title"><MachineFormIcon kind="rate" />Rental rate</h2></div>
+          <div className="machine-form-section-heading"><h2 id="machine-rate-title"><FeatureIcon name="payment" compact />Rental rate</h2></div>
           <div>
             <label htmlFor="rt" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Monthly rate (₹)</label>
             <input id="rt" required={requireDetails} type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} {...invalidField('rt')} />
@@ -1401,7 +1401,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         </section>
 
         <section className="machine-form-section" aria-labelledby="machine-ownership-title">
-          <div className="machine-form-section-heading"><h2 id="machine-ownership-title"><MachineFormIcon kind="document" />Ownership details</h2></div>
+          <div className="machine-form-section-heading"><h2 id="machine-ownership-title"><FeatureIcon name="identity" compact />Ownership details</h2></div>
           <div className="grid2">
             <div>
               <label htmlFor="rg" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Registration no.</label>
