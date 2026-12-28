@@ -1,3 +1,5 @@
+import { notificationPath } from '../shared/notificationPaths.js';
+export { notificationPath };
 // Shared helpers for the server functions. Nothing here runs in the browser.
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
@@ -181,17 +183,6 @@ export async function notifyUser(userId, text, kind = 'status', refId = null, ev
     await pushTo(userId, 'RIGR', text, url + (url.includes('?') ? '&' : '?') + params.toString());
   }
   return true;
-}
-
-export function notificationPath(kind, refId) {
-  if (refId && ['reply', 'mention'].includes(kind)) return `/app/community/t/${refId}`;
-  if (['admin_machine', 'admin_technician', 'admin_operator', 'admin_parking'].includes(kind)) {
-    const tab = { admin_machine: 'machines', admin_technician: 'tech', admin_operator: 'operator', admin_parking: 'parking' }[kind];
-    return `/admin?tab=${tab}`;
-  }
-  if (kind?.startsWith('request_')) return '/app/parking';
-  if (kind === 'status' && refId) return '/app/equipment';
-  return '/app/me';
 }
 
 // Meta can echo arbitrary template parameters. Keep only diagnostic words,
