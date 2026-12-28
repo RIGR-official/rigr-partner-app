@@ -185,10 +185,12 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
         if (!await confirmAuthority('Confirm signing authority', 'Confirm that the uploaded proof authorizes this applicant to act for the business.', 'Continue')) return;
       }
       if (db.mode !== 'demo' && !p.created_by && p.business_type && inspected[p.id] !== null) {
-        const attempt = inspected[p.id];
-        if (!attempt) return alertError('Open verification checks before deciding.');
+        const checks = inspected[p.id];
+        if (checks?.attemptUnavailable) return alertError(t('Could not load the saved review. Retry checks before deciding.'));
+        if (!checks?.attemptId) return alertError('Open verification checks before deciding.');
+        if (approve && checks.additionalPanReadFailed) return alertError(t('The additional PAN reading is unavailable. Retry checks before approving.'));
         if (approve && !await confirmAuthority('Verify originals', 'Confirm that you checked the original documents, PAN and GST linkage, account ownership and resolved all flagged or missing checks.', 'Approve vendor')) return;
-        await db.rpc('finish_vendor_review', { p_owner: p.id, p_attempt: attempt, p_approve: approve,
+        await db.rpc('finish_vendor_review', { p_owner: p.id, p_attempt: checks.attemptId, p_approve: approve,
           p_note: reason || 'Original documents and required links verified by staff.' });
       } else {
         const [saved] = await db.from('profiles').update({
@@ -389,7 +391,7 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
       {!docs && !docsError && <p className="small" role="status">{t('Loading documents…')}</p>}
       <div className="owner-review-layout">
         <OwnerDocumentChecks key={p.registration_attempts} ownerId={p.id} documents={mine} kinds={kinds} documentsLoading={!docs && !docsError} documentsError={docsError}
-          onChecked={id => setInspected(previous => ({ ...previous, [p.id]: id }))} onViewed={() => audit(me, 'view_verification_checks', p.id)} onOpen={openDoc} disabled={decisionBusy} />
+          onChecked={checks => setInspected(previous => ({ ...previous, [p.id]: checks }))} onViewed={() => audit(me, 'view_verification_checks', p.id)} onOpen={openDoc} disabled={decisionBusy} />
         <section className="owner-review-decision" aria-labelledby={'decision-heading-' + p.id}>
           <h3 id={'decision-heading-' + p.id}>{t('Your decision')}</h3>
           <label htmlFor={noteId}>{t('Review note')}</label>

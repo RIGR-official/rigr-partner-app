@@ -147,10 +147,25 @@ try{
  for(const field of ['failExtraction','failAttempts','failSecondRead']){
   await open();await page.evaluate(field=>fixture[field]=true,field);await review(0);await page.getByRole('button',{name:'Verification checks',exact:true}).click();await page.locator('.owner-checks-error').waitFor();
   assert.equal(await documentRow('pan').getByText('Checks unavailable',{exact:true}).count(),1);assert.equal(await documentRow('pan').getByText('Not uploaded',{exact:true}).count(),0);
-  if(field!=='failExtraction'){await page.getByRole('button',{name:'Approve',exact:true}).click();assert.match(dialogs.at(-1),/Open verification checks/i);}
+  if(field!=='failExtraction'){await page.getByRole('button',{name:'Approve',exact:true}).click();assert.match(dialogs.at(-1),field==='failAttempts'?/retry checks before deciding/i:/retry checks before approving/i);}
   assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>c.name==='finish_vendor_review').length),0);
   await page.evaluate(field=>fixture[field]=false,field);await page.getByRole('button',{name:'Retry checks',exact:true}).click();await page.getByText('Non-GST application',{exact:true}).waitFor();assert.equal(await page.locator('.owner-checks-error').count(),0);
  }
+ await open('normal',390);await review(0);
+ await page.getByLabel('Review note').fill('Replace the PAN card.');
+ await page.getByRole('button',{name:'Send back',exact:true}).click();
+ assert.match(dialogs.at(-1),/open verification checks/i);
+ await page.evaluate(()=>fixture.failSecondRead=true);
+ await page.getByRole('button',{name:'Verification checks',exact:true}).click();
+ await page.getByText('The additional PAN reading is unavailable. Retry checks before approving.',{exact:true}).waitFor();
+ await page.getByText('Non-GST application',{exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Review note').inputValue(),'Replace the PAN card.');
+ await page.getByRole('button',{name:'Send back',exact:true}).click();
+ await page.getByText('Owner sent back for correction.',{exact:true}).waitFor();
+ assert.deepEqual(await page.evaluate(()=>fixture.calls.filter(c=>c.name==='finish_vendor_review').map(c=>c.args)),[
+  {p_owner:'owner-0',p_attempt:'attempt-0',p_approve:false,p_note:'Replace the PAN card.'}
+ ]);
+ checks.push('On mobile, Send back preserves the note and uses the saved attempt when the additional PAN reading is unavailable');
  checks.push('Extraction, attempt and secondary PAN-service outages show retryable check failures; failed evidence loads do not silently authorize modern approvals');
 
  await open();await review(0);await page.evaluate(()=>fixture.holdExtraction=true);await page.getByRole('button',{name:'Verification checks',exact:true}).click();await page.waitForFunction(()=>fixture.extractionWaiters?.length>0);

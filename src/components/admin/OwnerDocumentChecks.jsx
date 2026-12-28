@@ -122,16 +122,28 @@ export default function OwnerDocumentChecks({ ownerId, documents, kinds, onCheck
       if (request !== generation.current) return;
       const rows = extraction.status === 'fulfilled' ? extraction.value.map(row => ({ ...row })) : [];
       const pan = rows.find(row => documents.some(doc => doc.kind === 'pan' && doc.id === row.document_id && doc.path === row.source_path));
-      if (pan && attempts.status === 'fulfilled' && attempts.value[0]?.verification_report?.panRead) {
-        const [second] = await db.from('vendor_pan_reads').select({ eq: { owner_id: ownerId, model: pan.model, content_hash: pan.content_hash } });
-        if (second) pan.second = second;
+      const attempt = attempts.status === 'fulfilled' ? attempts.value[0] : null;
+      let additionalPanReadFailed = false;
+      if (pan && attempt?.verification_report?.panRead) {
+        try {
+          const [second] = await db.from('vendor_pan_reads').select({ eq: { owner_id: ownerId, model: pan.model, content_hash: pan.content_hash } });
+          if (second) pan.second = second;
+        } catch {
+          additionalPanReadFailed = true;
+        }
       }
       if (request !== generation.current) return;
       setResults(rows);
-      if (attempts.status === 'fulfilled') callbacks.current.onChecked(attempts.value[0]?.id || null);
-      if (attempts.status === 'fulfilled' && attempts.value[0]) callbacks.current.onViewed();
-      setVerification(attempts.status === 'fulfilled' ? attempts.value[0]?.verification_report : null);
-      if (extraction.status === 'rejected' || attempts.status === 'rejected') setError('Some checks are unavailable. Review the original documents manually.');
+      if (attempts.status === 'rejected') {
+        callbacks.current.onChecked({ attemptUnavailable: true });
+        setError('Could not load the saved review. Retry checks before deciding.');
+      } else {
+        callbacks.current.onChecked(attempt ? { attemptId: attempt.id, additionalPanReadFailed } : null);
+        if (attempt) callbacks.current.onViewed();
+        if (additionalPanReadFailed) setError('The additional PAN reading is unavailable. Retry checks before approving.');
+        else if (extraction.status === 'rejected') setError('Some checks are unavailable. Review the original documents manually.');
+      }
+      setVerification(attempt?.verification_report ?? null);
     } catch { if (request === generation.current) setError('Could not load verification evidence. Retry before deciding.'); }
     finally { if (request === generation.current) setBusy(false); }
   };
