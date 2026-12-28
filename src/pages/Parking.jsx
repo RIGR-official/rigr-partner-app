@@ -197,7 +197,8 @@ export default function Parking({ requestsOnly = false }) {
           profileId={profile?.id} onSaved={reloadOperators} onClose={() => setSheet(null)} />
       )}
       {sheet?.type === 'expert' && (
-        <BenefitTechSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} profileStatus={profile?.status} onClose={() => setSheet(null)} />
+        <BenefitTechSheet initialMachine={sheet.data} machines={machines || []} profileId={profile?.id} profileStatus={profile?.status}
+          onClose={() => setSheet(null)} onAddMachine={() => { setSheet(null); nav('/app/equipment/new'); }} />
       )}
     </div>
   );
@@ -295,10 +296,9 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
 function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
   const [f, setF] = useState({
     equipment_id: '',
-    operator_count: '1',
     shift: 'Day',
     start_date: '',
-    duration: 'Long term',
+    duration: '1 to 3 months',
     language: 'Hindi',
     notes: '',
   });
@@ -316,7 +316,7 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
       const [request] = await db.from('operator_requests').insert({
         owner_id: profileId,
         equipment_id: selectedM.id,
-        operator_count: Number(f.operator_count),
+        operator_count: 1,
         city: selectedM.city || 'Delhi NCR',
         skill: selectedM.type,
         shift: f.shift,
@@ -349,11 +349,6 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
               {machines.map((machine) => <option key={machine.id} value={machine.id}>{machine.make_model}</option>)}
             </select>
           </div>
-          <div><label htmlFor="op-count">Operator count</label>
-            <select id="op-count" value={f.operator_count} onChange={set('operator_count')}>
-              {Array.from({ length: 10 }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{count}</option>)}
-            </select>
-          </div>
           <div className="grid2">
             <div>
               <label htmlFor="op-sd">Start Date</label>
@@ -362,7 +357,8 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
             <div>
               <label htmlFor="op-du">Duration</label>
               <select id="op-du" value={f.duration} onChange={set('duration')}>
-                <option>Long term</option><option>1 to 3 months</option><option>Less than 1 month</option>
+                <option value="1 to 3 months">{t('1 to 3 months')}</option>
+                <option value="More than 3 months">{t('More than 3 months')}</option>
               </select>
             </div>
           </div>
@@ -375,7 +371,7 @@ function BenefitOpSheet({ machines, profileId, onSaved, onClose }) {
 }
 
 // ------------------------------------------------------------------ 3. Expert Service Sheet
-function BenefitTechSheet({ initialMachine, machines, profileId, profileStatus, onClose }) {
+function BenefitTechSheet({ initialMachine, machines, profileId, profileStatus, onClose, onAddMachine }) {
   const [f, setF] = useState({
     equipment_id: initialMachine?.id || machines[0]?.id || '',
     problem_type: PROBLEMS[0],
@@ -386,6 +382,12 @@ function BenefitTechSheet({ initialMachine, machines, profileId, profileStatus, 
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const machinesById = new Map(machines.map(machine => [machine.id, machine]));
+  const selectedMachine = machinesById.get(f.equipment_id);
+  const machineLabel = id => {
+    const machine = machinesById.get(id);
+    return machine.type ? `${machine.make_model} (${machine.type})` : machine.make_model;
+  };
 
   const send = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
@@ -394,15 +396,14 @@ function BenefitTechSheet({ initialMachine, machines, profileId, profileStatus, 
       setBusy(false); return;
     }
     try {
-      const selectedM = machines.find((x) => x.id === f.equipment_id);
-      if (f.equipment_id && selectedM?.status !== 'live') {
+      if (!selectedMachine || selectedMachine.status !== 'live') {
         setErr('This machine is not live yet, so an expert request cannot be submitted.');
         setBusy(false); return;
       }
       const [request] = await db.from('technician_requests').insert({
         owner_id: profileId,
-        equipment_id: f.equipment_id || null,
-        city: selectedM?.city || 'Delhi NCR',
+        equipment_id: selectedMachine.id,
+        city: selectedMachine.city || 'Delhi NCR',
         problem_type: f.problem_type,
         urgency: f.urgency,
         details: f.details,
@@ -430,15 +431,13 @@ function BenefitTechSheet({ initialMachine, machines, profileId, profileStatus, 
         </div>
       ) : (
         <form onSubmit={send} className="stack">
-          {machines.length > 0 && (
-            <div>
-              <label htmlFor="ts-mach">Equipment</label>
-              <select id="ts-mach" value={f.equipment_id} onChange={set('equipment_id')}>
-                {machines.map((m) => <option key={m.id} value={m.id}>{m.make_model} ({m.type})</option>)}
-                <option value="">Other Machine</option>
-              </select>
-            </div>
-          )}
+          <EquipmentFilter id="ts-mach" label="Equipment" title="Select machine" searchLabel="Search machines"
+            emptyLabel="No matching machines." options={[...machinesById.keys()]} value={selectedMachine?.id || ''}
+            getOptionLabel={machineLabel} disabled={busy} action={{ label: `+ ${t('Add machine')}`, onClick: onAddMachine }}
+            onChange={equipmentId => {
+              setF(current => ({ ...current, equipment_id: equipmentId }));
+              setErr('');
+            }} />
           <div>
             <label htmlFor="ts-prob">Problem Area</label>
             <select id="ts-prob" value={f.problem_type} onChange={set('problem_type')}>
@@ -458,7 +457,7 @@ function BenefitTechSheet({ initialMachine, machines, profileId, profileStatus, 
             <textarea id="ts-det" rows={3} maxLength={500} value={f.details} onChange={set('details')} placeholder="Describe the symptom (e.g. hydraulic boom drops slowly, engine overheating, oil leak)" />
           </div>
           {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy}>Request RIGR Expert Technician</button>
+          <button className="btn primary block" disabled={busy || !selectedMachine}>Request RIGR Expert Technician</button>
         </form>
       )}
     </Sheet>

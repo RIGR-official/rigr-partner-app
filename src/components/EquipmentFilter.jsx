@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { t, useLang } from '../lib/i18n.js';
 
-export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange, getOptionLabel = option => option, disabled, errorId, children }) {
+export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange, getOptionLabel = option => option, disabled, errorId, action, children }) {
   useLang();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -101,6 +101,10 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
         </button>)}
         {!matches.length && <p className="equipment-filter-empty" role="status">{t(emptyLabel)}</p>}
       </div>
+      {action && <button type="button" className="equipment-filter-action" onClick={() => {
+        close();
+        action.onClick();
+      }}>{action.label}</button>}
     </dialog>
     {children}
   </div>;
