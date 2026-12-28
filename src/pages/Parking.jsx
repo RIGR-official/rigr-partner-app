@@ -145,6 +145,12 @@ export default function Parking({ requestsOnly = false }) {
                 <ParkingMapLink location={yard} />
               </div></div>
               <div className="request-dates"><BenefitIcon type="history" /><span>{fmtDate(r.from_date)} to {fmtDate(r.to_date)}</span></div>
+              {r.status === 'declined' && <div className="parking-decline-note">
+                <strong>{t('Reason for decline')}</strong>
+                {r.admin_note?.trim()
+                  ? <p data-no-translate>{r.admin_note.trim()}</p>
+                  : <p>{t('No reason was provided.')}</p>}
+              </div>}
               {r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
               <RequestTimestamp value={r.created_at} />
             </div>;

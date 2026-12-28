@@ -7370,6 +7370,8 @@ h4 {
 .request-location { color: var(--navy); font-weight: var(--font-medium); }
 .parking-map-link { display: inline-flex; align-items: center; gap: .35rem; align-self: flex-start; min-height: 44px; color: #21558a; font-size: var(--text-label); font-weight: var(--font-semibold); text-decoration: underline; text-underline-offset: .15em; }
 .parking-map-link svg { width: 16px; height: 16px; flex: none; margin: 0; }
+.parking-decline-note { order: 1; padding: .6rem .75rem; border-radius: 8px; background: var(--error-bg); color: var(--error); font-size: var(--text-label); overflow-wrap: anywhere; }
+.parking-decline-note p { margin: .2rem 0 0; white-space: pre-wrap; }
 .parking-calendar { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .parking-calendar .hint { margin: 0 0 .5rem; }
 .parking-calendar-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .75rem; }

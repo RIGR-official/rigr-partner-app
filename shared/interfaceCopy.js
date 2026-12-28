@@ -104,6 +104,8 @@ export const INTERFACE_COPY = {
   "Total parking days": "पार्किंग के कुल दिन",
   "Choose a shorter date range for this yard.": "इस यार्ड के लिए कम दिनों की अवधि चुनें।",
   "Open in Maps": "मैप में खोलें",
+  "Reason for decline": "अस्वीकृति का कारण",
+  "No reason was provided.": "कोई कारण नहीं बताया गया।",
   "More than 3 months": "3 महीने से अधिक",
   "Select a listed parking location.": "सूची से पार्किंग स्थान चुनें।",
   "Select machine": "मशीन चुनें",
