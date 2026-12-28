@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { t, useLang } from '../lib/i18n.js';
 
-export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange }) {
+export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange, getOptionLabel = option => option, disabled, errorId, children }) {
   useLang();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -10,7 +10,10 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
   const searchInput = useRef(null);
   const titleId = useId();
   const query = search.trim().toLocaleLowerCase();
-  const matches = options.filter(option => `${option} ${t(option)}`.toLocaleLowerCase().includes(query));
+  const matches = options.filter(option => {
+    const label = getOptionLabel(option);
+    return `${label} ${t(label)}`.toLocaleLowerCase().includes(query);
+  });
   const close = () => { setOpen(false); setSearch(''); };
   const choose = option => { onChange(option); close(); };
 
@@ -51,7 +54,8 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
   }, [open]);
 
   const moveFocus = event => {
-    if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
+    if (event.key === 'Enter' && event.target === searchInput.current) { event.preventDefault(); return; }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (event.target === searchInput.current && !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
     const buttons = [...dialog.current.querySelectorAll('[role="option"]')];
@@ -66,8 +70,9 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
   return <div className="equipment-filter-location">
     <label htmlFor={id}>{t(label)}</label>
     <button ref={trigger} id={id} className="machine-owner-trigger" type="button" aria-haspopup="dialog"
-      aria-expanded={open} aria-controls={`${id}-picker`} onClick={() => setOpen(true)}>
-      <span>{t(value || allLabel)}</span>
+      aria-expanded={open} aria-controls={`${id}-picker`} aria-invalid={errorId ? true : undefined}
+      aria-describedby={errorId} disabled={disabled} onClick={() => setOpen(true)}>
+      <span>{t(value ? getOptionLabel(value) : allLabel || title)}</span>
       <svg className="machine-owner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
     <dialog ref={dialog} id={`${id}-picker`} className="equipment-filter-dialog" aria-labelledby={titleId}
@@ -89,13 +94,14 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
           value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" />
       </div>
       <div className="equipment-filter-options" role="listbox" aria-label={t(label)}>
-        {(open ? ['', ...matches] : []).map(option => <button key={option} type="button" role="option" aria-selected={option === value}
+        {(open ? (allLabel ? ['', ...matches] : matches) : []).map(option => <button key={option} type="button" role="option" aria-selected={option === value}
           className="equipment-filter-option" onClick={() => choose(option)}>
-          <span>{t(option || allLabel)}</span>
+          <span>{t(option ? getOptionLabel(option) : allLabel)}</span>
           {option === value && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}
         </button>)}
         {!matches.length && <p className="equipment-filter-empty" role="status">{t(emptyLabel)}</p>}
       </div>
     </dialog>
+    {children}
   </div>;
 }
