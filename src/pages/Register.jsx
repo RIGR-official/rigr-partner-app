@@ -10,6 +10,7 @@ import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
+import { prepareRegistrationCameraPhoto } from '../lib/registrationCameraPhoto.js';
 import FeatureIcon from '../components/FeatureIcon.jsx';
 import RegistrationReview from '../components/RegistrationReview.jsx';
 import RegistrationCorrections from '../components/RegistrationCorrections.jsx';
@@ -201,7 +202,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     const frame = requestAnimationFrame(() => {
       const row = fixTarget.document && document.querySelector('[data-document-kind="' + fixTarget.document + '"]');
       const disclosure = row?.closest('details'); if (disclosure) disclosure.open = true;
-      const element = fixTarget.control ? document.getElementById(fixTarget.control) : fixTarget.field ? document.getElementById('local-reg-' + fixTarget.field) : row?.querySelector('select:not(:disabled), input[type="file"]:not(:disabled)') || document.querySelector('.registration-final-review button') || document.querySelector('.reg-card h1');
+      const element = fixTarget.control ? document.getElementById(fixTarget.control) : fixTarget.field ? document.getElementById('local-reg-' + fixTarget.field) : row?.querySelector('select:not(:disabled), button.registration-upload-action:not(:disabled)') || document.querySelector('.registration-final-review button') || document.querySelector('.reg-card h1');
       if (element?.matches('h1,h2')) element.tabIndex = -1;
       element?.focus({ preventScroll: true });
       (row || element)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
@@ -316,13 +317,15 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     extractionJobs.current.set(doc.path, job);
     return job;
   };
-  const uploadDocuments = async (kind, selected) => {
+  const uploadDocuments = async (kind, selected, fromCamera) => {
     if (!ownerId || uploadsInProgress.current.has(kind)) return;
     uploadsInProgress.current.add(kind);
     setUploading(current => ({ ...current, [kind]: true }));
     try {
       const existing = await db.from('kyc_documents').select({ eq: { owner_id: ownerId, kind }, order: ['created_at', false] });
-      for (const [index, file] of selected.entries()) {
+      for (const [index, original] of selected.entries()) {
+        const file = fromCamera ? await prepareRegistrationCameraPhoto(original, MAX_REGISTRATION_DOCUMENT_BYTES) : original;
+        if (file.size > MAX_REGISTRATION_DOCUMENT_BYTES) throw new Error('File size must be between 1 byte and 1 MB.');
         const upload = await createRegistrationDocumentUpload(ownerId, kind, file);
         const path = await db.upload('owner-docs', upload.path, file, { upsert: false, minimumBytes: 1, contentType: upload.contentType });
         const record = { owner_id: ownerId, kind, path, original_name: file.name };
@@ -336,7 +339,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       const obsolete = existing.slice(selected.length);
       await Promise.all(obsolete.map(doc => db.from('kyc_documents').delete({ eq: { id: doc.id, owner_id: ownerId } })));
       if (obsolete.length) setSavedDocuments(current => current.filter(doc => !obsolete.some(old => old.id === doc.id)));
-    } catch (err) { setError(err.message || 'Could not save the document upload.'); }
+    } catch (err) { setError(t(err.message || 'Could not save the document upload.')); }
     finally {
       uploadsInProgress.current.delete(kind);
       setUploading(current => ({ ...current, [kind]: false }));
@@ -434,7 +437,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const businessType = businessKyc[f.business_type];
   const authorityRequired = requiresRepresentativeProof(f.business_type, f.representative_role);
   const requiredDocsReady = requiredRegistrationDocuments(hasGst, authorityRequired, f.business_type).every(hasFile) && !Object.values(uploading).some(Boolean);
-  const focusMissingDocument = kind => {const row=document.querySelector('[data-document-kind="'+kind+'"]');const control=row?.querySelector('select:not(:disabled),input[type="file"]:not(:disabled)');control?.focus({preventScroll:true});row?.scrollIntoView({block:'center'});};
+  const focusMissingDocument = kind => {const row=document.querySelector('[data-document-kind="'+kind+'"]');const control=row?.querySelector('select:not(:disabled),button.registration-upload-action:not(:disabled)');control?.focus({preventScroll:true});row?.scrollIntoView({block:'center'});};
   const nextFromDocuments = () => {const missing=requiredRegistrationDocuments(hasGst,authorityRequired,f.business_type).filter(kind=>!hasFile(kind));setDocumentErrors(missing);if(missing.length){requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}setStep(3);};
   return (
     <div className="reg-page">

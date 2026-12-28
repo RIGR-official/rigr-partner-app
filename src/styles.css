@@ -7438,8 +7438,8 @@ h4 {
 .registration-reading-state.needs-attention { color:#855000; }
 .registration-upload-action { grid-column:2; grid-row:1; align-self:start; display:inline-flex; align-items:center; gap:.4rem; min-height:44px; padding:.5rem .7rem; white-space:nowrap; box-shadow:none; }
 .registration-upload-action svg { width:19px;height:19px; }
-.registration-upload-action.is-disabled { opacity:.55; cursor:default; }
-.registration-upload-action:focus-within { outline:3px solid #315b91; outline-offset:3px; }
+.registration-upload-action:disabled { opacity:.55; cursor:default; }
+.registration-upload-action:focus-visible { outline:3px solid #315b91; outline-offset:3px; }
 .registration-proof-type { margin:.25rem 0 .65rem; }
 .registration-proof-type label { display:block; font-size:var(--text-caption); margin-bottom:.35rem; }
 .registration-proof-type select { width:100%; min-width:0; min-height:44px; font:inherit; font-size:var(--text-caption); }

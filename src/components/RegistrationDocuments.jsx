@@ -1,6 +1,8 @@
 import { requiresApplicantIdentity, APPLICANT_DECLARATION_TEXT } from '../../shared/applicantIdentity.js';
 import { useId, useState } from 'react';
 import { requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
+import { t, useLang } from '../lib/i18n.js';
+import UploadSourcePicker from './UploadSourcePicker.jsx';
 
 const DOCUMENTS = [['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof']];
 const SHORT_NAMES = { pan: 'PAN card', gst: 'GST certificate', cheque: 'Bank proof', address: 'Business address proof', authority: 'Proof of signing authority', personal_id:'Applicant’s PAN or masked Aadhaar' };
@@ -10,6 +12,7 @@ function DocumentIcon({ kind = 'file' }) {
 }
 
 export default function RegistrationDocuments({ hasGst, onToggleGst, onError, savedDocuments = [], onChoose, onRemoveGst, checks = {}, uploading, maximumBytes, authorityProof, addressType: selectedAddressType, onAddressTypeChange, missingKinds = [], businessType, identityAccepted = false, onIdentityAcceptedChange, identityError = false, highlightedKind }) {
+  useLang();
   const id = useId();
   const [localAddressType, setLocalAddressType] = useState('');
   const addressType = selectedAddressType ?? localAddressType;
@@ -27,16 +30,22 @@ export default function RegistrationDocuments({ hasGst, onToggleGst, onError, sa
     const needsType = kind === 'address' && !ADDRESS_TYPES.some(([value]) => value === addressType);
     const reading = saved[0] && checks[saved[0].path];
     const warning = reading && /unavailable|could not|error|fail|limit|not found|uncertain|review required|missing|invalid|timed out|timeout|unreadable|rejected/i.test(reading);
-    const choose = event => {
-      const file = event.currentTarget.files?.[0];
-      event.currentTarget.value = '';
-      if (!file) return;
-      let error = needsType ? 'Select the address-proof type first.' : !file.size || file.size > maximumBytes ? `File size must be between 1 byte and ${maximumBytes / (1024 * 1024)} MB.` : '';
+    const showFileError = error => {
       setFileErrors(current => ({ ...current, [kind]: error }));
       onError(error);
-      if (!error) onChoose(kind, [file]);
     };
-    const uploadControl = <label className={`btn small registration-upload-action ${isBusy || needsType ? 'is-disabled' : ''}`}><DocumentIcon kind="upload" />{isBusy ? 'Uploading…' : action}<input className="sr" type="file" disabled={isBusy || needsType} accept="image/jpeg,image/png,image/webp,application/pdf" aria-label={`${action} ${label}`} aria-required={requiredKinds.includes(kind)} aria-invalid={missingKinds.includes(kind) || fileErrors[kind] ? 'true' : undefined} aria-describedby={fileErrors[kind] ? `${id}-${kind}-error` : missingKinds.includes(kind) ? `${id}-${kind}-missing` : kind === 'address' ? `${id}-address-help` : undefined} onChange={choose} /></label>;
+    const choose = ([file], fromCamera) => {
+      const error = needsType ? 'Select the address-proof type first.' : !file.size || (!fromCamera && file.size > maximumBytes) ? `File size must be between 1 byte and ${maximumBytes / (1024 * 1024)} MB.` : '';
+      showFileError(error);
+      if (!error) onChoose(kind, [file], fromCamera);
+    };
+    const uploadControl = <UploadSourcePicker disabled={isBusy || needsType} onFiles={choose}
+      accept="image/jpeg,image/png,image/webp,application/pdf" title="Upload document"
+      triggerClassName="btn small registration-upload-action" triggerLabel={`${t(label)}: ${t(action)}`}
+      deviceLabel={`${action} ${label}`} invalid={Boolean(missingKinds.includes(kind) || fileErrors[kind]) || undefined}
+      describedBy={fileErrors[kind] ? `${id}-${kind}-error` : missingKinds.includes(kind) ? `${id}-${kind}-missing` : kind === 'address' ? `${id}-address-help` : undefined}>
+      <DocumentIcon kind="upload" />{t(isBusy ? 'Uploading…' : action)}
+    </UploadSourcePicker>;
     return <div key={kind} className={`registration-upload-row ${attached ? 'is-uploaded' : ''} ${missingKinds.includes(kind) ? 'registration-upload-invalid' : ''} ${highlightedKind === kind ? 'registration-upload-correction-target' : ''}`} data-document-kind={kind}>
       <div className="registration-upload-title"><DocumentIcon kind={kind === 'cheque' ? 'bank' : 'file'} /><strong>{SHORT_NAMES[kind]} {requiredKinds.includes(kind) ? <span className="required-mark">*</span> : <span className="optional-mark">(Optional)</span>}</strong></div>
       <div className="registration-upload-content">

@@ -216,6 +216,8 @@ export const INTERFACE_COPY = {
   'Add photos': 'फ़ोटो जोड़ें',
   'Choose from device': 'डिवाइस से चुनें',
   'Take photo': 'फ़ोटो लें',
+  'Upload document': 'दस्तावेज़ अपलोड करें',
+  'Could not read the camera photo. Retake it or choose a file from your device.': 'कैमरे की फ़ोटो नहीं पढ़ी गई। दोबारा फ़ोटो लें या अपने डिवाइस से फ़ाइल चुनें।',
   'Upload photos': 'फ़ोटो अपलोड करें',
   'Choose one option': 'एक विकल्प चुनें',
   'Option 1': 'विकल्प 1',
