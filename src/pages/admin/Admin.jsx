@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useNotificationHighlight } from '../../lib/useNotificationHighlight.js';
+import { ADMIN_NOTIFICATION_TABS, notificationPath } from '../../../shared/notificationPaths.js';
 import { db } from '../../lib/db.js';
 import { DEMO } from '../../lib/config.js';
 import { useAuth, useRows } from '../../lib/auth.jsx';
@@ -164,15 +165,16 @@ function StaffNotificationsBell({ rows, reload, setTab }) {
   }, [open, closing]);
 
   const markRead = async (notification) => {
-    const meta = NOTIFICATION_TAB_META[notification.kind];
+    const tab = Object.hasOwn(ADMIN_NOTIFICATION_TABS, notification.kind) ? ADMIN_NOTIFICATION_TABS[notification.kind] : null;
     closePanel();
+    if (tab) {
+      const params = new URLSearchParams({ notification: notification.id, notification_kind: notification.kind });
+      if (notification.ref_id) params.set('notification_ref', notification.ref_id);
+      setTab(tab);
+      navigate(notificationPath(notification.kind, notification.ref_id) + '&' + params);
+    }
     await db.from('notifications').update({ read: true }, { eq: { id: notification.id, read: false } }).catch(() => { });
     await reload();
-    if (meta?.tab) {
-      setTab(meta.tab);
-      const refQuery = notification.ref_id ? `&notification_ref=${encodeURIComponent(notification.ref_id)}` : '';
-      navigate(`/admin?tab=${meta.tab}&notification=${encodeURIComponent(notification.id)}${refQuery}`);
-    }
   };
 
   const markAllRead = async () => {

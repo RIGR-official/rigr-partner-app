@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { ADMIN_NOTIFICATION_TABS, notificationPath } from '../../shared/notificationPaths.js';
 import { machineDocumentOptions } from '../../shared/machineDocuments.js';
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
@@ -148,8 +149,14 @@ export default function EquipmentList() {
   const [cityFilter, setCityFilter] = useState('');
   const [machineFilter, setMachineFilter] = useState('');
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('notification_ref')) { setCityFilter(''); setMachineFilter(''); }
-  }, [location.search]);
+    const params = new URLSearchParams(location.search);
+    const kind = params.get('notification_kind');
+    const id = params.get('notification_ref');
+    if (id && (Object.hasOwn(ADMIN_NOTIFICATION_TABS, kind) || kind?.startsWith('request_'))) {
+      const path = notificationPath(kind, id);
+      nav(path + (path.includes('?') ? '&' : '?') + params, { replace: true });
+    } else if (id) { setCityFilter(''); setMachineFilter(''); }
+  }, [location.search, nav]);
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
     columns: 'id,owner_id,make_model,type,year,city,state,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
     // Staff need to see every machine, including draft/pending/rejected items;

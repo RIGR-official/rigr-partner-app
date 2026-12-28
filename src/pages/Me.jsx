@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { notificationPath } from '../../shared/notificationPaths.js';
 import { useAuth, usePagedRows } from '../lib/auth.jsx';
 import { enablePush, hasPhonePush } from '../lib/push.js';
 import { getLang, loadInterfaceTranslations, setLang, t, useLang } from '../lib/i18n.js';
@@ -240,10 +241,7 @@ export default function Me() {
             <div className="me-note-list">
               {displayNotes.map((n) => {
                 const latestKind = n.digest ? n.latest_kind : n.kind;
-                let target = '/app/equipment';
-                if (n.ref_id && ['reply', 'mention'].includes(latestKind)) target = `/app/community/t/${n.ref_id}`;
-                if (latestKind?.startsWith('request_')) target = '/app/parking';
-                if (latestKind === 'registration_correction') target = '/register';
+                const target = notificationPath(latestKind, n.ref_id);
                 const params = new URLSearchParams({ notification: n.digest ? (n.items[0]?.id || n.id) : n.id });
                 if (n.ref_id) params.set('notification_ref', n.ref_id);
                 if (n.message_id) params.set('notification_message', n.message_id);
@@ -251,7 +249,7 @@ export default function Me() {
                 return (
                 <div className="me-note-row" key={n.id}>
                 <Link
-                  to={`${target}?${params.toString()}`}
+                  to={`${target}${target.includes('?') ? '&' : '?'}${params.toString()}`}
                   className={`me-note ${n.read ? 'is-read' : ''}`}
                   onClick={() => {
                     if (n.digest) void markChatDigestRead(n);
@@ -264,7 +262,7 @@ export default function Me() {
                     <span className="me-note-meta"><small>{notificationCategory(n.digest ? 'chat' : n.kind)}</small><span className="me-note-time"><ProfileIcon name="clock" /><time dateTime={n.created_at}>{notificationTime(n.created_at)}</time></span></span>
                   </span>
                 </Link>
-                <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.digest ? 'chat updates' : n.text}`} disabled={clearing} onClick={() => clearNotifications(n.digest ? n.items.map((item) => item.id) : n.id)}>Clear</button>
+                <button type="button" className="me-mark me-clear-note" aria-label={`Clear notification: ${n.digest ? 'chat updates' : n.text}`} disabled={clearing} onClick={() => clearNotifications(n.digest ? n.items.map((item) => item.id) : n.id)}><ProfileIcon name="trash" /></button>
                 </div>
                 );
               })}
