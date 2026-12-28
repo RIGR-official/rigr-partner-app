@@ -74,7 +74,7 @@ export const INTERFACE_COPY = {
   "Missing": "उपलब्ध नहीं",
   "Show more": "और दिखाएँ",
   "Reserved for 24 hours. Your confirmed username cannot be changed.": "24 घंटे के लिए आरक्षित। पुष्टि किया गया यूज़रनेम बदला नहीं जा सकता।",
-  "CANCEL/CANCELLED accepted. Keep name, account no. and IFSC clear.": "CANCEL/CANCELLED स्वीकार हैं। नाम, खाता संख्या और IFSC साफ़ रखें।",
+  "Upload Clear Cancel Cheque": "रद्द किए गए चेक की साफ़ कॉपी अपलोड करें।",
   "Do you have GST?": "क्या आपके पास GST है?",
   "PAN card": "PAN कार्ड",
   "GST certificate": "GST प्रमाणपत्र",

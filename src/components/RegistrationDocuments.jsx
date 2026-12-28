@@ -45,7 +45,7 @@ export default function RegistrationDocuments({ hasGst, onToggleGst, onError, sa
         {saved.map(doc=><div key={doc.id || doc.path} className="registration-upload-filename" data-no-translate>{doc.original_name || 'Uploaded document'}</div>)}</div>
         {reading && !['Ready for verification','Saved','Uploaded'].includes(reading) && <p className={`registration-reading-state ${warning ? 'needs-attention' : ''}`} role="status">{reading}</p>}
         {kind === 'personal_id' && <p className="registration-upload-help">Upload a self-attested copy, signed by the applicant. For Aadhaar, hide the first eight digits.</p>}
-        {kind === 'cheque' && <p className="registration-upload-help">CANCEL/CANCELLED accepted. Keep name, account no. and IFSC clear.</p>}
+        {kind === 'cheque' && <p className="registration-upload-help">Upload Clear Cancel Cheque</p>}
         {kind === 'address' && <p className="sr" id={`${id}-address-help`}>Choose the type, then upload your proof.</p>}
         {kind === 'authority' && <p className="registration-upload-help">{authorityProof}. Combine multiple pages into one PDF.</p>}
         {missingKinds.includes(kind) && <p id={`${id}-${kind}-missing`} className="registration-field-error" role="alert">Upload {SHORT_NAMES[kind].toLowerCase()}.</p>}
