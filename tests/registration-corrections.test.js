@@ -29,3 +29,8 @@ test('legacy applicant errors group with new messages while preserving distinct 
 test('unknown applicant-specific reasons remain visible with the applicant upload destination',()=>{
  const reason='The personal ID needs a check against reference T41.';const [item]=registrationCorrectionItems(profile(reason));assert.equal(item.text,reason);assert.equal(item.document,'personal_id');
 });
+
+test('GST person evidence errors stay together and focus GST rather than personal ID or business name',()=>{
+ const text='Upload the GST certificate including Annexure B showing the applicant’s name and designation. The designation in GST Annexure B differs from the applicant’s selected role. Check the role and certificate.';
+ const items=registrationCorrectionItems(profile(text));assert.equal(items.length,1);assert.equal(items[0].document,'gst');assert.equal(items[0].step,2);assert.equal(items[0].points.length,2);assert.equal(items[0].action,'Fix GST pages');
+});
