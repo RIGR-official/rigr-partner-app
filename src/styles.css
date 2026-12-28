@@ -11919,3 +11919,30 @@ label.staff-search-box>input[type="search"]::placeholder {
 .machine-media-controls .btn { min-width:44px; min-height:44px; padding:.5rem; display:grid; place-items:center; }
 .machine-media-modal :is(button,a):focus-visible { outline:3px solid #315b91; outline-offset:2px; }
 @media(max-width:600px) { .machine-media-modal { width:100vw; height:100dvh; margin:0; border:0; border-radius:0; } .machine-media-footer { padding-bottom:max(.75rem,env(safe-area-inset-bottom)); } }
+/* Approved staff sign-in refinement; vendor login and the shared header stay unchanged. */
+.admin-signin { background:#f2f6fa; color:var(--navy); --muted:#53627a; }
+.admin-signin .staff-signin-shell { max-width:29rem; }
+.admin-signin .staff-signin-intro { margin:1rem 0 1.5rem; }
+.admin-signin .staff-signin-intro h1 { display:flex; align-items:flex-start; gap:.65rem; color:var(--navy); line-height:1.25; }
+.admin-signin .staff-signin-intro h1 span { min-width:0; }
+.admin-signin .admin-signin-icon { flex-shrink:0; vertical-align:middle; }
+.admin-signin .staff-signin-intro h1 > svg { width:1.9rem; height:1.9rem; margin-top:.1em; }
+.admin-signin .staff-signin-intro p { color:var(--navy); line-height:1.5; margin-top:.6rem; }
+.admin-signin .staff-signin-card { border-radius:1rem; background:#fff; }
+.admin-signin .staff-signin-tabs { background:#e8eff7; border-radius:.85rem; gap:.125rem; }
+.admin-signin .staff-signin-tabs::before { border-radius:.65rem; }
+.admin-signin .staff-signin-tabs button { display:flex; align-items:center; justify-content:center; gap:.5rem; color:var(--navy); min-width:0; min-height:44px; border-radius:.65rem; line-height:1.4; }
+.admin-signin .staff-signin-tabs button span { min-width:0; }
+.admin-signin .staff-signin-card :is(label,.staff-signin-forgot) { color:var(--navy); }
+.admin-signin .staff-signin-card input { background:#f8fafc; border-color:#c6d2e1; color:var(--navy); border-radius:.7rem; }
+.admin-signin .staff-signin-card input::placeholder { color:#53627a; }
+.admin-signin .staff-signin-card .auth-phone-wrap { background:#f8fafc; border-color:#c6d2e1; }
+.admin-signin .staff-signin-card .auth-cc { background:#e8eff7; color:var(--navy); border-color:#c6d2e1; }
+.admin-signin .staff-signin-card .btn.primary { display:flex; align-items:center; justify-content:center; gap:.65rem; min-height:48px; border-radius:.8rem; background:var(--navy); color:#fff; }
+.admin-signin .staff-signin-footer { margin-top:1.5rem; padding:.25rem 0 0; color:var(--navy); flex-wrap:wrap; align-items:center; }
+.admin-signin .staff-signin-footer a { color:var(--navy); }
+.admin-signin-security { display:inline-flex; align-items:center; gap:.5rem; }
+.admin-signin :is(button,a,input):focus-visible { outline:3px solid #315b91; outline-offset:3px; }
+@media(min-width:768px) { .admin-signin { padding-top:clamp(2rem,6vh,4rem); padding-bottom:3rem; } }
+@media(max-width:359px) { .admin-signin { padding:1rem; } .admin-signin .staff-signin-card { padding:1rem; } .admin-signin .staff-signin-tabs button { gap:.3rem; font-size:var(--text-caption); } }
+.admin-signin .staff-signin-label { flex-wrap:wrap; row-gap:.35rem; }
