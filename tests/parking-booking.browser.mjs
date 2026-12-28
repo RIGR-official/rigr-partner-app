@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 const bundle = await build({
   stdin: { loader: 'jsx', resolveDir: process.cwd(), contents: `
     import { createRoot } from 'react-dom/client';
-    import { MemoryRouter, Route, Routes } from 'react-router-dom';
+    import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
     import { AuthContext } from './src/lib/authContext.js';
     import { db } from './src/lib/db.js';
     import Parking from './src/pages/Parking.jsx';
@@ -31,7 +31,7 @@ const bundle = await build({
     createRoot(document.getElementById('root')).render(
       <AuthContext.Provider value={{ profile: { id: 'owner', role: 'vendor' } }}>
         <MemoryRouter initialEntries={['/app/parking']}><Routes>
-          <Route path="/app/parking" element={<Parking />} />
+          <Route path="/app/parking" element={<><Parking /><Link to="/app/parking?notification=note-1&notification_ref=booking&notification_kind=request_parking_received">Open parking notification</Link></>} />
           <Route path="/app/parking/requests" element={<Parking requestsOnly />} />
           <Route path="/app/equipment/new" element={<h1>Add machine</h1>} />
         </Routes></MemoryRouter>
@@ -104,7 +104,8 @@ try {
   console.log('Parking booking uses a listed yard selected by address, with no manual location fields.');
 
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.getByRole('link', { name: 'Your requests' }).click();
+  await page.getByRole('link', { name: 'Open parking notification' }).click();
+  await page.locator('[data-notification-ref="booking"].notification-highlight').waitFor();
   const historyLink = page.getByRole('link', { name: 'Open in Maps' });
   await historyLink.waitFor();
   assert.equal(await historyLink.getAttribute('href'), mapUrl);

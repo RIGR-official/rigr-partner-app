@@ -189,7 +189,7 @@ export function notificationPath(kind, refId) {
     const tab = { admin_machine: 'machines', admin_technician: 'tech', admin_operator: 'operator', admin_parking: 'parking' }[kind];
     return `/admin?tab=${tab}`;
   }
-  if (kind?.startsWith('request_')) return '/app/parking';
+  if (kind?.startsWith('request_')) return '/app/parking/requests';
   if (kind === 'status' && refId) return '/app/equipment';
   return '/app/me';
 }

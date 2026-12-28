@@ -242,7 +242,7 @@ export default function Me() {
                 const latestKind = n.digest ? n.latest_kind : n.kind;
                 let target = '/app/equipment';
                 if (n.ref_id && ['reply', 'mention'].includes(latestKind)) target = `/app/community/t/${n.ref_id}`;
-                if (latestKind?.startsWith('request_')) target = '/app/parking';
+                if (latestKind?.startsWith('request_')) target = '/app/parking/requests';
                 if (latestKind === 'registration_correction') target = '/register';
                 const params = new URLSearchParams({ notification: n.digest ? (n.items[0]?.id || n.id) : n.id });
                 if (n.ref_id) params.set('notification_ref', n.ref_id);

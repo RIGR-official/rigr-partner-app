@@ -57,8 +57,11 @@ export default function Parking({ requestsOnly = false }) {
   const location = useLocation();
   const nav = useNavigate();
   const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
-  const highlightedRequest = useNotificationHighlight();
-  useEffect(() => { if (!requestsOnly && highlightedRequest) nav('/app/parking/requests' + location.search + location.hash, { replace: true }); }, [requestsOnly, highlightedRequest, nav, location.search, location.hash]);
+  const highlightedRequest = useNotificationHighlight(requestsOnly ? undefined : null);
+  const hasRequestRef = new URLSearchParams(location.search).has('notification_ref');
+  useEffect(() => {
+    if (!requestsOnly && hasRequestRef) nav('/app/parking/requests' + location.search + location.hash, { replace: true });
+  }, [requestsOnly, hasRequestRef, nav, location.search, location.hash]);
 
   // Rows for all 3 benefits
   const { rows: locs } = useRows('parking_locations', requestsOnly ? {} : { eq: { active: true } });
