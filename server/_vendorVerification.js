@@ -1,3 +1,4 @@
+import { checkGstApplicant, GST_APPLICANT_POLICY } from './_gstApplicant.js';
 import { requiresApplicantIdentity, isApplicantDocument, APPLICANT_DECLARATION_VERSION } from '../shared/applicantIdentity.js';
 import { checkApplicantDocuments } from './_applicantIdentity.js';
 import { canRequestNameReview } from '../shared/registrationReview.js';
@@ -118,6 +119,10 @@ export async function checkVendorRegistration(profile, documents, extractions, {
   const principalProprietor = profile.business_type === 'proprietor' && profile.representative_role === 'principal';
   checks.representative = principalProprietor ? 'proprietor_name_check' : 'self_declared';
   if (profile.status === 'rejected') {
+    if(hasGst&&requiresApplicantIdentity(profile.business_type)){
+      const certificate=documents.find(d=>d.kind==='gst'),personal=documents.find(d=>d.kind==='personal_id');
+      recordGstApplicant(report,checkGstApplicant(profile,certificate&&currentExtraction(certificate,extractions),personal&&currentExtraction(personal,extractions)));
+    }
     const recheckBank = canRecheckBank(profile) && profile.rejection_source !== 'admin';
     if (recheckBank || (canRecheckRejection(profile) && profile.rejection_source !== 'admin' && principalProprietor)) {
       const rechecked = await checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired);
@@ -143,6 +148,12 @@ export async function checkVendorRegistration(profile, documents, extractions, {
     return { decision: 'manual', report, gstin };
   }
   return checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired);
+}
+
+function recordGstApplicant(report,link){
+ report.gstApplicantPolicy=GST_APPLICANT_POLICY;
+ report.checks.gst_applicant_role=link.status;
+ if(link.matched){report.checks.representative='gst_listed_role';report.comparisons.applicant_gst_name=link.nameMatch;report.gstApplicant={page:link.page,designation:link.designation};}
 }
 
 async function checkVendorDocuments(profile, documents, extractions, report, gstLookup, authorityRequired) {
@@ -187,6 +198,12 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
         report.reasonCodes.push('BANK_ACCOUNT_UNCERTAIN');
         reasons.push('The account number remains uncertain after rereading. Upload a clearer bank proof with all digits visible.');
       }
+    }
+    if(!reasons.length&&requiresApplicantIdentity(profile.business_type)){
+      const personal=documents.find(d=>d.kind==='personal_id');
+      const link=checkGstApplicant(profile,gstDoc,personal&&currentExtraction(personal,extractions));
+      recordGstApplicant(report,link);
+      if(!link.matched){reasons.push(link.reason);report.reasonCodes.push(link.code);}
     }
     if (!reasons.length) {
       const localPan = exposedField(panDoc, 'holder_name');
@@ -439,7 +456,7 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
     extractions = (data || []).filter(row => versions.get(row.document_id) === row.model);
     const required = new Set(requiredRegistrationDocuments(!!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst'),false,profile.business_type));
     const documentRefresh = documents.filter(doc => required.has(doc.kind) && Object.hasOwn(rules, doc.kind) && !currentExtraction(doc, extractions) &&
-      ((profile.status === 'draft' && (doc.kind === 'cheque' || isApplicantDocument(doc.kind) || (data || []).some(row => row.document_id === doc.id && row.source_path === doc.path))) ||
+      ((profile.status === 'draft' && (doc.kind === 'cheque' || isApplicantDocument(doc.kind) || (doc.kind==='gst'&&requiresApplicantIdentity(profile.business_type)) || (data || []).some(row => row.document_id === doc.id && row.source_path === doc.path))) ||
         (doc.kind === 'cheque' && recheckRejected)));
     for (const doc of documentRefresh) {
       try {
