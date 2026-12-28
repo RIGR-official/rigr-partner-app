@@ -6,11 +6,15 @@ import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { useAuth, useRows, usePagedRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, statusKind, useToast } from '../components/ui.jsx';
+import EquipmentFilter from '../components/EquipmentFilter.jsx';
+import ParkingDates from '../components/ParkingDates.jsx';
+import { localDateValue } from '../../shared/insuranceExpiry.js';
 
 const PARK_LABEL = { requested: 'Requested', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled' };
 const OP_LABEL = { requested: 'Requested', matching: 'Being matched', provided: 'Operator provided', cancelled: 'Cancelled', closed: 'Closed', declined: 'Declined' };
 const TECH_LABEL = { requested: 'Requested (Acknowledged in 2 hrs)', assigned: 'Technician assigned', cancelled: 'Cancelled', visited: 'Visited', closed: 'Closed', declined: 'Declined' };
 const PROBLEMS = ['Engine', 'Hydraulics', 'Electrical', 'Undercarriage / tyres', 'Boom / arm / attachment', 'Routine service', 'Other'];
+const ADD_MACHINE_OPTION = '__add_equipment__';
 function StatusCorner({ status, label }) {
   const tone = ['approved', 'provided', 'assigned'].includes(status) ? 'success'
     : ['closed', 'visited'].includes(status) ? 'complete'
@@ -28,6 +32,12 @@ function RequestHistoryPager({ history }) {
 
 function RequestEquipment({ machine }) {
   return <div className="request-equipment"><span>Equipment</span><strong>{machine?.make_model || 'Equipment not available'}</strong>{machine?.reg_number && <span className="request-registration" data-no-translate>{machine.reg_number}</span>}</div>;
+}
+
+function ParkingMapLink({ location }) {
+  const href = location?.map_url?.trim();
+  if (!href || !/^https?:\/\//i.test(href)) return null;
+  return <a className="parking-map-link" href={href} target="_blank" rel="noopener noreferrer">{t('Open in Maps')} <BenefitIcon type="arrow" /></a>;
 }
 
 function BenefitIcon({ type }) {
@@ -52,7 +62,7 @@ export default function Parking({ requestsOnly = false }) {
 
   // Rows for all 3 benefits
   const { rows: locs } = useRows('parking_locations', requestsOnly ? {} : { eq: { active: true } });
-  const parkingHistory = usePagedRows('parking_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number), parking_location:location_id(name)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], !!profile?.id, 'owner_id');
+  const parkingHistory = usePagedRows('parking_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number), parking_location:location_id(name,map_url)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], requestsOnly && !!profile?.id, 'owner_id');
   const { rows: parkReqs, reload: reloadParking } = parkingHistory;
   const operatorHistory = usePagedRows('operator_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], !!profile?.id, 'owner_id');
   const { rows: opReqs, reload: reloadOperators } = operatorHistory;
@@ -109,7 +119,7 @@ export default function Parking({ requestsOnly = false }) {
           {!locs && <Spinner />}
           {locs?.length === 0 && <p className="mp-reference-empty">No parking locations available right now.</p>}
           {(locs || []).map(l => <article className="mp-reference-card mp-reference-parking" key={l.id}>
-            <div><strong>{l.name}</strong><p>{l.address || 'RIGR listed location'}</p><p>Up to {l.max_days} days · {l.slots} parking slots</p></div>
+            <div><strong>{l.name}</strong><p>{l.address || 'RIGR listed location'}</p><p>Up to {l.max_days} days · {l.slots} parking slots</p><ParkingMapLink location={l} /></div>
             <button type="button" className="mp-reference-orange-btn" onClick={() => setSheet({ type: 'parking', data: l })}>Book <BenefitIcon type="arrow" /></button>
           </article>)}
         </div>
@@ -123,7 +133,19 @@ export default function Parking({ requestsOnly = false }) {
       {((parkReqs || []).length > 0 || parkingHistory.error) && (
         <section className="mp-reference-history" aria-labelledby="parking-history-heading">
           <h2 id="parking-history-heading">Parking</h2>
-          {(parkReqs || []).map((r) => <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}><div className="benefit-request-head"><RequestEquipment machine={r.equipment || machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div><div className="request-location"><BenefitIcon type="parking" /><span>{r.parking_location?.name || loc(r.location_id)?.name || [r.city, r.state, r.pincode].filter(Boolean).join(' · ') || 'Parking location unavailable'}</span></div><div className="request-dates"><BenefitIcon type="history" /><span>{fmtDate(r.from_date)} to {fmtDate(r.to_date)}</span></div>{r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}<RequestTimestamp value={r.created_at} /></div>)}
+          {(parkReqs || []).map((r) => {
+            const yard = r.parking_location || loc(r.location_id);
+            return <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
+              <div className="benefit-request-head"><RequestEquipment machine={r.equipment || machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={PARK_LABEL[r.status] || r.status} /></div>
+              <div className="request-location"><BenefitIcon type="parking" /><div>
+                <div>{yard?.name || [r.city, r.state, r.pincode].filter(Boolean).join(' · ') || 'Parking location unavailable'}</div>
+                <ParkingMapLink location={yard} />
+              </div></div>
+              <div className="request-dates"><BenefitIcon type="history" /><span>{fmtDate(r.from_date)} to {fmtDate(r.to_date)}</span></div>
+              {r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'parking', reloadParking)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
+              <RequestTimestamp value={r.created_at} />
+            </div>;
+          })}
           <RequestHistoryPager history={parkingHistory} />
         </section>
       )}
@@ -163,7 +185,7 @@ export default function Parking({ requestsOnly = false }) {
       {sheet?.type === 'parking' && (
         <ParkSheet
           loc={sheet.data}
-          locations={locs || []}
+          locations={locs}
           machines={machines || []}
           profileId={profile?.id}
           onClose={() => setSheet(null)}
@@ -183,16 +205,20 @@ export default function Parking({ requestsOnly = false }) {
 
 // ------------------------------------------------------------------ 1. Parking Sheet
 function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine }) {
-  const today = new Date().toISOString().slice(0, 10);
-  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', location_id: loc?.id || '', from_date: today, to_date: today, state: '', pincode: '' });
+  const today = localDateValue();
+  const [f, setF] = useState({ equipment_id: machines[0]?.id || '', location_id: loc?.id || '', from_date: today, to_date: today });
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const useCityDetails = f.location_id === '';
-  const selectedLoc = locations.find((x) => x.id === f.location_id);
+  const locationsById = new Map((locations || []).map(location => [location.id, location]));
+  const selectedLoc = locationsById.get(f.location_id);
+  const locationLabel = id => {
+    const location = locationsById.get(id);
+    return [location.name, location.address].filter(Boolean).join(' · ');
+  };
   const selectEquipment = (e) => {
-    if (e.target.value === '__add_equipment__') {
+    if (e.target.value === ADD_MACHINE_OPTION) {
       onAddMachine();
       return;
     }
@@ -200,23 +226,22 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
   };
 
   const send = async (e) => {
-    e.preventDefault(); setErr('');
+    e.preventDefault();
+    if (busy) return;
+    setErr('');
+    if (!selectedLoc) { setErr(t('Select a listed parking location.')); return; }
+    if (f.from_date < today) { setErr(t('Select today or a future date.')); return; }
     const days = (new Date(f.to_date) - new Date(f.from_date)) / 86400000 + 1;
     if (!(days >= 1)) { setErr('The end date must be after the start date.'); return; }
-    if (!useCityDetails && !selectedLoc) { setErr('That yard is no longer listed. Choose another location.'); return; }
-    if (selectedLoc && days > selectedLoc.max_days) { setErr(`This yard allows up to ${selectedLoc.max_days} days per request.`); return; }
-    if (useCityDetails && !f.state.trim()) { setErr('Enter your state.'); return; }
-    if (useCityDetails && !/^\d{6}$/.test(f.pincode.trim())) { setErr('Enter a valid 6-digit pincode.'); return; }
+    if (days > selectedLoc.max_days) { setErr(`This yard allows up to ${selectedLoc.max_days} days per request.`); return; }
     setBusy(true);
     try {
       const [request] = await db.from('parking_requests').insert({
         owner_id: profileId,
-        location_id: selectedLoc?.id || null,
+        location_id: selectedLoc.id,
         equipment_id: f.equipment_id || null,
         from_date: f.from_date,
         to_date: f.to_date,
-        state: useCityDetails ? f.state.trim() || null : null,
-        pincode: useCityDetails ? f.pincode.trim() || null : null,
       });
       if (!request?.id) throw new Error('Could not save the parking request.');
       sendRequestReceipt('parking', 'received', request.id);
@@ -230,36 +255,36 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
       {done ? (
         <div className="stack">
           <div className="alert-ok">Free parking request sent! RIGR team will confirm your bay allocation.</div>
+          <ParkingMapLink location={selectedLoc} />
           <button type="button" className="btn primary block" onClick={onClose}>Done</button>
         </div>
       ) : (
         <form onSubmit={send} className="stack">
-          <div>
-            <label htmlFor="plocation">RIGR Listed Location <span className="small muted">(Optional)</span></label>
-            <select id="plocation" value={f.location_id} onChange={set('location_id')}>
-              <option value="">Use My City Details</option>
-              {locations.map((l) => <option key={l.id} value={l.id}>{l.name} · {l.address}</option>)}
-            </select>
-          </div>
+          <EquipmentFilter id="plocation" label="Parking location" title="Select location" searchLabel="Search locations"
+            emptyLabel="No matching locations." options={[...locationsById.keys()]} value={selectedLoc?.id || ''}
+            getOptionLabel={locationLabel} disabled={busy || !locationsById.size} onChange={locationId => {
+              setF(current => ({ ...current, location_id: locationId }));
+              setErr('');
+            }}>
+            <ParkingMapLink location={selectedLoc} />
+          </EquipmentFilter>
+          {locations?.length === 0 && <p className="hint">{t('No parking locations available right now.')}</p>}
           <div>
             <label htmlFor="pm">Equipment</label>
             <select id="pm" value={f.equipment_id} onChange={selectEquipment}>
               {!machines.length && <option value="" disabled>Select a machine</option>}
               {machines.map((m) => <option key={m.id} value={m.id}>{m.make_model} ({m.type})</option>)}
-              <option value="__add_equipment__">+ {t('Add machine')}</option>
+              <option value={ADD_MACHINE_OPTION}>+ {t('Add machine')}</option>
             </select>
           </div>
-          <div className="grid2">
-            <div><label htmlFor="pf">From Date</label><input id="pf" type="date" min={today} value={f.from_date} onChange={set('from_date')} /></div>
-            <div><label htmlFor="pt">To Date</label><input id="pt" type="date" min={f.from_date} value={f.to_date} onChange={set('to_date')} /></div>
-          </div>
-          <div className={`grid2 parking-city-fields${useCityDetails ? '' : ' is-locked'}`}>
-            <div><label htmlFor="pst">State{useCityDetails ? ' *' : ''}</label><input id="pst" type="text" maxLength={60} required={useCityDetails} disabled={!useCityDetails} value={useCityDetails ? f.state : ''} onChange={set('state')} placeholder="e.g. Haryana" /></div>
-            <div><label htmlFor="ppc">Pincode{useCityDetails ? ' *' : ''}</label><input id="ppc" type="text" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" required={useCityDetails} disabled={!useCityDetails} value={useCityDetails ? f.pincode : ''} onChange={set('pincode')} placeholder="e.g. 122015" /></div>
-          </div>
+          <ParkingDates today={today} from={f.from_date} to={f.to_date} maxDays={selectedLoc?.max_days} disabled={busy}
+            onChange={(fromDate, toDate) => {
+              setF(current => ({ ...current, from_date: fromDate, to_date: toDate }));
+              setErr('');
+            }} />
           <p className="small muted">Complimentary Parking for RIGR Members.</p>
           {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy}>Confirm Free Parking Request</button>
+          <button className="btn primary block" disabled={busy || !selectedLoc}>Confirm Free Parking Request</button>
         </form>
       )}
     </Sheet>

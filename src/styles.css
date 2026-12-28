@@ -4783,22 +4783,6 @@ label.row:has(input[type=checkbox]:not([role])) {
   border-radius: 12px;
 }
 
-.parking-city-fields.is-locked input:disabled {
-  background: #e9edf3;
-  border-color: #d5dde7;
-  color: #59687a;
-  cursor: not-allowed;
-  opacity: 1;
-}
-
-.parking-city-fields.is-locked input::placeholder {
-  color: #59687a;
-}
-
-.parking-city-fields.is-locked label {
-  color: #59687a;
-}
-
 .mp-req-list {
   display: flex;
   flex-direction: column;
@@ -7383,6 +7367,16 @@ h4 {
 .request-location, .request-dates { display: flex; align-items: flex-start; gap: .5rem; order: 1; color: #43546d; font-size: var(--text-label); line-height: 1.5; }
 .request-location svg, .request-dates svg { width: 18px; height: 18px; flex: none; margin-top: .1rem; }
 .request-location { color: var(--navy); font-weight: var(--font-medium); }
+.parking-map-link { display: inline-flex; align-items: center; gap: .35rem; align-self: flex-start; min-height: 44px; color: #21558a; font-size: var(--text-label); font-weight: var(--font-semibold); text-decoration: underline; text-underline-offset: .15em; }
+.parking-map-link svg { width: 16px; height: 16px; flex: none; margin: 0; }
+.parking-calendar { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.parking-calendar .hint { margin: 0 0 .5rem; }
+.parking-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .125rem; margin-top: .5rem; text-align: center; }
+.parking-calendar-grid span { color: var(--muted); font-size: var(--text-caption); }
+.parking-calendar-grid button { min-height: 40px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: #f4f7fa; color: var(--navy); font: inherit; cursor: pointer; }
+.parking-calendar-grid button[aria-pressed="true"] { border-color: #9bb2d2; background: #e1ebfa; font-weight: var(--font-semibold); }
+.parking-calendar-grid button:disabled { opacity: .45; cursor: default; }
+.parking-date-dialog > .btn { flex-shrink: 0; }
 .request-problem { order: 1; color: var(--navy); font-size: var(--text-label); font-weight: var(--font-medium); }
 .machine-custom-city { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr); grid-column: 1 / -1; align-items: center; gap: .25rem .75rem; margin-top: .625rem; min-width: 0; }
 .machine-custom-city > input { width: 100%; }
