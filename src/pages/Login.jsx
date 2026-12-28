@@ -1,3 +1,4 @@
+import { formatPhoneNumber } from '../lib/phoneDisplay.js';
 import { useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
@@ -64,7 +65,7 @@ export default function Login() {
     <DemoFlag />
     <header className="topbar"><Brand /></header>
     <main className="staff-signin vendor-signin vendor-login"><div className="staff-signin-shell">
-      <div className="staff-signin-intro"><h1 className="feature-heading"><FeatureIcon name="access" compact /><span>{joining ? 'Register' : 'Log In'}</span></h1><p>{sent ? `WhatsApp code sent to +${normMobile(mobile)}` : 'Verify your mobile number on WhatsApp.'}</p></div>
+      <div className="staff-signin-intro"><h1 className="feature-heading"><FeatureIcon name="access" compact /><span>{joining ? 'Register' : 'Log In'}</span></h1><p>{sent ? `WhatsApp code sent to ${formatPhoneNumber(mobile)}` : 'Verify your mobile number on WhatsApp.'}</p></div>
       <div className="staff-signin-card stack">
         {sessionError && <div className="field-error" role="alert"><p>{sessionError}</p><button type="button" className="btn small" onClick={refresh}>Retry session check</button></div>}
         {loc.state?.applicationResult === 'pending' && <div className="alert-warn" role="status">Your documents are under review by the admin team.</div>}

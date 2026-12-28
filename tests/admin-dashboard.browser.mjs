@@ -69,6 +69,31 @@ try{
  const queue=label=>page.locator('.admin-request-tile').filter({hasText:label});
 
 
+ const phoneShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-phone-display-'));
+ await open('staff',417);await page.locator('.staff-mobile-list').waitFor();
+ await page.evaluate(()=>{fixture.tables.profiles[0].mobile='919266687051';fixture.tables.profiles[0].contact_mobile='919266687051';window.emit();});
+ await page.locator('.staff-mobile-row').filter({hasText:'Sharma Equipments'}).getByText('+91 92666 87051',{exact:true}).waitFor();
+ for(const width of [320,417,1440]){
+  await page.setViewportSize({width,height:900});
+  const search=page.getByPlaceholder('Search name, mobile, email, GST…');
+  await search.fill('+91 92666 87051');
+  if(width<768){assert.equal(await page.locator('.staff-mobile-row').count(),1);await page.locator('.staff-mobile-row').click();}
+  else {assert.equal(await page.locator('.staff-table tbody tr').count(),1);await page.locator('.staff-table tbody tr').getByRole('button',{name:'View',exact:true}).click();}
+  await page.locator('.staff-detail-panel').getByText('+91 92666 87051',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'Phone details '+width);
+  await page.screenshot({path:phoneShots+'/staff-'+width+'.png',fullPage:true});
+  if(width<768)await page.getByRole('button',{name:'Back to staff list',exact:true}).click();
+  await search.clear();
+ }
+ await open();await row(0).waitFor();await page.evaluate(()=>{fixture.tables.profiles[0].mobile='919266687051';window.emit();});
+ await page.getByRole('searchbox',{name:'Search owners'}).fill('+91 92666 87051');await row(0).waitFor();assert.equal(await page.locator('.owner-table-body > [role=row]').count(),1);
+ await review(0);await page.locator('.owner-contact-details summary').click();await page.getByText('+91 92666 87051',{exact:true}).waitFor();
+ await queue('Parking Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
+ await queue('Technician Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
+ await queue('Operator Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
+ assert.equal(await page.evaluate(()=>fixture.writes.length),0,'Phone display and search do not rewrite saved data');
+ checks.push('Staff mobile/desktop lists and details, owner reviews, and parking/operator/technician cards share grouped phone display; raw and formatted search work without data changes');
+ if(process.env.RIGR_PHONE_DISPLAY_ONLY){assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,screenshots:phoneShots},null,2));} else {
  const statusShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-owner-status-'));
  await open();await row(0).waitFor();
  await page.evaluate(()=>{
@@ -505,5 +530,6 @@ try{
  assert.equal(await page.evaluate(()=>fixture.calls.some(c=>c.name==='doc-url'&&c.args.path.includes('private-draft'))),false);
  checks.push('Vendor background-draft photos and proofs stay out of admin review until explicitly submitted');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,dialogsHandled:dialogs.length,screenshots:out},null,2));
+}
 }
 }finally{await browser.close();}

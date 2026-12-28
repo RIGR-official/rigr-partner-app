@@ -19,6 +19,7 @@ import { useRows } from '../../lib/auth.jsx';
 import { prepareMachinePhoto } from '../../lib/machinePhoto.js';
 import { uploadPhotoPool } from '../../../shared/photoUploadPool.js';
 import { machineDocumentOptions } from '../../../shared/machineDocuments.js';
+import { formatPhoneNumber, matchesPhoneSearch } from '../../lib/phoneDisplay.js';
 import { normMobile, validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
@@ -104,8 +105,8 @@ const useOwners = () => { const { rows } = useRows('profiles'); return useMemo((
 const who = (owners, id) => {
   const p = owners.get(id);
   const number = p?.contact_mobile || p?.mobile;
-  const phone = normMobile(number) || number;
-  return `${p?.business_name || 'Owner'}${phone ? ` (+${String(phone).replace(/^\+/, '')})` : ''}`;
+  const phone = formatPhoneNumber(number);
+  return `${p?.business_name || 'Owner'}${phone ? ` (${phone})` : ''}`;
 };
 
 // ------------------------------------------------------------------ owners
@@ -407,7 +408,7 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
       {gstError && <p className="owner-format-warning" role="status">{gstError}</p>}
       <details className="owner-contact-details"><summary>{t('Contact and applicant details')}<OwnerReviewIcon kind="chevron" /></summary>
         <dl className="owner-read-values">
-          <div><dt>{t('Phone')}</dt><dd data-no-translate>{p.mobile || p.contact_mobile || t('Not provided')}</dd></div>
+          <div><dt>{t('Phone')}</dt><dd data-no-translate>{formatPhoneNumber(p.mobile || p.contact_mobile) || t('Not provided')}</dd></div>
           <div><dt>{t('Community name')}</dt><dd data-no-translate>{assignedAlias || t(p.alias_id ? 'Unavailable' : 'Not assigned')}</dd></div>
           {p.email && <div><dt>{t('Email')}</dt><dd data-no-translate>{p.email}</dd></div>}
           {businessType && <div><dt>{t('Applicant role')}</dt><dd>{t(p.representative_role === 'principal' ? businessType.role : 'Authorized representative')}</dd></div>}
@@ -1330,7 +1331,7 @@ export function Users({ me }) {
   const changeRole = async (p, nextRole) => {
     if (p.id === me.id && nextRole !== me.role) return;
     const label = nextRole === 'super_admin' ? 'Super Admin' : nextRole === 'admin' ? 'Admin' : 'Vendor';
-    const ok = await confirm('Change user role?', `Change ${p.business_name || p.mobile || p.email} to ${label}?`, 'Confirm');
+    const ok = await confirm('Change user role?', `Change ${p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email} to ${label}?`, 'Confirm');
     if (!ok) return;
     await db.from('profiles').update({ role: nextRole }, { eq: { id: p.id } });
     await audit(me, `role_${nextRole}`, p.id);
@@ -1353,14 +1354,14 @@ export function Users({ me }) {
     if (q) {
       const hay = [p.business_name, p.mobile, p.contact_mobile, p.email, p.city, p.pan, p.gstin]
         .filter(Boolean).join(' ').toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (!hay.includes(q) && ![p.mobile, p.contact_mobile].some(number => matchesPhoneSearch(number, q))) return false;
     }
     return true;
   });
 
   const removeUser = async (p) => {
     if (removalInFlight.current) return;
-    const label = p.business_name || p.mobile || p.email || 'User';
+    const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
     const ok = await confirm('Remove user?', `Permanently remove ${label}? They will be logged out immediately and cannot log in again.`, 'Remove');
     if (!ok) return;
     removalInFlight.current = true;
@@ -1432,7 +1433,7 @@ export function Users({ me }) {
         </aside>
       );
     }
-    const label = p.business_name || p.mobile || p.email || 'User';
+    const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
     const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
     const registrationAttempts = Number(p.registration_attempts || 0) || (['pending', 'approved', 'rejected'].includes(p.status) && ['owner', 'vendor'].includes(p.role) && !p.created_by ? 1 : 0);
     return (
@@ -1452,7 +1453,7 @@ export function Users({ me }) {
         </div>
 
         <dl className="staff-meta-grid">
-          <div><dt>Mobile</dt><dd className="tabular">{p.mobile || p.contact_mobile || '—'}</dd></div>
+          <div><dt>Mobile</dt><dd className="tabular">{formatPhoneNumber(p.mobile || p.contact_mobile) || '—'}</dd></div>
           <div><dt>City</dt><dd>{p.city || '—'}</dd></div>
           <div className="is-full"><dt>Email</dt><dd>{p.email ? String(p.email).toLowerCase() : '—'}</dd></div>
           <div><dt>PAN</dt><dd className="tabular">{p.pan || '—'}</dd></div>
@@ -1462,13 +1463,13 @@ export function Users({ me }) {
           {p.created_by && (
             <div className="is-full">
               <dt>Added by RIGR</dt>
-              <dd>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${profileById.get(p.created_by).mobile}` : ''}</dd>
+              <dd>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${formatPhoneNumber(profileById.get(p.created_by).mobile)}` : ''}</dd>
             </div>
           )}
           {p.reviewed_by && (
             <div className="is-full">
               <dt>Reviewed by</dt>
-              <dd>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${profileById.get(p.reviewed_by).mobile}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</dd>
+              <dd>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${formatPhoneNumber(profileById.get(p.reviewed_by).mobile)}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</dd>
             </div>
           )}
         </dl>
@@ -1518,7 +1519,7 @@ export function Users({ me }) {
       {confirmEl}{dlg}
       {editing && <EditVendorSheet me={me} profile={editing} documents={(docs || []).filter((doc) => doc.owner_id === editing.id)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reloadProfiles(); reloadDocs(); }} />}
       {activeRoleUser && (
-        <Sheet title={`Change role · ${activeRoleUser.business_name || activeRoleUser.mobile || activeRoleUser.email || 'User'}`} onClose={() => setRoleMenu(null)}>
+        <Sheet title={`Change role · ${activeRoleUser.business_name || formatPhoneNumber(activeRoleUser.mobile || activeRoleUser.contact_mobile) || activeRoleUser.email || 'User'}`} onClose={() => setRoleMenu(null)}>
           <div className="stack" style={{ gap: '.5rem' }}>
             {[['vendor', 'Vendor'], ['admin', 'Admin'], ['super_admin', 'Super Admin']].map(([val, lbl]) => {
               const cur = activeRoleUser.role === 'owner' ? 'vendor' : (activeRoleUser.role || 'vendor');
@@ -1618,9 +1619,9 @@ export function Users({ me }) {
                       <tbody>
                         {visibleProfiles.map((p, idx) => {
                           const rowKey = p.id || `u-${idx}`;
-                          const label = p.business_name || p.mobile || p.email || 'User';
+                          const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
                           const isSelected = rowKey === selectedKey;
-                          const contactLine = [p.mobile || p.contact_mobile, p.email ? String(p.email).toLowerCase() : ''].filter(Boolean).join(' · ');
+                          const contactLine = [formatPhoneNumber(p.mobile || p.contact_mobile), p.email ? String(p.email).toLowerCase() : ''].filter(Boolean).join(' · ');
                           return (
                             <tr
                               key={rowKey}
@@ -1653,7 +1654,7 @@ export function Users({ me }) {
                   <div className="staff-mobile-list">
                     {visibleProfiles.map((p, idx) => {
                       const rowKey = p.id || `u-${idx}`;
-                      const label = p.business_name || p.mobile || p.email || 'User';
+                      const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
                       return (
                         <button
                           key={rowKey}
@@ -1664,7 +1665,7 @@ export function Users({ me }) {
                           <span className="staff-avatar" aria-hidden="true">{String(label).slice(0, 2).toUpperCase()}</span>
                           <span className="staff-mobile-row-body">
                             <strong>{label}</strong>
-                            {(p.mobile || p.contact_mobile) && <span className="staff-mobile-phone tabular">{p.mobile || p.contact_mobile}</span>}
+                            {(p.mobile || p.contact_mobile) && <span className="staff-mobile-phone tabular">{formatPhoneNumber(p.mobile || p.contact_mobile)}</span>}
                             <span className="staff-mobile-badges">
                               {renderStatusBadge(p.status)}
                               <span className="staff-mobile-role-text">{(p.role === 'owner' ? 'vendor' : (p.role || 'vendor')) === 'super_admin' ? 'Super Admin' : (p.role === 'admin' ? 'Admin' : 'Vendor')}</span>

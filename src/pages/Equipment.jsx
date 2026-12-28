@@ -1,3 +1,4 @@
+import { formatPhoneNumber } from '../lib/phoneDisplay.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
@@ -82,7 +83,7 @@ function MachineOwnerDetails({ ownerId }) {
   });
   const owner = rows?.[0];
   const phone = owner?.contact_mobile?.trim() || owner?.mobile?.trim();
-  const displayPhone = /^\d{12}$/.test(phone || '') && phone.startsWith('91') ? `+${phone}` : phone;
+  const displayPhone = formatPhoneNumber(phone);
   return (
     <section className="card stack equipment-preview-summary" aria-label="Owner details" style={{ gap: '.65rem' }}>
       <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>Owner details</h2>

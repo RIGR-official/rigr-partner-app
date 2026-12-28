@@ -1,3 +1,4 @@
+import { matchesPhoneSearch } from '../../lib/phoneDisplay.js';
 import OwnerDecisionSummary from './OwnerDecisionSummary.jsx';
 import { t, useLang } from '../../lib/i18n.js';
 import { requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
@@ -14,7 +15,7 @@ export default function OwnerApprovalList({ owners, ownerStatus = 'pending', doc
   useLang();
   const query = search.trim().toLocaleLowerCase();
   const matches = owners.filter(owner => [owner.business_name, owner.city, owner.mobile, owner.contact_mobile,
-    TYPE_LABELS[owner.business_type], t(TYPE_LABELS[owner.business_type] || '')].some(value => String(value || '').toLocaleLowerCase().includes(query)));
+    TYPE_LABELS[owner.business_type], t(TYPE_LABELS[owner.business_type] || '')].some(value => String(value || '').toLocaleLowerCase().includes(query)) || [owner.mobile, owner.contact_mobile].some(number => matchesPhoneSearch(number, query)));
   const pending = ownerStatus === 'pending';
   const statusLabel = { pending: 'Pending review', approved: 'Approved', rejected: 'Rejected' }[ownerStatus];
   if (!owners.length) return <div className="owner-list-empty" role="status"><strong>{t(pending ? 'No owners awaiting review' : ownerStatus === 'approved' ? 'No approved owners' : 'No rejected owners')}</strong><p>{t(pending ? 'New registrations will appear here.' : 'Applications will appear here after a decision.')}</p></div>;
