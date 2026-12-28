@@ -10,6 +10,7 @@ import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/u
 import { evaluateHealth } from '../../../shared/health.js';
 import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES } from '../../../shared/requestStatuses.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
+import AdminSignInIcon from '../../components/admin/AdminSignInIcon.jsx';
 import { AdminAuthFrame, AdminPasswordRecovery } from './AdminPasswordRecovery.jsx';
 import { t, useLang } from '../../lib/i18n.js';
 
@@ -505,8 +506,8 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
         {notStaff && <div className="alert-error">Not authorised for admin login.</div>}
         {resetComplete && <div className="alert-ok small" role="status">Password updated. Sign in with your new password.</div>}
         <div className="staff-signin-tabs" role="group" aria-label="Sign-in method">
-          <button type="button" aria-pressed={mode === 'email'} disabled={busy} onClick={() => { setMode('email'); setErr(''); }}>Email &amp; Pass</button>
-          <button type="button" aria-pressed={mode === 'otp'} disabled={busy} onClick={() => { setMode('otp'); setErr(''); }}>Mobile &amp; OTP</button>
+          <button type="button" aria-pressed={mode === 'email'} disabled={busy} onClick={() => { setMode('email'); setErr(''); }}><AdminSignInIcon kind="email" /><span>Email &amp; Pass</span></button>
+          <button type="button" aria-pressed={mode === 'otp'} disabled={busy} onClick={() => { setMode('otp'); setErr(''); }}><AdminSignInIcon kind="phone" /><span>Mobile &amp; OTP</span></button>
         </div>
         {DEMO && <div className="alert-ok small">Demo Admin: <strong>9999900000</strong> · Super Admin: <strong>9999900001</strong> · Code: <strong>123456</strong></div>}
         {mode === 'email' ? (
@@ -516,7 +517,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
             {err && <div className="field-error" role="alert">{err}</div>}
 
             {passwordLimit.seconds > 0 && <p className="field-error">Too many incorrect password attempts. {passwordLimit.timerText}</p>}
-            <button className="btn primary block" disabled={busy || !!passwordLimit.seconds}>{busy ? 'Signing in…' : 'Sign In to Console'} <span aria-hidden="true">→</span></button>
+            <button className="btn primary block" disabled={busy || !!passwordLimit.seconds}>{busy ? 'Signing in…' : 'Sign In to Console'} <AdminSignInIcon kind="arrow" /></button>
           </form>
         ) : (
           <form key="otp" onSubmit={f.sent ? verifyOtp : sendOtp} className="stack staff-signin-otp">
