@@ -1,3 +1,4 @@
+import { authorizeDocumentEnvironment, documentVerificationConfig, documentVerificationForProfile, mockProvenance, assertMockOwner } from './_documentVerificationConfig.js';
 import { requiresApplicantIdentity, isApplicantDocument, APPLICANT_DECLARATION_VERSION } from '../shared/applicantIdentity.js';
 import { checkApplicantDocuments } from './_applicantIdentity.js';
 import { canRequestNameReview } from '../shared/registrationReview.js';
@@ -92,9 +93,12 @@ const canRecheckBank = profile => profile.status === 'rejected' &&
   /(?:The bank proof has a missing or invalid account number or IFSC|The (?:account number|IFSC) on the bank proof is missing, unreadable or invalid)\./u.test(profile.reject_reason || '');
 
 export async function checkVendorRegistration(profile, documents, extractions, { gstLookup = verifyRegistrationGst, identityDeclaration = false } = {}) {
+  const mockConfig=documentVerificationForProfile(profile);
+  assertMockOwner(mockConfig,profile);
+  if(!mockConfig.enabled && extractions.some(row=>row.extracted?.verification_provenance?.simulated || row.model?.startsWith('document-mock-'))) throw Object.assign(Error('Simulated evidence cannot be used for real verification.'),{status:409,code:'SIMULATED_EVIDENCE'});
   const hasGst = !!identifier(profile.gstin) || documents.some(doc => doc.kind === 'gst');
   const report = { schemaVersion: 2, policyVersion: 'automatic-all-business-v1', flow: hasGst ? 'gst' : 'non_gst',
-    checks: {}, comparisons: {}, reasonCodes: [], evidence: {} };
+    checks: {}, comparisons: {}, reasonCodes: [], evidence: {}, ...(mockConfig.enabled?{verification_provenance:mockProvenance(mockConfig)}:{}) };
   if (!['draft', 'rejected'].includes(profile.status)) return { decision: profile.status, report };
   for (const doc of documents) {
     if (!Object.hasOwn(rules, doc.kind)) continue;
@@ -389,20 +393,22 @@ async function checkVendorDocuments(profile, documents, extractions, report, gst
     return { decision: 'reject', report, reasons: [...new Set(report.reasonCodes.map(code => messages[code] ||
       'The document details could not be confirmed. Review the details and upload clear supporting proof.'))] };
   }
+  if(report.verification_provenance?.simulated && report.verification_provenance.scenario==='manual_review') return {decision:'manual',gstin:gstin||null,report:{...report,reviewReason:'simulated_staff_review',reasonCodes:[...report.reasonCodes,'SIMULATED_MANUAL_REVIEW']}};
   report.automaticDecision = true;
   return { decision: 'approve', gstin: gstin || null, report };
 }
 
 const runningGstLookups = new Map();
 export async function cachedGstLookup(sb, profile, options = { includeBusiness: true }) {
+  const mockConfig=documentVerificationForProfile(profile, await authorizeDocumentEnvironment(sb,profile));
   const gstin = identifier(profile.gstin), pan = identifier(profile.pan);
-  const key = JSON.stringify([profile.id, pan, gstin]);
+  const key = JSON.stringify([profile.id, pan, gstin, mockConfig]);
   if (runningGstLookups.has(key)) return { ...await runningGstLookups.get(key), lookupSource: 'shared' };
   const job = (async () => {
     const { data, error } = await sb.from('vendor_gst_prechecks').select('result').eq('owner_id', profile.id)
       .eq('gstin', gstin).eq('pan', pan).gt('expires_at', new Date().toISOString()).maybeSingle();
     if (error) throw Object.assign(new Error('Could not load the saved GST check. Please retry.'), { status: 503 });
-    if (data?.result?.status === 'active' && typeof data.result.legalName === 'string' && exactNameKey(data.result.legalName))
+    if (isDeepStrictEqual(data?.result?.verification_provenance || null,mockConfig.enabled?mockProvenance(mockConfig):null) && data?.result?.status === 'active' && typeof data.result.legalName === 'string' && exactNameKey(data.result.legalName))
       return { ...data.result, lookupSource: 'cache' };
     const result = await verifyRegistrationGst(profile, { ...options, includeBusiness: true });
     const { error: saveError } = await sb.from('vendor_gst_prechecks').upsert({ owner_id: profile.id, gstin, pan, result,
@@ -415,6 +421,7 @@ export async function cachedGstLookup(sb, profile, options = { includeBusiness: 
 }
 
 export async function submitVendorVerification(sb, profile, retryJob, requestNameReview = false) {
+  await authorizeDocumentEnvironment(sb,profile);
   if (!['draft', 'rejected'].includes(profile.status)) return { mode: profile.status };
   const { data: documents, error: docsError } = await sb.from('kyc_documents').select('id,kind,path').eq('owner_id', profile.id).order('created_at').order('id');
   if (docsError) throw Object.assign(new Error('Could not load verification documents. Please try again.'), { status: 503 });
@@ -430,7 +437,7 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
   const recheckRejected = profile.rejection_source !== 'admin' && (canRecheckRejection(profile) || canRecheckBank(profile));
   if (documents.length) {
     const versions = new Map(documents.filter(doc => Object.hasOwn(rules, doc.kind))
-      .map(doc => [doc.id, kycExtractionVersion(doc.kind)]));
+      .map(doc => [doc.id, kycExtractionVersion(doc.kind, profile)]));
     const { data, error } = versions.size
       ? await sb.from('kyc_document_extractions').select('document_id,source_path,extracted,model,content_hash,cache_hit,read_count')
         .eq('owner_id', profile.id)
@@ -464,7 +471,7 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
     p_reasons: verification.reasons || [], p_gstin: verification.gstin ?? null,
   });
   if (error || !result) throw Object.assign(new Error('Could not submit your application. Please try again.'), { status: 503, code: error?.code });
-  if (result.mode === 'rejected' && result.notification_id) {
+  if (!documentVerificationConfig().enabled && result.mode === 'rejected' && result.notification_id) {
     const template = env('WHATSAPP_REGISTRATION_CORRECTION_TEMPLATE').trim();
     const mobile = normMobile(profile.mobile);
     await Promise.allSettled([
@@ -490,7 +497,7 @@ export async function recheckPendingAddress(sb, profile) {
       .select('document_id,source_path,extracted,model').eq('owner_id', profile.id);
     if (docsError || rowsError) return profile;
     const extractions = rows.filter(row => documents.some(doc => doc.id === row.document_id &&
-      doc.path === row.source_path && row.model === kycExtractionVersion(doc.kind)));
+      doc.path === row.source_path && row.model === kycExtractionVersion(doc.kind, profile)));
     const result = await checkVendorRegistration({ ...profile, status: 'draft' }, documents, extractions, { gstLookup: (...args) => cachedGstLookup(sb, ...args) });
     if (result.decision !== 'approve' || result.report.checks.gst_address !== 'not_required') return profile;
     const decided = await sb.rpc('decide_vendor_registration', {

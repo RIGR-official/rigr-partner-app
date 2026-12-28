@@ -1,3 +1,4 @@
+import {assertProductionDocumentAccount} from '../_documentVerificationConfig.js';
 import { fail, hmac, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
 import { authRateLimited, reserveAuthAttempt } from '../_authAttempts.js';
 import { recheckPendingAddress } from '../_vendorVerification.js';
@@ -62,6 +63,7 @@ export async function POST(req) {
     if (profile?.status === 'pending') return fail(403, 'Your application is under process. You can log in after it is approved.');
     if (profile?.status === 'suspended') return fail(403, 'Your account is on hold. Please contact RIGR.');
     if (!profile || !['owner', 'vendor', 'admin', 'super_admin'].includes(profile.role)) return fail(403, 'This number cannot sign in this way.');
+    await assertProductionDocumentAccount(sb,profile);
     const { data: u, error: userError } = await sb.auth.admin.getUserById(profile.id);
     if (userError || !u?.user?.email) return fail(503, 'Could not load your login account. Please contact RIGR.');
     const link = await sb.auth.admin.generateLink({ type: 'magiclink', email: u.user.email });

@@ -1,3 +1,4 @@
+import {assertProductionDocumentAccount} from '../_documentVerificationConfig.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { env, fail, ipOf, json, readJson, sbAdmin, throttle } from '../_lib.js';
 
@@ -62,8 +63,10 @@ export async function POST(req) {
     }
     if (status === 429) return fail(429, 'Too many sign-in requests. Please wait and try again.');
     if (result !== 'success') return fail(status >= 500 ? 503 : 403, 'Could not sign in. Check your account details and try again.');
+    await assertProductionDocumentAccount(sbAdmin(),auth.user);
     return json({ access_token: auth.access_token, refresh_token: auth.refresh_token });
   } catch (error) {
+    if (['SIMULATED_ACCOUNT','DOCUMENT_SAFETY_STORAGE'].includes(error.code)) return fail(error.status,error.message);
     if (error.status === 400 || error.status === 413) return fail(error.status, 'Invalid sign-in request.');
     const detail = String(error?.message || '');
     console.error('Password sign-in could not complete', { stage, code: error.code, status: error.status, message: detail });

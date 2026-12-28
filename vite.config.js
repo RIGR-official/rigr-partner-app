@@ -1,7 +1,9 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import {documentVerificationConfig} from './server/_documentVerificationConfig.js';
 
 const SERVER_ENV_KEYS = [
+  'APP_ENV', 'DOCUMENT_VERIFICATION_MOCK_ENABLED', 'DOCUMENT_VERIFICATION_MOCK_ENVIRONMENT_ID', 'DOCUMENT_VERIFICATION_MOCK_SUPABASE_URL', 'DOCUMENT_VERIFICATION_MOCK_OWNER_IDS', 'DOCUMENT_VERIFICATION_MOCK_SCENARIO', 'DOCUMENT_VERIFICATION_MOCK_FAILURE_STAGE', 'DOCUMENT_VERIFICATION_MOCK_DOCUMENT_KIND', 'DOCUMENT_VERIFICATION_MOCK_IDENTITY_TYPE', 'DOCUMENT_VERIFICATION_MOCK_ADDRESS_TYPE', 'DOCUMENT_VERIFICATION_MOCK_DELAY_MS',
   'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'OTP_PEPPER', 'CRON_SECRET',
   'VITE_SUPABASE_ANON_KEY', 'SUPABASE_AUTH_SECRET_KEY',
   'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_MONTHLY_CALL_CAP', 'GST_API_KEY', 'GSTINAPI_KEY',
@@ -46,6 +48,7 @@ function localApi(env) {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  documentVerificationConfig({...env,...process.env});
   return {
     plugins: [react(), localApi(env)],
     server: {

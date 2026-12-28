@@ -1,3 +1,4 @@
+import DocumentVerificationMode from './components/DocumentVerificationMode.jsx';
 import { useTopbarScroll } from './lib/useTopbarScroll.js';
 import { Component, Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -242,6 +243,7 @@ export default function App() {
   return (
     <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">
       {reloading && <div className={`pull-refresh-status is-${reloading}`} role="status" aria-label="Refreshing"><span className="pull-refresh-spinner" aria-hidden="true" /></div>}
+      <DocumentVerificationMode />
       <Routes location={loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
