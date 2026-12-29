@@ -1,3 +1,4 @@
+import { useInitialPageLoading } from './AppLoader.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { db } from './db.js';
 import { loadOwnerApplications } from './ownerApplications.js';
@@ -27,5 +28,6 @@ export function useOwnerApplications(enabled) {
     });
     return () => { active.current = false; generation.current++; clearTimeout(timer); off(); };
   }, [enabled, reload]);
+  useInitialPageLoading(enabled && rows === null && !error);
   return { rows, error, reload };
 }

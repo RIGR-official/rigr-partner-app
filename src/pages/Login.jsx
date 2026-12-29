@@ -1,3 +1,4 @@
+import { useAppLoader } from '../lib/AppLoader.jsx';
 import { formatPhoneNumber } from '../lib/phoneDisplay.js';
 import { useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -11,6 +12,7 @@ import FeatureIcon from '../components/FeatureIcon.jsx';
 
 export default function Login() {
   useLang();
+  const loader = useAppLoader();
   const { session, profile, loading, sessionError, refresh } = useAuth();
   const [params] = useSearchParams();
   const joining = params.get('join') === '1';
@@ -55,7 +57,9 @@ export default function Login() {
     pending.current = true; setBusy(true); setErr('');
     try {
       await db.auth.verifyOtp(normMobile(mobile), value, { join: joining });
-      await refresh();
+      loader.start();
+      const finish = loader.begin();
+      try { await refresh(); } finally { finish(); }
       nav('/login' + (joining ? '?join=1' : ''), { replace: true, state: { notificationReturn } });
     } catch (error) { setErr(error.message || 'Could not verify the code.'); }
     finally { pending.current = false; setBusy(false); }
@@ -74,7 +78,7 @@ export default function Login() {
           <div><label htmlFor="vendor-mobile">Mobile Number</label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input id="vendor-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={mobile} readOnly={sent} disabled={busy} onChange={(event) => setMobile(event.target.value)} required /></div></div>
           {sent && <div><div className="otp-code-heading"><label htmlFor="vendor-otp">6-digit WhatsApp code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="vendor-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={code} disabled={busy} onChange={(event) => { const value = event.target.value.replace(/\D/g, '').slice(0, 6); setCode(value); if (value.length === 6) void verify(null, value); }} autoFocus /></div>}
           {err && <div className="field-error" role="alert">{err}</div>}
-          <button className="btn primary block" disabled={busy || (sent ? code.length !== 6 : wait > 0)}>{busy ? (sent ? 'Verifying…' : 'Sending…') : sent ? 'Verify Code' : wait > 0 ? `Wait ${wait}s` : 'Send Code'}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
+          <button className="btn primary block" aria-busy={busy} disabled={busy || (sent ? code.length !== 6 : wait > 0)}>{busy && <span className="rigr-button-spinner" aria-hidden="true" />}{busy ? (sent ? 'Verifying…' : 'Sending…') : sent ? 'Verify Code' : wait > 0 ? `Wait ${wait}s` : 'Send Code'}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
           {sent && <><button type="button" className="btn block" disabled={busy || wait > 0} onClick={send}>Resend Code</button><button type="button" className="linkbtn" disabled={busy} onClick={() => { setSent(false); setCode(''); setErr(''); }}>Change mobile number</button></>}
         </form>
         <p className="small vendor-login-register">New vendor? <Link to="/register">Register</Link></p>

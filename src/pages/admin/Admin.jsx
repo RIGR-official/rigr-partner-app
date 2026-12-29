@@ -1,3 +1,4 @@
+import { useAppLoader, useInitialPageLoading } from '../../lib/AppLoader.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useNotificationHighlight } from '../../lib/useNotificationHighlight.js';
@@ -380,6 +381,7 @@ function useAdminCounts(enabled, role) {
     const off = db.subscribe(['profiles', 'equipment', 'technician_requests', 'operator_requests', 'parking_requests'], run);
     return () => { active = false; reload.current = null; off(); };
   }, [enabled, role]);
+  useInitialPageLoading(enabled && Object.keys(counts).length === 0 && !error);
   return { counts, error, reload: () => reload.current?.() };
 }
 
@@ -510,7 +512,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
             {err && <div className="field-error" role="alert">{err}</div>}
 
             {passwordLimit.seconds > 0 && <p className="field-error">Too many incorrect password attempts. {passwordLimit.timerText}</p>}
-            <button className="btn primary block" disabled={busy || !!passwordLimit.seconds}>{busy ? 'Signing in…' : 'Sign In to Console'} <AdminSignInIcon kind="arrow" /></button>
+            <button className="btn primary block" aria-busy={busy} disabled={busy || !!passwordLimit.seconds}>{busy && <span className="rigr-button-spinner" aria-hidden="true" />}{busy ? 'Signing in…' : 'Sign In to Console'} <AdminSignInIcon kind="arrow" /></button>
           </form>
         ) : (
           <form key="otp" onSubmit={f.sent ? verifyOtp : sendOtp} className="stack staff-signin-otp">
@@ -523,7 +525,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
             </div>
             {f.sent && <div><div className="otp-code-heading"><label htmlFor="ac">6-character WhatsApp code</label><span aria-live="polite">{wait > 0 ? `Resend in ${wait}s` : 'You can resend now'}</span></div><input id="ac" className="auth-otp-input" inputMode="text" autoComplete="one-time-code" maxLength={6} placeholder="••••••" value={f.code} onChange={(e) => { const next = e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6); setF((current) => ({ ...current, code: next })); if (next.length === 6 && !busy) verifyOtp(null, next); }} autoFocus /></div>}
             {err && <div className="field-error" role="alert">{err}</div>}
-            <button className="btn primary block" disabled={busy}>{busy ? '...' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
+            <button className="btn primary block" aria-busy={busy} disabled={busy}>{busy && <span className="rigr-button-spinner" aria-hidden="true" />}{busy ? 'Verifying…' : (f.sent ? 'Verify & Log In' : 'Send code')}</button>
             {f.sent && <button type="button" className="btn block" disabled={busy || wait > 0} onClick={sendOtp}>Resend code</button>}
           </form>
         )}
@@ -534,6 +536,7 @@ function StaffLogin({ notStaff, sessionError, retrySession }) {
 
 // ------------------------------------------------------------------ step 2: authenticator code
 function TwoStep({ mfa, refresh }) {
+  const loader = useAppLoader();
   const [enroll, setEnroll] = useState(null);
   const [code, setCode] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -559,7 +562,9 @@ function TwoStep({ mfa, refresh }) {
       await db.auth.mfaVerify(code.trim(), enroll?.id);
       let trust = false; try { trust = !!sessionStorage.getItem('rigr_trust_pending'); sessionStorage.removeItem('rigr_trust_pending'); } catch { /* ignore */ }
       if (trust) await db.auth.trustDevice();
-      await refresh();
+      loader.start();
+      const finish = loader.begin();
+      try { await refresh(); } finally { finish(); }
     } catch (x) { setErr('That code did not work. Check the time on your phone and try the newest code.'); }
     setBusy(false);
   };

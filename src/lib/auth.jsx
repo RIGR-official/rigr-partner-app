@@ -1,3 +1,4 @@
+import { useAppLoader, useInitialPageLoading } from './AppLoader.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from './db.js';
 import { STAFF_ROLES } from './staffRoles.js';
@@ -11,6 +12,8 @@ const emptyAuthState = { loading: false, session: null, profile: null, alias: nu
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ ...emptyAuthState, loading: true });
+  const launchLoader = useAppLoader();
+  useInitialPageLoading(state.loading);
   const stateRef = useRef(state);
   stateRef.current = state;
   const loadId = useRef(0);
@@ -82,6 +85,7 @@ export function AuthProvider({ children }) {
         loadId.current++; clearTimeout(scheduled); verifiedDeadline.current = null; setState(emptyAuthState);
       } else {
         if (event === 'SIGNED_IN' && sessionIdentity(session) !== sessionIdentity(stateRef.current.session)) {
+          launchLoader.start();
           loadId.current++; verifiedDeadline.current = null; setState({ ...emptyAuthState, loading: true });
         }
         schedule();
@@ -93,7 +97,7 @@ export function AuthProvider({ children }) {
     window.addEventListener('pageshow', onResume);
     window.addEventListener('online', onOnline);
     return () => { loadId.current++; clearTimeout(scheduled); off(); document.removeEventListener('visibilitychange', onResume); window.removeEventListener('pageshow', onResume); window.removeEventListener('online', onOnline); };
-  }, [load]);
+  }, [load, launchLoader]);
 
   const sessionUserId = state.session?.user?.id;
   useEffect(() => {
@@ -139,7 +143,7 @@ export function AuthProvider({ children }) {
 }
 
 // Small hook: load rows now and again whenever the table changes (this is what makes things "appear immediately").
-export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn) {
+export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn, launchCritical = tableName !== 'notifications') {
   const requestGeneration = useRef(0), mounted = useRef(true);
   useEffect(() => { mounted.current=true; return () => { mounted.current=false; requestGeneration.current++; }; },[]);
   const [rows, setRows] = useState(null);
@@ -167,6 +171,7 @@ export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn)
     }, scope);
     return () => { requestGeneration.current++; if (timer) clearTimeout(timer); off(); };
   }, [reload, enabled, scopeColumn, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  useInitialPageLoading(launchCritical && enabled && rows === null && !error);
   return { rows, error, reload };
 }
 
@@ -283,5 +288,6 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
     if (loadingRef.current) changesDuringFetch.current.push(apply);
     setRows(apply);
   }, [listKey]);
+  useInitialPageLoading(enabled && rows === null && !error);
   return { rows, loadMore, reload, mergeRows, hasMore, loading, error };
 }

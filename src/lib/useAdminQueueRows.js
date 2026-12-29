@@ -1,3 +1,4 @@
+import { useInitialPageLoading } from './AppLoader.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { db } from './db.js';
 import { loadAdminQueueRows } from './adminQueueFilters.js';
@@ -28,5 +29,6 @@ export function useAdminQueueRows(table, options = {}) {
       ? current.some(item=>item.id===row.id)?current.map(item=>item.id===row.id?row:item):[...current,row]
       : current.filter(item=>item.id!==row.id));
   },[key,reload]);
+  useInitialPageLoading(rows === null && !error);
   return { rows, error, reload, reconcile };
 }
