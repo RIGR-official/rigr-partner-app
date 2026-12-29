@@ -28,6 +28,7 @@ if(mode==='docs-error')state.failOverviewDocs=true;
 const watchers=new Set();db.subscribe=(_t,cb)=>{watchers.add(cb);return()=>watchers.delete(cb);};window.emit=()=>watchers.forEach(cb=>cb());window.lang=setLang;
 const matches=(row,opts={})=>Object.entries(opts.eq||{}).every(([key,value])=>Array.isArray(value)?value.includes(row[key]):row[key]===value)&&Object.entries(opts.neq||{}).every(([key,value])=>row[key]!==value);
 db.from=table=>({
+ count:async(opts={})=>{if(table==='profiles'&&state.failOwners)throw Error('Owner service unavailable');return (state.tables[table]||[]).filter(row=>matches(row,opts)).length;},
  select:async(opts={})=>{state.selects.push({table,opts});if(state.failMachineTable===table)throw Error('Machine service unavailable');if(table==='profiles'&&state.failOwners)throw Error('Owner service unavailable');
  if(table==='kyc_documents'){if(state.holdDocuments)await new Promise(resolve=>{(state.documentWaiters??=[]).push(resolve);});if(opts.eq?.owner_id?state.failSelectedDocs:state.failOverviewDocs)throw Error('Document service unavailable');}
  let rows=(state.tables[table]||[]).filter(row=>matches(row,opts));if(opts.limit)rows=rows.slice(opts.offset||0,(opts.offset||0)+opts.limit);
@@ -69,6 +70,78 @@ try{
  const queue=label=>page.locator('.admin-request-tile').filter({hasText:label});
 
 
+
+
+ const filterShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-admin-filters-'));
+ const expandFilters=async()=>{const button=page.getByRole('button',{name:/^Filters/});if(await button.getAttribute('aria-expanded')!=='true')await button.click();};
+ const clearFilters=async()=>{const button=page.getByRole('button',{name:'Clear filters',exact:true});if(await button.count())await button.first().click();};
+ const checkFilterLayout=async name=>{
+  for(const width of [320,417,768,1440])for(const language of ['en','hi']){
+   await page.setViewportSize({width,height:900});await page.evaluate(language=>window.lang(language),language);await page.evaluate(()=>document.fonts.ready);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,name+' filters '+width+' '+language);
+   if(width===417&&language==='en'){await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));await page.screenshot({path:filterShots+'/'+name+'.png',fullPage:true});}
+  }
+  await page.evaluate(()=>window.lang('en'));await page.setViewportSize({width:320,height:900});await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,name+' filters 200 percent '+JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1).slice(0,14).map(el=>({tag:el.tagName,class:el.className,x:el.getBoundingClientRect().x,width:el.getBoundingClientRect().width,text:el.textContent.slice(0,60)})))));await page.evaluate(()=>document.documentElement.style.fontSize='');
+ };
+ await open();await row(0).waitFor();await expandFilters();
+ await page.getByRole('combobox',{name:'City',exact:true}).selectOption('Delhi');assert.equal(await page.locator('.owner-table-body > [role=row]').count(),2);
+ await page.getByRole('combobox',{name:'Business type',exact:true}).selectOption('company');await page.getByText('No matching owners',{exact:true}).waitFor();
+ await clearFilters();await row(0).waitFor();await checkFilterLayout('owners');
+ await page.getByRole('combobox',{name:'Date range',exact:true}).selectOption('undated');await page.getByText('No matching owners',{exact:true}).waitFor();await clearFilters();
+ await queue('Machine Requests').click();await page.locator('.machine-request-row').first().waitFor();await page.evaluate(()=>{fixture.tables.equipment[1].city='Jaipur';fixture.tables.equipment[1].type='Crane';window.emit();});await expandFilters();
+ await page.getByRole('combobox',{name:'City',exact:true}).selectOption('Jaipur');await page.waitForFunction(()=>document.querySelectorAll('.machine-request-row').length===1);
+ await page.getByRole('combobox',{name:'Machine type',exact:true}).selectOption('Crane');assert.equal(await page.locator('.machine-request-row').count(),1);await checkFilterLayout('machines');await clearFilters();
+ await queue('Technician Requests').click();await page.locator('article[data-notification-ref="request-tech0"]').waitFor();
+ await page.evaluate(()=>{Object.assign(fixture.tables.technician_requests[0],{urgency:'breakdown'});Object.assign(fixture.tables.technician_requests[1],{city:'Jaipur',urgency:'planned'});fixture.tables.technician_requests[2].status='assigned';fixture.tables.technician_requests.push({...fixture.tables.technician_requests[0],id:'old-tech',city:'Jaipur',status:'declined'});window.emit();});await expandFilters();
+ await page.locator('article[data-notification-ref="request-tech0"]').getByRole('textbox',{name:'Technician name',exact:true}).fill('Unsaved technician name');
+ await page.getByRole('searchbox',{name:'Search technician requests'}).fill('request-tech1');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);
+ await page.getByRole('combobox',{name:'City',exact:true}).selectOption('Jaipur');await clearFilters();
+ assert.equal(await page.locator('article[data-notification-ref="request-tech0"]').getByRole('textbox',{name:'Technician name',exact:true}).inputValue(),'Unsaved technician name');
+ await page.getByRole('combobox',{name:'Urgency',exact:true}).selectOption('breakdown');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);await clearFilters();await checkFilterLayout('technician');
+ await page.getByRole('group',{name:'Request status'}).getByRole('button',{name:/^History/}).click();await page.locator('article[data-notification-ref="old-tech"]').waitFor();assert.equal(await page.getByRole('button',{name:'Assign',exact:true}).count(),0);
+ await queue('Operator Requests').click();await page.locator('article[data-notification-ref="request-op0"]').waitFor();await page.evaluate(()=>{fixture.tables.operator_requests[0].shift='Day';Object.assign(fixture.tables.operator_requests[1],{shift:'Night',city:'Jaipur'});window.emit();});await expandFilters();
+ await page.getByRole('combobox',{name:'Shift',exact:true}).selectOption('Night');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);
+ await page.getByRole('searchbox',{name:'Search operator requests'}).fill('Sharma');assert.equal(await page.locator('article.admin-service-card').count(),1);await checkFilterLayout('operator');await clearFilters();
+ await queue('Parking Requests').click();await page.locator('article[data-notification-ref="request-parking0"]').waitFor();await page.evaluate(()=>{fixture.tables.parking_locations.push({id:'west',name:'West yard',city:'Jaipur',active:true,slots:4});fixture.tables.parking_requests[1].location_id='west';window.emit();});await expandFilters();
+ await page.locator('article[data-notification-ref="request-parking0"]').getByRole('textbox',{name:/Note to owner/}).fill('Saved while filtering');
+ await page.getByRole('searchbox',{name:'Search parking requests'}).fill('West yard');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);
+ await page.getByRole('combobox',{name:'City',exact:true}).selectOption('Jaipur');await page.getByRole('combobox',{name:'Parking location',exact:true}).selectOption('West yard');await checkFilterLayout('parking');await clearFilters();
+ assert.equal(await page.locator('article[data-notification-ref="request-parking0"]').getByRole('textbox',{name:/Note to owner/}).inputValue(),'Saved while filtering');
+ await page.evaluate(()=>{fixture.tables.parking_requests[1].status='declined';window.emit();});await page.getByRole('group',{name:'Parking request status'}).getByRole('button',{name:/^Declined/}).click();await page.locator('article[data-notification-ref="request-parking1"]').waitFor();assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);
+ await queue('Flagged Chat').click();await page.evaluate(()=>{fixture.tables.reports=Array.from({length:36},(_,index)=>({id:'report-'+index,author_id:'owner-0',reporter_id:'owner-1',room_id:index===35?'delhi-ncr':'general',message_body:index===35?'Distinct older issue':'Other report '+index,reason:'Spam',created_at:index===35?'2026-01-01':'2026-12-28'}));window.emit();});
+ await page.getByRole('searchbox',{name:'Search flagged chat'}).fill('Distinct older issue');await page.getByText('Distinct older issue',{exact:true}).waitFor();assert.equal(await page.locator('.admin-moderation-card').count(),1);await expandFilters();
+ await page.getByRole('combobox',{name:'Community',exact:true}).selectOption('Delhi NCR');assert.equal(await page.locator('.admin-moderation-card').count(),1);await checkFilterLayout('chat');await clearFilters();
+ assert.equal(await page.locator('.admin-moderation-card').count(),36,'Search includes moderation records past the old 30-row cap');
+ await page.getByRole('combobox',{name:'Sort records',exact:true}).selectOption('oldest');assert.match(await page.locator('.admin-moderation-card').first().textContent(),/Distinct older issue/);await clearFilters();
+ assert.equal(await page.evaluate(()=>fixture.writes.length),0,'Search, filters and sorting do not write data');
+ checks.push('Every queue supports scoped search and expandable date/field filters with reset, counts and sorting; history stays read-only, hidden form drafts survive filtering, older moderation records are searchable, and all six panels reflow in English/Hindi and enlarged text');
+ if(process.env.RIGR_QUEUE_FILTERS_ONLY){assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,screenshots:filterShots},null,2));} else {
+ const iconShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-admin-3d-'));
+ await open();await row(0).waitFor();
+ const headerBefore=await page.locator('.admin-topbar').innerHTML();
+ const navigationBefore=await page.locator('.tabbar').innerHTML();
+ assert.equal(await page.locator('.admin-request-tile .admin-queue-icon').count(),6);
+ await page.waitForFunction(()=>[...document.querySelectorAll('.admin-queue-icon')].every(image=>image.complete&&image.naturalWidth===128));
+ for(const width of [320,360,390,417,768,1024,1440]) for(const language of ['en','hi']){
+  await page.setViewportSize({width,height:900});await page.evaluate(language=>window.lang(language),language);await page.evaluate(()=>document.fonts.ready);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'3D icon grid '+width+' '+language);
+  const images=page.locator('.admin-queue-icon');assert.equal(await images.count(),6);
+  assert.equal(await images.evaluateAll(images=>images.every(image=>image.alt===''&&image.getAttribute('aria-hidden')==='true')),true);
+  const layout=()=>page.locator('.admin-request-tile').evaluateAll(tiles=>tiles.map(tile=>{const box=tile.getBoundingClientRect();return [box.x,box.y,box.width,box.height];}));
+  const before=await layout();
+  await page.evaluate(()=>{window.iconArtwork=[...document.querySelectorAll('.admin-request-icon')].map(slot=>slot.innerHTML);document.querySelectorAll('.admin-request-icon').forEach(slot=>slot.innerHTML='<svg width="16" height="16" aria-hidden="true"></svg>');});
+  assert.deepEqual(await layout(),before,'Replacing artwork preserves card geometry '+width+' '+language);
+  await page.evaluate(()=>document.querySelectorAll('.admin-request-icon').forEach((slot,index)=>slot.innerHTML=window.iconArtwork[index]));
+  if([417,1440].includes(width)&&language==='en')await page.screenshot({path:iconShots+'/queues-'+width+'.png',fullPage:true});
+ }
+ await page.evaluate(()=>window.lang('en'));await page.setViewportSize({width:320,height:900});await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'3D icons at 200 percent text');await page.evaluate(()=>document.documentElement.style.fontSize='');
+ for(const label of ['Machine Requests','Technician Requests','Operator Requests','Parking Requests','Flagged Chat','Owner Approvals']){await queue(label).click();assert.equal(await queue(label).getAttribute('aria-pressed'),'true');}
+ assert.equal(await page.locator('.admin-topbar').innerHTML(),headerBefore,'Header artwork unchanged');assert.equal(await page.locator('.tabbar').innerHTML(),navigationBefore,'Navigation icons unchanged');
+ await page.route('**/icons/admin-queues/chat.webp',route=>route.abort());await open();await queue('Flagged Chat').click();assert.equal(await queue('Flagged Chat').getAttribute('aria-pressed'),'true');await page.unroute('**/icons/admin-queues/chat.webp');
+ checks.push('All six 3D images load, preserve card geometry, remain decorative and retain queue navigation, header and tab icons across seven desktop/mobile widths, English/Hindi, 200 percent text and failed-image loading');
+ if(process.env.RIGR_QUEUE_ICONS_ONLY){assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,screenshots:iconShots},null,2));} else {
  const phoneShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-phone-display-'));
  await open('staff',417);await page.locator('.staff-mobile-list').waitFor();
  await page.evaluate(()=>{fixture.tables.profiles[0].mobile='919266687051';fixture.tables.profiles[0].contact_mobile='919266687051';window.emit();});
@@ -99,7 +172,7 @@ try{
  await page.evaluate(()=>{
   Object.assign(fixture.tables.profiles[1],{status:'approved',role:'vendor',reviewed_at:'2026-12-27T12:00:00Z'});
   Object.assign(fixture.tables.profiles[2],{status:'rejected',reviewed_at:'2026-12-28T08:00:00Z',reject_reason:'Replace the unreadable applicant identity document and upload the complete business address proof.'});
-  Object.assign(fixture.tables.profiles[3],{status:'approved',role:'vendor',reviewed_at:null});
+  Object.assign(fixture.tables.profiles[3],{status:'approved',role:'vendor',reviewed_at:null,city:'',business_type:null});
   fixture.tables.profiles[4].status='draft';
   fixture.tables.profiles.push({...fixture.tables.profiles[0],id:'staff-account',role:'admin',status:'approved'});window.emit();
  });
@@ -117,7 +190,7 @@ try{
  await page.getByRole('button',{name:'Open PAN',exact:true}).waitFor();await back();
  assert.equal(await filter('Approved').getAttribute('aria-pressed'),'true');assert.equal(await page.getByRole('searchbox').inputValue(),'north');
  assert.equal(await page.evaluate(()=>document.activeElement.textContent.includes('View details')),true);
- await page.getByRole('searchbox').clear();await row(3).getByText('Not recorded',{exact:true}).waitFor();
+ await page.getByRole('searchbox').clear();await row(3).getByText('Approval date not recorded',{exact:true}).waitFor();await row(3).getByText('Business type not provided',{exact:true}).waitFor();assert.match(await row(3).textContent(),/City not provided/);assert.equal(await row(3).locator('time').count(),0);
  for(const width of [320,417,768,1440])for(const language of ['en','hi']){
   await page.setViewportSize({width,height:900});await page.evaluate(language=>window.lang(language),language);await page.evaluate(()=>document.fonts.ready);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'Approved history width '+width+' '+language);
@@ -135,7 +208,9 @@ try{
   await page.screenshot({path:statusShots+'/rejected-'+width+'.png',fullPage:true});
  }
  await row(2).getByRole('button',{name:/^View details/}).click();await page.locator('.owner-review-card .owner-rejection-reason').waitFor();
- assert.equal(await page.locator('.owner-review-decision').count(),0);await back();
+ assert.equal(await page.locator('.owner-review-decision').count(),0);
+ await page.evaluate(()=>{fixture.tables.profiles[2].reviewed_at='invalid';fixture.tables.profiles[2].reject_reason='';window.emit();});
+ await page.getByText('Rejection date not recorded',{exact:true}).waitFor();await page.getByText('Rejection reason not recorded',{exact:true}).waitFor();await back();
  assert.equal(await filter('Rejected').getAttribute('aria-pressed'),'true');
  await page.evaluate(()=>{fixture.tables.profiles[2].status='pending';window.emit();});
  await page.getByText('No rejected owners',{exact:true}).waitFor();assert.match(await filter('Rejected').innerText(),/0$/);assert.match(await filter('Pending').innerText(),/5$/);
@@ -437,7 +512,7 @@ try{
  await pendingParking.getByRole('button',{name:'Approve',exact:true}).click();
  await page.waitForFunction(()=>fixture.tables.parking_requests[0].status==='approved');
  assert.equal(await page.evaluate(()=>fixture.tables.parking_requests[0].admin_note),'Use the north gate.');
- await page.getByRole('button',{name:'Assigned',exact:true}).click();
+ await page.getByRole('group',{name:'Parking request status'}).getByRole('button',{name:/^Assigned/}).click();
  await pendingParking.getByText('Assigned on',{exact:true}).waitFor();
  assert.equal(await pendingParking.getByRole('button',{name:'Approve',exact:true}).count(),0);
  await page.getByRole('button',{name:/add parking location/i}).click();
@@ -530,6 +605,8 @@ try{
  assert.equal(await page.evaluate(()=>fixture.calls.some(c=>c.name==='doc-url'&&c.args.path.includes('private-draft'))),false);
  checks.push('Vendor background-draft photos and proofs stay out of admin review until explicitly submitted');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,dialogsHandled:dialogs.length,screenshots:out},null,2));
+}
+}
 }
 }
 }finally{await browser.close();}
