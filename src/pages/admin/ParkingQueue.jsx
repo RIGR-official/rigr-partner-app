@@ -1,7 +1,8 @@
+import AdminQueueTools, { useAdminQueueTools } from '../../components/admin/AdminQueueTools.jsx';
+import { useAdminQueueRows } from '../../lib/useAdminQueueRows.js';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Chip, RequestTimestamp, Sheet, Spinner, fmtDate, useToast } from '../../components/ui.jsx';
-import { useRows } from '../../lib/auth.jsx';
 import { db } from '../../lib/db.js';
 import { t, useLang } from '../../lib/i18n.js';
 
@@ -10,15 +11,17 @@ export default function ParkingQueue({
   ParkingLocationForm, ParkingLocationList, RequestMachinePhotos,
 }) {
   useLang();
-  const pending = useRows('parking_requests', { eq: { status: 'requested' }, order: ['created_at', false] });
-  const assigned = useRows('parking_requests', { eq: { status: 'approved' }, order: ['created_at', false] });
-  const declined = useRows('parking_requests', { eq: { status: 'declined' }, order: ['created_at', false] });
-  const locations = useRows('parking_locations');
-  const { rows: machines } = useRows('equipment');
+  const pending = useAdminQueueRows('parking_requests', { eq: { status: 'requested' }, order: ['created_at', false] });
+  const assigned = useAdminQueueRows('parking_requests', { eq: { status: 'approved' }, order: ['created_at', false] });
+  const declined = useAdminQueueRows('parking_requests', { eq: { status: 'declined' }, order: ['created_at', false] });
+  const locations = useAdminQueueRows('parking_locations');
+  const { rows: machines } = useAdminQueueRows('equipment', {columns:'id,make_model,type'});
   const owners = useOwners();
   const [searchParams] = useSearchParams();
   const parkingNotification = searchParams.get('notification_ref');
   const [view, setView] = useState('pending');
+  const allParking = [...(pending.rows||[]),...(assigned.rows||[]),...(declined.rows||[])];
+  const tools = useAdminQueueTools({rows:allParking,fields:[{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'yard',label:'Parking location',allLabel:'All parking locations',missingLabel:'Parking location not provided'}],getValue:(request,key)=>{const yard=locations.rows?.find(item=>item.id===request.location_id);return key==='city'?(yard?.city||request.city):key==='yard'?yard?.name:request[key];},getSearch:request=>{const yard=locations.rows?.find(item=>item.id===request.location_id);return [who(owners,request.owner_id),owners.get(request.owner_id)?.mobile,owners.get(request.owner_id)?.contact_mobile,machines?.find(item=>item.id===request.equipment_id)?.make_model,request.city,request.state,request.pincode,yard?.name,yard?.address,yard?.city,request.admin_note,request.id];}});
   const [notes, setNotes] = useState({});
   const [decisionError, setDecisionError] = useState(null);
   const [busyId, setBusyId] = useState('');
@@ -28,7 +31,7 @@ export default function ParkingQueue({
 
   const queues = { pending, assigned, declined };
   const targetView = Object.keys(queues).find(key => queues[key].rows?.some(request => request.id === parkingNotification));
-  useEffect(() => { if (targetView) setView(targetView); }, [parkingNotification, targetView]);
+  useEffect(() => { if (targetView) { setView(targetView); tools.reset(); } }, [parkingNotification, targetView]);
 
   const decide = async (request, status) => {
     if (decisionInProgress.current) return;
@@ -43,11 +46,12 @@ export default function ParkingQueue({
         ...(approved ? { assigned_at: new Date().toISOString() } : {}),
       }, { eq: { id: request.id, status: 'requested' } });
       if (!saved) throw new Error(t('This parking request is no longer pending. Refresh the queue.'));
+      pending.reconcile(saved); (approved ? assigned : declined).reconcile(saved);
 
       await audit(me, 'parking_' + status, request.id);
       notify(request.owner_id, approved ? 'Your parking request is approved.' : 'Your parking request was declined.', 'request_parking_' + status, request.id);
       setToast(t(approved ? 'Parking request approved.' : 'Parking request declined.'));
-      await Promise.all([pending.reload(), approved ? assigned.reload() : declined.reload()]);
+      void Promise.all([pending.reload(), approved ? assigned.reload() : declined.reload()]);
       onReviewed?.();
     } catch (error) {
       setDecisionError({ id: request.id, message: error.message || t('Could not update the parking request.') });
@@ -59,6 +63,7 @@ export default function ParkingQueue({
 
   const showingPending = view === 'pending';
   const queue = queues[view];
+  const visibleRequests = tools.apply(queue.rows || []);
   const statusLabels = { pending: 'Pending', assigned: 'Assigned', declined: 'Declined' };
   const emptyMessages = { pending: 'No pending parking requests.', assigned: 'No assigned parking yet.', declined: 'No declined parking requests.' };
   return (
@@ -72,9 +77,10 @@ export default function ParkingQueue({
       </div>
       <div className="admin-service-filters" role="group" aria-label={t('Parking request status')}>
         {Object.entries(statusLabels).map(([key, label]) => <button key={key} type="button" className="btn small"
-          aria-pressed={view === key} onClick={() => setView(key)}>{t(label)}</button>)}
+          aria-pressed={view === key} onClick={() => setView(key)}>{t(label)}<span data-no-translate>{queues[key].error ? '—' : queues[key].rows?.length ?? '…'}</span></button>)}
       </div>
 
+      <AdminQueueTools tools={tools} searchLabel="Search parking requests" shown={visibleRequests.length} total={queue.rows?.length||0} loading={!queue.rows&&!queue.error} unavailable={!!queue.error} />
       {showAddLocation && <Sheet title={t('Add free parking location')} onClose={() => setShowAddLocation(false)}>
         <ParkingLocationForm onSaved={() => {
           setShowAddLocation(false);
@@ -88,10 +94,10 @@ export default function ParkingQueue({
         {' '}<button type="button" className="btn small" onClick={queue.reload}>{t('Retry')}</button>
       </div>}
       {!queue.rows && !queue.error && <Spinner />}
-      {queue.rows?.length === 0 && !queue.error && <p className="card muted center">
-        {t(emptyMessages[view])}
+      {queue.rows && visibleRequests.length === 0 && !queue.error && <p className="card muted center">
+        {t(tools.activeCount ? 'No requests match these filters.' : emptyMessages[view])}
       </p>}
-      {queue.rows?.map(request => {
+      {visibleRequests.map(request => {
         const highlighted = highlightedRequest === request.id;
         const machine = machines?.find(item => item.id === request.equipment_id);
         const yard = locations.rows?.find(item => item.id === request.location_id);
