@@ -1,3 +1,6 @@
+import { rejectedUserToken, sessionFailureDiagnostic } from './_sessionVerification.js';
+import { notificationPath } from '../shared/notificationPaths.js';
+export { notificationPath };
 // Shared helpers for the server functions. Nothing here runs in the browser.
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
@@ -41,8 +44,8 @@ export async function verifiedCaller(req, { reportBackendErrors = false, measure
   const sessionId = claims?.session_id;
   if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionId)) return null;
   const { data, error } = await measure('auth_user', () => sbAdmin().auth.getUser(token));
-  if (reportBackendErrors && error && (error.status !== 401 && error.status !== 403 || error.code === 'invalid_api_key')) {
-    console.error('Supabase session lookup failed', { status: error.status, code: error.code });
+  if (reportBackendErrors && error && !rejectedUserToken(error)) {
+    console.error('Supabase session lookup failed', sessionFailureDiagnostic(error, token, env('SUPABASE_SERVICE_ROLE_KEY')));
     throw Object.assign(new Error('The server could not verify your session with Supabase.'), { status: 503 });
   }
   if (error || !data?.user) return null;
@@ -181,17 +184,6 @@ export async function notifyUser(userId, text, kind = 'status', refId = null, ev
     await pushTo(userId, 'RIGR', text, url + (url.includes('?') ? '&' : '?') + params.toString());
   }
   return true;
-}
-
-export function notificationPath(kind, refId) {
-  if (refId && ['reply', 'mention'].includes(kind)) return `/app/community/t/${refId}`;
-  if (['admin_machine', 'admin_technician', 'admin_operator', 'admin_parking'].includes(kind)) {
-    const tab = { admin_machine: 'machines', admin_technician: 'tech', admin_operator: 'operator', admin_parking: 'parking' }[kind];
-    return `/admin?tab=${tab}`;
-  }
-  if (kind?.startsWith('request_')) return '/app/parking';
-  if (kind === 'status' && refId) return '/app/equipment';
-  return '/app/me';
 }
 
 // Meta can echo arbitrary template parameters. Keep only diagnostic words,

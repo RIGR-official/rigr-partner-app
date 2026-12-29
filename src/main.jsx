@@ -6,10 +6,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
+import { LoaderProvider } from './lib/AppLoader.jsx';
 import { AuthProvider } from './lib/auth.jsx';
 import { initInstall } from './lib/install.js';
 import { startTranslator } from './lib/i18n.js';
 import './styles.css';
+import './lib/appLoader.css';
 
 initInstall();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -19,9 +21,9 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <AuthProvider>
+      <LoaderProvider><AuthProvider>
         <App />
-      </AuthProvider>
+      </AuthProvider></LoaderProvider>
     </BrowserRouter>
   </StrictMode>,
 );

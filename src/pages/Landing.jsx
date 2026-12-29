@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { useAuth } from '../lib/auth.jsx';
+import { getDashboardDestination } from '../lib/dashboardNavigation.js';
 import { t, useLang } from '../lib/i18n.js';
 import { Brand, DemoFlag, PolicyFooter, InstallBanner } from '../components/ui.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 
-// The logged-out teaser. It proves the app is alive and useful but never shows real owner data.
+// Public home content remains public for visitors and signed-in members.
 // Locked areas are plain placeholders (not blurred real data), and every number shown is a real figure.
 export default function Landing() {
   useLang();
+  const auth = useAuth();
+  const dashboard = getDashboardDestination(auth);
   const [teaser, setTeaser] = useState(null);
   const [headerHidden, setHeaderHidden] = useState(false);
   useEffect(() => { document.title = 'RIGR Partner'; db.callFn('teaser', {}).then(setTeaser).catch(() => setTeaser({ enquiries: [] })); }, []);
@@ -40,32 +45,32 @@ export default function Landing() {
 
   const features = [
     {
-      num: '01',
+      icon: 'equipment',
       title: 'Continuous Rentals',
       desc: "Don't let your machine be idle",
     },
     {
-      num: '02',
+      icon: 'payment',
       title: 'Timely Payments',
       desc: 'Worry free timely payments',
     },
     {
-      num: '03',
+      icon: 'parking',
       title: 'Free Parking',
       desc: 'Parking issues resolved forever',
     },
     {
-      num: '04',
+      icon: 'operator',
       title: 'Operator Support',
       desc: 'Access our operator network',
     },
     {
-      num: '05',
+      icon: 'service',
       title: 'Free Service Engineer',
       desc: 'Fast and reliable Technical support',
     },
     {
-      num: '06',
+      icon: 'community',
       title: 'Community Support',
       desc: 'Interact with industry veterans like yourself',
     },
@@ -112,7 +117,7 @@ export default function Landing() {
             <div className="lp-lock-box">
               <span className="lock-badge">Members Only</span>
               <p className="lp-lock-title">Direct site requirements &amp; monthly rental leads</p>
-              <p className="small muted" style={{ margin: 0 }}>Log in or register to match your idle machines with active contractors in your city.</p>
+              <p className="small muted" style={{ margin: 0 }}>{dashboard ? t('Open your dashboard to view your account and requests.') : t('Log in or register to match your idle machines with active contractors in your city.')}</p>
             </div>
           </section>
         )}
@@ -124,12 +129,12 @@ export default function Landing() {
           </div>
           <div className="lp-feature-grid">
             {features.map((f) => (
-              <article key={f.num} className="lp-feature-card">
-                <div className="lp-feature-top">
-                  <span className="lp-feature-num">{f.num}</span>
+              <article key={f.icon} className="lp-feature-card">
+                <FeatureIcon name={f.icon} lazy />
+                <div className="lp-feature-copy">
                   <h3>{f.title}</h3>
+                  <p className="small muted">{f.desc}</p>
                 </div>
-                <p className="small muted" style={{ margin: 0 }}>{f.desc}</p>
               </article>
             ))}
           </div>
@@ -198,8 +203,11 @@ export default function Landing() {
 
       <div className="sticky-cta lp-sticky-cta">
         <div className="lp-cta-bar">
-          <Link className="btn lp-btn-login grow" to="/login">{t('Login')}</Link>
-          <Link className="btn lp-btn-register grow" to="/register">{t('Register')}</Link>
+          {auth.loading ? <button type="button" className="btn lp-btn-login grow" disabled aria-busy="true">{t('Checking session…')}</button>
+            : dashboard ? <Link className="btn lp-btn-login grow" to={dashboard}>{t('Go to dashboard')}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></Link>
+            : auth.session ? <button type="button" className="btn lp-btn-login grow" onClick={() => auth.refresh()}>{t('Retry session check')}</button>
+            : <><Link className="btn lp-btn-login grow" to="/login">{t('Login')}</Link>
+              <Link className="btn lp-btn-register grow" to="/register">{t('Register')}</Link></>}
         </div>
       </div>
       <InstallBanner withBar={false} />

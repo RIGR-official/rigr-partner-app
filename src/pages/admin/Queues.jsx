@@ -1,90 +1,40 @@
+import AdminQueueTools, { useAdminQueueTools } from '../../components/admin/AdminQueueTools.jsx';
+import { useAdminQueueRows } from '../../lib/useAdminQueueRows.js';
+import { loadAdminQueueRows } from '../../lib/adminQueueFilters.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { EquipmentForm } from '../Equipment.jsx';
 import StaffVendorDocuments from '../../components/StaffVendorDocuments.jsx';
+import FeatureIcon from '../../components/FeatureIcon.jsx';
+import MachineMediaViewer from '../../components/admin/MachineMediaViewer.jsx';
+import TechnicianQueue from './TechnicianQueue.jsx';
+import OperatorQueue from './OperatorQueue.jsx';
+import ParkingQueue from './ParkingQueue.jsx';
+import { useOwnerApplications } from '../../lib/useOwnerApplications.js';
+import { OWNER_APPLICATION_STATUSES, OWNER_REVIEW_ROLES } from '../../lib/ownerApplications.js';
+import OwnerDecisionSummary from '../../components/admin/OwnerDecisionSummary.jsx';
+import OwnerApprovalList, { OwnerListIcon } from '../../components/admin/OwnerApprovalList.jsx';
+import OwnerDocumentChecks, { OWNER_DOCUMENT_LABELS, OwnerReviewIcon } from '../../components/admin/OwnerDocumentChecks.jsx';
 import { requiredStaffVendorDocuments, STAFF_VENDOR_DOCUMENT_LIMIT } from '../../../shared/staffVendorDocuments.js';
 import { db } from '../../lib/db.js';
 import { useRows } from '../../lib/auth.jsx';
 import { prepareMachinePhoto } from '../../lib/machinePhoto.js';
 import { uploadPhotoPool } from '../../../shared/photoUploadPool.js';
 import { machineDocumentOptions } from '../../../shared/machineDocuments.js';
+import { formatPhoneNumber, matchesPhoneSearch } from '../../lib/phoneDisplay.js';
 import { normMobile, validGstin, validPan } from '../../lib/validate.js';
 import { EQUIPMENT_TYPES, CITIES } from '../../lib/config.js';
 import { DEFAULT_LIMITS } from '../../../shared/health.js';
-import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LABELS } from '../../../shared/requestStatuses.js';
 import { COMMUNITY_TABLES, MACHINE_CHANNELS } from '../../../shared/communityTables.js';
 import { BackBtn, Chip, RequestTimestamp, Sheet, Spinner, fmtDate, fmtMoney, statusKind, useConfirm, useToast } from '../../components/ui.jsx';
 import { t, useLang } from '../../lib/i18n.js';
 import { createRegistrationDocumentUpload, requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
 import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendorBusinessKyc.js';
 
-const APPLICANT_KYC_LABEL = {personal_id:'Personal ID',declaration:'Signed self-declaration'};
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 
-function DocumentExtractionChecks({ ownerId, documents, onChecked, onViewed }) {
-  const [results, setResults] = useState(null);
-  const [verification, setVerification] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const load = async () => {
-    setBusy(true); setError(''); onChecked(undefined);
-    try {
-      const [extraction, attempts] = await Promise.allSettled([
-        db.from('kyc_document_extractions').select({ eq: { owner_id: ownerId } }),
-        db.from('vendor_review_attempts').select({ columns: 'id,owner_id,submitted_at,verification_report', eq: { owner_id: ownerId }, order: ['submitted_at', false], limit: 1 }),
-      ]);
-      const rows = extraction.status === 'fulfilled' ? extraction.value : [];
-      const pan = rows.find(row => documents.some(doc => doc.kind === 'pan' && doc.id === row.document_id && doc.path === row.source_path));
-      if (pan && attempts.status === 'fulfilled' && attempts.value[0]?.verification_report?.panRead) {
-        const [second] = await db.from('vendor_pan_reads').select({ eq: { owner_id: ownerId, model: pan.model, content_hash: pan.content_hash } });
-        if (second) pan.second = second;
-      }
-      setResults(rows);
-      if (attempts.status === 'fulfilled') onChecked(attempts.value[0]?.id || null);
-      if (attempts.status === 'fulfilled' && attempts.value[0]) onViewed();
-      setVerification(attempts.status === 'fulfilled' ? attempts.value[0]?.verification_report : null);
-      if (extraction.status === 'rejected' || attempts.status === 'rejected') setError('Some checks are unavailable. Review the original documents manually.');
-    }
-    catch { setError('Could not load verification evidence. Retry before deciding.'); }
-    finally { setBusy(false); }
-  };
-  return <div className="stack small">
-    <button type="button" className="btn small" disabled={busy} onClick={load}>{busy ? 'Loading checks…' : 'Verification checks'}</button>
-    {error && <p role="status">{error}</p>}
-    {verification && <div className="card">
-      <strong>{verification.flow === 'gst' ? 'GST application' : 'Non-GST application'}</strong>
-      {verification.reasonCodes?.map(code => <p key={code}><strong>{code.toLowerCase().replaceAll('_', ' ')}</strong></p>)}
-      {verification.panRead && <p>Additional PAN read · {verification.panRead.replaceAll('_', ' ')}</p>}
-      {Object.entries(verification.comparisons || {}).map(([key, value]) =>
-        <p key={key}>{key.replaceAll('_', ' ')} · {value.replaceAll('_', ' ')}</p>)}
-      {verification.previous_issue && <p>Previous correction requested. {verification.previous_issue}</p>}
-      {verification.current_issue && <p>Current review issue. {verification.current_issue}</p>}
-      {Object.entries(verification.checks || {}).map(([key, status]) =>
-        <p key={key}>{key.replaceAll('_', ' ')} · {status.replaceAll('_', ' ')}</p>)}
-    </div>}
-    {results && <>
-      <p className="muted">Extracted text is advisory. It does not verify identity or document authenticity. PAN-holder and trade names may differ.</p>
-      {documents.map(doc => {
-        const result = results.find(row => row.document_id === doc.id && row.source_path === doc.path);
-        return <div key={doc.id} className="card">
-          <strong>{KYC_LABEL[doc.kind] || APPLICANT_KYC_LABEL[doc.kind] || doc.kind}</strong>
-          {!result ? <p>Not extracted or document replaced — manual review required.</p> : <>
-            <p>{result.extracted.readable ? 'Text extracted' : 'Unreadable'} · Manual review required</p>
-            <p>Extraction · {result.model} {result.cache_hit ? '(cached)' : ''}</p>
-            {result.second?.holder_name && <p>Additional PAN reading · {result.second.holder_name}</p>}
-            {result.extracted.holder_name && <p>Document holder: {result.extracted.holder_name}</p>}
-            {result.extracted.business_name && <p>Business/trade name: {result.extracted.business_name}</p>}
-            {result.extracted.pan && <p>PAN: {result.extracted.pan}</p>}
-            {result.extracted.gstin && <p>GSTIN: {result.extracted.gstin}</p>}
-            {result.extracted.account_number && <p>Bank account ending: {result.extracted.account_number.slice(-4)}</p>}
-            <p>At extraction: {result.checks.issues.length ? result.checks.issues.map(issue => issue.replaceAll('_', ' ')).join('; ') : 'No field differences found'}. Recheck if registration details changed.</p>
-          </>}
-        </div>;
-      })}
-    </>}
-  </div>;
-}
-const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
+const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }, {returning:'id'}).catch(() => {});
 const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
 const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
 function Empty({ children }) { useLang(); return <p className="muted center card">{children || t('Nothing waiting.')}</p>; }
@@ -154,19 +104,60 @@ function Img({ path }) {
   useEffect(() => { let on = true; db.url('machine-photos', path).then((x) => on && setU(x)).catch(() => {}); return () => { on = false; }; }, [path]);
   return u ? <img src={u} alt="" loading="lazy" /> : <div className="ph-img" />;
 }
-const useOwners = () => { const { rows } = useRows('profiles'); return useMemo(() => new Map((rows || []).map((p) => [p.id, p])), [rows]); };
+const useOwners = () => { const { rows } = useAdminQueueRows('profiles', {columns:'id,business_name,mobile,contact_mobile'}); return useMemo(() => new Map((rows || []).map((p) => [p.id, p])), [rows]); };
 const who = (owners, id) => {
   const p = owners.get(id);
   const number = p?.contact_mobile || p?.mobile;
-  const phone = normMobile(number) || number;
-  return `${p?.business_name || 'Owner'}${phone ? ` (+${String(phone).replace(/^\+/, '')})` : ''}`;
+  const phone = formatPhoneNumber(number);
+  return `${p?.business_name || 'Owner'}${phone ? ` (${phone})` : ''}`;
 };
 
 // ------------------------------------------------------------------ owners
-export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
-  const { rows, error: ownersError, reload } = useRows('profiles', { eq: { status: 'pending' } });
-  const { rows: docs } = useRows('kyc_documents');
+export function Owners({ me, registrationOnly = false, onRegistrationClose, highlightedRequest, onReviewed }) {
+  const { rows, error: ownersError, reload } = useOwnerApplications(!registrationOnly && OWNER_REVIEW_ROLES.includes(me.role));
+  const [ownerStatus, setOwnerStatus] = useState('pending');
+  const statusCounts = Object.fromEntries(OWNER_APPLICATION_STATUSES.map(status => [status, rows?.filter(owner => owner.status === status).length ?? 0]));
+  const statusOwners = rows?.filter(owner => owner.status === ownerStatus) || [];
+  const { rows: docs, error: documentsError, reload: reloadDocuments } = useRows('kyc_documents', { limit: 1000 });
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
+  const ownerTools = useAdminQueueTools({ rows: rows || [], fields: [{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'business_type',label:'Business type',allLabel:'All business types',missingLabel:'Business type not provided',formatLabel:value=>businessKyc[value]?.label||value}], getSearch:owner=>[owner.business_name,owner.city,owner.mobile,owner.contact_mobile,owner.email,businessKyc[owner.business_type]?.label], getDate:owner=>owner.status==='pending'?owner.created_at:owner.reviewed_at });
+  const {search,setSearch} = ownerTools;
+  const visibleOwners = ownerTools.apply(statusOwners);
+  const [reviewId, setReviewId] = useState(null);
+  const [decisionBusy, setDecisionBusy] = useState('');
+  const [decisionNotice, setDecisionNotice] = useState('');
+  const reviewButtons = useRef(new Map());
+  const lastNotificationOwner = useRef(null);
+  const reviewHeading = useRef(null);
+  const listHeading = useRef(null);
+  const selectedOwner = rows?.find(owner => owner.id === reviewId);
+  useEffect(() => {
+    if (!highlightedRequest) { lastNotificationOwner.current = null; return; }
+    if (lastNotificationOwner.current !== highlightedRequest && rows?.some(owner => owner.id === highlightedRequest)) {
+      lastNotificationOwner.current = highlightedRequest;
+      setInspected(previous => { const next = { ...previous }; delete next[highlightedRequest]; return next; });
+      setOwnerStatus(rows.find(owner => owner.id === highlightedRequest).status);
+      ownerTools.reset(); setReviewId(highlightedRequest);
+    }
+  }, [highlightedRequest, rows]);
+  useEffect(() => {
+    if (reviewId && rows && !ownersError && !selectedOwner) {
+      setReviewId(null); setDecisionNotice(t('This owner is no longer awaiting review.'));
+    }
+  }, [reviewId, rows, ownersError, selectedOwner]);
+  useEffect(() => {
+    if (!reviewId || !selectedOwner) return;
+    reviewHeading.current?.focus({ preventScroll: true });
+    reviewHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [reviewId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeReview = () => {
+    const previous = reviewId; setReviewId(null);
+    requestAnimationFrame(() => (reviewButtons.current.get(previous) || listHeading.current)?.focus({ preventScroll: true }));
+  };
+  const openReview = ownerId => {
+    setInspected(previous => { const next = { ...previous }; delete next[ownerId]; return next; });
+    setDecisionNotice(''); setReviewId(ownerId);
+  };
   const [availableAliases, setAvailableAliases] = useState([]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [rej, setRej] = useState({});
@@ -204,17 +195,19 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   const draftVendor = useRef(null);
   const finish = async (p, approve) => {
     const reason = (rej[p.id] || '').trim();
-    if (deciding.current.has(p.id) || (!approve && !reason)) return;
-    deciding.current.add(p.id);
+    if (!OWNER_REVIEW_ROLES.includes(me.role) || p.status !== 'pending' || deciding.current.has(p.id) || (!approve && !reason)) return;
+    deciding.current.add(p.id); setDecisionBusy(p.id);
     try {
       if (approve && p.business_type && requiresRepresentativeProof(p.business_type, p.representative_role)) {
         if (!await confirmAuthority('Confirm signing authority', 'Confirm that the uploaded proof authorizes this applicant to act for the business.', 'Continue')) return;
       }
       if (db.mode !== 'demo' && !p.created_by && p.business_type && inspected[p.id] !== null) {
-        const attempt = inspected[p.id];
-        if (!attempt) return alertError('Open verification checks before deciding.');
+        const checks = inspected[p.id];
+        if (checks?.attemptUnavailable) return alertError(t('Could not load the saved review. Retry checks before deciding.'));
+        if (!checks?.attemptId) return alertError('Open verification checks before deciding.');
+        if (approve && checks.additionalPanReadFailed) return alertError(t('The additional PAN reading is unavailable. Retry checks before approving.'));
         if (approve && !await confirmAuthority('Verify originals', 'Confirm that you checked the original documents, PAN and GST linkage, account ownership and resolved all flagged or missing checks.', 'Approve vendor')) return;
-        await db.rpc('finish_vendor_review', { p_owner: p.id, p_attempt: attempt, p_approve: approve,
+        await db.rpc('finish_vendor_review', { p_owner: p.id, p_attempt: checks.attemptId, p_approve: approve,
           p_note: reason || 'Original documents and required links verified by staff.' });
       } else {
         const [saved] = await db.from('profiles').update({
@@ -226,9 +219,11 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
       }
       await audit(me, approve ? 'approve_owner' : 'reject_owner', p.id);
       notify(p.id, approve ? 'Your RIGR account is approved. Welcome!' : 'Your RIGR account needs changes. Please open the app.');
-      reload();
+      setReviewId(null); setDecisionNotice(t(approve ? 'Owner approved.' : 'Owner sent back for correction.'));
+      reload(); onReviewed?.();
+      requestAnimationFrame(() => listHeading.current?.focus({ preventScroll: true }));
     } catch (error) { alertError(error.message); }
-    finally { deciding.current.delete(p.id); }
+    finally { deciding.current.delete(p.id); setDecisionBusy(''); }
   };
   const addVendor = async (e) => {
     e.preventDefault();
@@ -349,68 +344,124 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose }) {
   if (registrationOnly) return registrationSheet;
   if (!rows && !ownersError) return <Spinner />;
   return (
-    <div className="stack">{dlg}{authorityConfirmation}
-      <div className="row between" style={{ alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
-        <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontSize: 'var(--text-section)' }}>{t('Owner approvals')}</h1>
-        {['admin', 'super_admin'].includes(me.role) && (
-          <button type="button" className="btn primary small" style={{ whiteSpace: 'nowrap' }} onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>
-        )}
-      </div>
-      {addOk && <div className="alert-ok small">{addOk}</div>}
+    <div className="stack owner-approvals-workspace">{dlg}{authorityConfirmation}
+      {selectedOwner ? <div className="owner-review-heading" ref={reviewHeading} tabIndex={-1} aria-label={t('Owner review')}>
+        <BackBtn onClick={closeReview} disabled={!!decisionBusy} label="Owner approvals" />
+      </div> : <div className="owner-approvals-toolbar">
+        <h2 ref={listHeading} tabIndex={-1}>{t('Owner approvals')} <span className="owner-count" data-no-translate>{rows ? visibleOwners.length : '…'}</span></h2>
+        <label className="owner-search"><OwnerListIcon kind="search" /><input type="search" aria-label={t('Search owners')} placeholder={t('Search owners')}
+          value={search} onChange={event => setSearch(event.target.value)} /></label>
+        {['admin', 'super_admin'].includes(me.role) && <button type="button" className="btn primary owner-new-registration"
+          onClick={() => { setAddErr(''); setAdding(true); }}>+ {t('New Registration')}</button>}
+      </div>}
+      {!selectedOwner && <div className="owner-status-filters" role="group" aria-label={t('Owner status')}>
+        {OWNER_APPLICATION_STATUSES.map(status => <button key={status} type="button" className={`btn is-${status}`} aria-pressed={ownerStatus === status}
+          onClick={() => setOwnerStatus(status)}>{t({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected' }[status])}<span data-no-translate>{ownersError ? '—' : statusCounts[status]}</span></button>)}
+      </div>}
+      {!selectedOwner && <AdminQueueTools tools={ownerTools} hideSearch shown={visibleOwners.length} total={statusOwners.length} unavailable={!!ownersError} />}
+      {addOk && <div className="alert-ok small" role="status">{addOk}</div>}
+      {decisionNotice && <div className="alert-ok small" role="status">{decisionNotice}</div>}
       {registrationSheet}
-      {ownersError && <div className="field-error" role="alert">Could not load pending registrations. <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
-      {rows?.length === 0 && !ownersError ? <Empty /> : rows?.map((p) => {
-        const pan = validPan(p.pan);
-        const hasGstin = Boolean(String(p.gstin || '').trim());
-        const g = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
-        const mine = (docs || []).filter((d) => d.owner_id === p.id);
-        const businessType = businessKyc[p.business_type];
-        const authorityRequired = !!businessType && requiresRepresentativeProof(p.business_type, p.representative_role);
-        const authority = mine.find(doc => doc.kind === 'authority');
-        return (
-          <article data-notification-ref={p.id} key={p.id} className="card stack">
-            <div className="row between"><strong>{p.business_name}</strong><span className="small muted">{(p.mobile || p.contact_mobile) ? `+${p.mobile || p.contact_mobile} · ` : ''}community name: {alias?.find((a) => a.id === p.alias_id)?.alias || '-'}</span></div>
-            <div className="row wrap-r small"><span>PAN {p.pan}</span><Chip kind={pan ? 'ok' : 'bad'}>{pan ? 'format ok' : 'format wrong'}</Chip><span>GSTIN {p.gstin || 'Not registered'}</span><Chip kind={g ? 'bad' : 'ok'}>{hasGstin ? (g ? 'check failed' : 'check ok') : 'not provided'}</Chip>{p.email && <span>{p.email}</span>}</div>
-            <div className="row wrap-r">{Object.keys({...KYC_LABEL,...APPLICANT_KYC_LABEL}).filter(k=>!Object.hasOwn(APPLICANT_KYC_LABEL,k)||mine.some(d=>d.kind===k)).map((k) => { const d = mine.find((x) => x.kind === k); return <button key={k} className="btn small" disabled={!d} onClick={() => openDoc('owner-docs', d.path)}>{KYC_LABEL[k] || APPLICANT_KYC_LABEL[k]}{d ? '' : ' (missing)'}</button>; })}</div>
-            {businessType && <p className="small">{businessType.label} · {p.representative_name} · {p.representative_role === 'principal' ? businessType.role : 'Authorized representative'}</p>}
-            {authorityRequired && <div className="row wrap-r small"><button type="button" className="btn small" disabled={!authority} onClick={() => openDoc('owner-docs', authority.path)}>Signing authority proof</button><span>{businessType.proof}</span></div>}
-            <DocumentExtractionChecks key={p.registration_attempts} onViewed={() => audit(me, 'view_verification_checks', p.id)} onChecked={id => setInspected(old => ({ ...old, [p.id]: id }))} ownerId={p.id} documents={mine.filter(doc => doc.kind !== 'authority')} />
-            <div className="row wrap-r"><button className="btn primary" disabled={!pan || !!g || !requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired, p.business_type).every(kind => mine.some(doc => doc.kind === kind))} onClick={() => finish(p, true)}>Approve</button>
-              <input aria-label="Reason" maxLength={500} placeholder="Review note or reason for correction" value={rej[p.id] || ''} onChange={(e) => setRej({ ...rej, [p.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
-              <button className="btn" disabled={!(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>Send back</button></div>
-          </article>
-        );
-      })}
+      {documentsError && !selectedOwner && <div className="owner-data-warning" role="status">{t('Document status is unavailable. Open Review to check this owner.')} <button type="button" className="btn small" onClick={reloadDocuments}>{t('Retry documents')}</button></div>}
+      {ownersError && <div className="field-error" role="alert">{t('Could not load owner applications.')} <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
+      {!selectedOwner && !ownersError && <OwnerApprovalList owners={visibleOwners} ownerStatus={ownerStatus} documents={docs} documentsError={documentsError}
+        search={search} onSearch={setSearch} onClear={ownerTools.reset} filtersActive={ownerTools.activeCount>0} total={statusOwners.length} onReview={openReview} reviewButtons={reviewButtons} highlightedRequest={highlightedRequest} />}
+      {selectedOwner && <OwnerReviewCard key={selectedOwner.id} p={selectedOwner} alias={alias} me={me}
+        rej={rej} setRej={setRej} setInspected={setInspected} finish={finish} openDoc={openDoc} decisionBusy={decisionBusy === selectedOwner.id} />}
+
     </div>
   );
 }
 
-// ------------------------------------------------------------------ machines
-function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, openDoc, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload }) {
-  const ph = (photos || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
-  const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
-  const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
+function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, openDoc, decisionBusy }) {
+  useLang();
+  const { rows: docs, error: docsError, reload: reloadDocs } = useRows('kyc_documents', { eq: { owner_id: p.id } });
+  const pan = validPan(p.pan);
+  const hasGstin = Boolean(String(p.gstin || '').trim());
+  const gstError = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
+  const mine = docs || [];
+  const businessType = businessKyc[p.business_type];
+  const authorityRequired = requiresRepresentativeProof(p.business_type, p.representative_role);
+  const required = requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired, p.business_type);
+  const kinds = ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].filter(kind => required.includes(kind) || mine.some(doc => doc.kind === kind) || (kind === 'authority' && authorityRequired));
+  const canDecide = p.status === 'pending' && OWNER_REVIEW_ROLES.includes(me.role);
+  const canApprove = canDecide && !!docs && !docsError && pan && !gstError && required.every(kind => mine.some(doc => doc.kind === kind));
+  const assignedAlias = alias?.find(item => item.id === p.alias_id)?.alias;
+  const noteId = 'owner-review-note-' + p.id;
+  const [imageId, setImageId] = useState(null);
+  const images = mine.filter(doc => /\.(?:jpe?g|png|webp|gif|avif|heic|heif|bmp)$/i.test(doc.original_name || doc.path || ''))
+    .map(doc => ({ ...doc, label: OWNER_DOCUMENT_LABELS[doc.kind] }));
+  const openEvidence = (bucket, path) => {
+    const image = images.find(item => item.path === path);
+    if (image) setImageId(image.id);
+    else openDoc(bucket, path);
+  };
   return (
-    <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
-      <div className="adm-mc-head">
-        <div className="adm-mc-title">
-          {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
-          <strong>{m.make_model}</strong>
-          <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
-          <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
-          {m.review_note && <div className="adm-mc-review-note"><strong>Review reason:</strong> {m.review_note}</div>}
-          <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}><span className="adm-mc-tag">{m.type}</span><span className="adm-mc-tag">{m.city}</span></div>
+    <article data-notification-ref={p.id} className="owner-review-card owner-review-surface">
+      {imageId && images.some(image => image.id === imageId) && <MachineMediaViewer items={images} initialId={imageId} gallery bucket="owner-docs" galleryTitle="Uploaded document images" onClose={() => setImageId(null)} />}
+      <header className="owner-review-identity">
+        <div><h2 data-no-translate>{p.business_name || t('Business name not provided')}</h2>
+          <p><span data-no-translate>{p.city || t('City not provided')}</span><> · {t(businessType?.label || 'Business type not provided')}</></p>
         </div>
-        <div className="row wrap-r" style={{ gap: '.35rem' }}><Chip kind={statusKind(m.status)}>{m.status}</Chip>{m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}</div>
+        <span className={`owner-status ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-missing' : 'is-pending'}`}>{t(p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending review')}</span>
+      </header>
+      <OwnerDecisionSummary owner={p} />
+      <dl className="owner-identity-values">
+        <div><dt>{t('Applicant')}</dt><dd data-no-translate>{p.representative_name || t('Applicant name not provided')}</dd></div>
+        <div><dt>{t('PAN')}</dt><dd><span data-no-translate>{p.pan || t('PAN not provided')}</span><span className={`owner-status ${pan ? 'is-neutral' : 'is-missing'}`}>{t(pan ? 'Format valid' : 'Check PAN format')}</span></dd></div>
+        <div><dt>{t('GST')}</dt><dd><span data-no-translate>{p.gstin || t(mine.some(doc => doc.kind === 'gst') ? 'GSTIN not provided' : 'Not registered')}</span>{hasGstin && <span className={`owner-status ${gstError ? 'is-missing' : 'is-neutral'}`}>{t(gstError ? 'Check GST details' : 'Format valid')}</span>}</dd></div>
+      </dl>
+      {gstError && <p className="owner-format-warning" role="status">{gstError}</p>}
+      <details className="owner-contact-details"><summary>{t('Contact and applicant details')}<OwnerReviewIcon kind="chevron" /></summary>
+        <dl className="owner-read-values">
+          <div><dt>{t('Phone')}</dt><dd data-no-translate>{formatPhoneNumber(p.mobile || p.contact_mobile) || t('Phone number not provided')}</dd></div>
+          <div><dt>{t('Community name')}</dt><dd data-no-translate>{assignedAlias || t(p.alias_id ? 'Community name unavailable' : 'Community name not assigned')}</dd></div>
+          {p.email && <div><dt>{t('Email')}</dt><dd data-no-translate>{p.email}</dd></div>}
+          {businessType && <div><dt>{t('Applicant role')}</dt><dd>{t(p.representative_role === 'principal' ? businessType.role : 'Authorized representative')}</dd></div>}
+        </dl>
+      </details>
+      {docsError && <div className="field-error" role="alert">{t('Could not load owner documents.')} <button type="button" className="btn small" onClick={reloadDocs}>{t('Retry')}</button></div>}
+      {!docs && !docsError && <p className="small" role="status">{t('Loading documents…')}</p>}
+      <div className="owner-review-layout">
+        <OwnerDocumentChecks key={p.registration_attempts} ownerId={p.id} documents={mine} kinds={kinds} documentsLoading={!docs && !docsError} documentsError={docsError}
+          onChecked={checks => setInspected(previous => ({ ...previous, [p.id]: checks }))} onViewed={() => audit(me, 'view_verification_checks', p.id)} onOpen={openEvidence} disabled={decisionBusy} />
+        {canDecide && <section className="owner-review-decision" aria-labelledby={'decision-heading-' + p.id}>
+          <h3 id={'decision-heading-' + p.id}>{t('Your decision')}</h3>
+          <label htmlFor={noteId}>{t('Review note')}</label>
+          <textarea id={noteId} maxLength={500} rows={4} disabled={decisionBusy} aria-describedby={noteId + '-help'} placeholder={t('Add a note or explain the correction')}
+            value={rej[p.id] || ''} onChange={event => setRej(previous => ({ ...previous, [p.id]: event.target.value }))} />
+          <p id={noteId + '-help'} className="owner-decision-help">{t('Required when sending back.')}</p>
+          <button type="button" className="btn primary" disabled={decisionBusy || !canApprove} onClick={() => finish(p, true)}>{t('Approve')}</button>
+          <button type="button" className="btn" disabled={decisionBusy || !(rej[p.id] || '').trim()} onClick={() => finish(p, false)}>{t('Send back')}</button>
+          {decisionBusy && <p role="status">{t('Saving decision…')}</p>}
+        </section>}
       </div>
-      <div className="adm-mc-specs">
-        <div className="adm-mc-spec"><span>Monthly Rate</span><strong>{fmtMoney(m.monthly_rate)}/mo</strong></div>
-        <div className="adm-mc-spec"><span>Year</span><strong>{m.year || '-'}</strong></div>
-        <div className="adm-mc-spec"><span>Reg No.</span><strong>{m.reg_number || '-'}</strong></div>
-        <div className="adm-mc-spec"><span>Serial No.</span><strong>{m.serial_number || '-'}</strong></div>
-      </div>
-      {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-      {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="View uploaded document" className="btn small" onClick={() => openDoc('machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
+    </article>
+  );
+}
+
+// ------------------------------------------------------------------ machines
+const MACHINE_PROOF_NAMES = { rc: 'Registration certificate', insurance: 'Insurance', invoice: 'Purchase invoice' };
+function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, me, setStatus, why, setWhy, whyErr, setWhyErr, busyId, reload, onUploadBusy, photoError, proofError, reloadPhotos, reloadProofs }) {
+  const [media, setMedia] = useState(null);
+  const thumbnailRoot = useRef(null);
+  const ph = (photos || []).filter(p => p.equipment_id === m.id && !p.is_draft);
+  const machineProofs = (proofs || []).filter(p => p.equipment_id === m.id && !p.is_draft);
+  const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex(proof => proof.kind === p.kind) === index) : machineProofs;
+  return <article data-notification-ref={m.id} className="machine-review-detail">
+    {media && <MachineMediaViewer key={media.gallery ? 'photos' : media.item.id} items={media.gallery ? ph : [media.item]} initialId={media.item.id} gallery={media.gallery} thumbnailRoot={thumbnailRoot} onClose={() => setMedia(null)} />}
+    <header className="machine-review-identity">
+      <div><h2 data-no-translate>{m.make_model}</h2><p data-no-translate>{who(owners, m.owner_id)}</p><RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} /></div>
+      <div className="machine-review-badges"><Chip kind={statusKind(m.status)}>{m.status === 'pending' ? t('Pending review') : m.status}</Chip>{m.added_by_admin && <Chip kind="orange">{t('Added by RIGR')}</Chip>}</div>
+    </header>
+    {m.review_note && <p className="machine-review-note"><strong>{t('Review reason:')}</strong> <span data-no-translate>{m.review_note}</span></p>}
+    <dl className="machine-review-specs">{[['Monthly rate', fmtMoney(m.monthly_rate) + '/mo'], ['City', m.city], ['Vehicle type', m.type], ['Year', m.year], ['Registration no.', m.reg_number], ['Serial / Chassis No.', m.serial_number]].map(([label,value]) => <div key={label}><dt>{t(label)}</dt><dd data-no-translate>{value || '—'}</dd></div>)}</dl>
+    <div className="machine-review-layout"><div className="machine-review-evidence">
+      <section className="machine-review-section"><h3>{t('Photos')} {photos ? '(' + ph.length + ')' : ''}</h3>
+        {photoError ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reloadPhotos}>{t('Retry')}</button></p> : !photos ? <p role="status">{t('Loading photos…')}</p> : ph.length ? <div className="machine-review-photos" ref={thumbnailRoot}>{ph.map(p => <button type="button" key={p.id} data-photo-path={p.path} aria-label={t('Open photo')} onClick={() => setMedia({ gallery: true, item: p })}><Img path={p.path} /></button>)}</div> : <p className="muted">{t('No photos uploaded.')}</p>}
+      </section>
+      <section className="machine-review-section"><h3>{t('Ownership documents')} {proofs ? '(' + pr.length + ')' : ''}</h3>
+        {proofError ? <p role="alert">{t('Could not load ownership documents.')} <button type="button" className="btn small" onClick={reloadProofs}>{t('Retry')}</button></p> : !proofs ? <p role="status">{t('Loading documents…')}</p> : pr.length ? <div className="machine-review-proofs">{pr.map(p => <div key={p.id}><OwnerReviewIcon kind="document" /><span>{t(MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind)}{p.kind.endsWith('_pending') && <small>{t('Update pending')}</small>}</span><button type="button" className="btn small" onClick={() => setMedia({ gallery: false, item: { ...p, label: MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind } })} aria-label={t('Open') + ' ' + t(MACHINE_PROOF_NAMES[p.kind.replace('_pending','')] || p.kind)}>{t('Open')}<OwnerReviewIcon kind="open" /></button></div>)}</div> : <p className="muted">{t('No ownership documents uploaded.')}</p>}
       {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
         const baseKind = p.kind.replace('_pending', '');
         return <div key={`upd-${p.id}`} className="row between" style={{ gap: '.45rem', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
@@ -421,159 +472,106 @@ function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, op
           </div>
         </div>;
       })}
-      <div className="adm-mc-footer">
-        <FileAdder m={m} me={me} />
-          {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin) || (m.status === 'pending' && m.added_by_admin)) && <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
-          <div className="row wrap-r" style={{ gap: '.45rem' }}>
-              {review && <>
-              <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>
-              <input aria-label="Reason" placeholder="Reason if sending back" value={why[m.id] || ''} onChange={(e) => { setWhy((current) => ({ ...current, [m.id]: e.target.value })); if (whyErr[m.id]) setWhyErr((current) => ({ ...current, [m.id]: '' })); }} style={{ flex: 1, minWidth: 150, minHeight: 40 }} />
-              <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
-            </>}
-              {!review && m.status === 'pending' && m.added_by_admin && <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>}
-            {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
-          </div>
-          {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
-        </div>}
-      </div>
-    </article>
-  );
+
+        <details className="machine-review-upload"><summary className="btn small"><span>{t('Add files')}</span><OwnerReviewIcon kind="chevron" /></summary><FileAdder m={m} me={me} onBusy={onUploadBusy} onUploaded={() => {reloadPhotos();reloadProofs();}} /></details>
+      </section>
+    </div><section className="machine-review-section machine-review-decision"><h3>{t('Your decision')}</h3>
+      {review ? <><label htmlFor={'machine-reason-' + m.id}>{t('Review note')}</label><textarea id={'machine-reason-' + m.id} aria-label={t('Reason')} placeholder={t('Reason if sending back')} value={why[m.id] || ''} disabled={busyId === m.id} onChange={e => {setWhy(current => ({...current,[m.id]:e.target.value}));setWhyErr(current => ({...current,[m.id]:''}));}} aria-describedby={'machine-reason-help-' + m.id} /><p className="small muted" id={'machine-reason-help-' + m.id}>{t('Required when sending back.')}</p>
+      <button type="button" className="btn primary" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>{t('Set live')}</button><button type="button" className="btn" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>{t('Send back')}</button></> : <>
+      <p className="muted">{t('Status')}: {t(m.status)}</p>
+      {m.status === 'pending' && m.added_by_admin && <button type="button" className="btn primary" disabled={busyId === m.id} onClick={() => setStatus(m,'live')}>{t('Set live')}</button>}
+      {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn" disabled={busyId === m.id} onClick={() => db.from('equipment').update({status:'pending'},{eq:{id:m.id}}).then(reload).catch(e=>alertError(e.message))}>{t('Send to review')}</button>}</>}
+      {busyId === m.id && <p role="status">{t('Saving…')}</p>}{whyErr[m.id] && <p className="field-error" role="alert">{whyErr[m.id]}</p>}
+    </section></div>
+  </article>;
 }
 
 export function Machines({ me, highlightedRequest }) {
-  const { rows: all, reload } = useRows('equipment', { order: ['created_at', false] });
-  const { rows: photos } = useRows('equipment_photos');
-  const { rows: proofs } = useRows('equipment_proofs', { order: ['created_at', false] });
+  const { rows: all, error: machineError, reload } = useAdminQueueRows('equipment');
+  const { rows: photos, error: photoError, reload: reloadPhotos } = useRows('equipment_photos');
+  const { rows: proofs, error: proofError, reload: reloadProofs } = useRows('equipment_proofs', { order: ['created_at', false] });
   const owners = useOwners();
-  const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [why, setWhy] = useState({});
   const [whyErr, setWhyErr] = useState({});
   const [busyId, setBusyId] = useState('');
+  useLang();
+  const [selectedId, setSelectedId] = useState('');
+  const machineTools = useAdminQueueTools({rows:all||[],fields:[{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'type',label:'Machine type',allLabel:'All machine types',missingLabel:'Machine type not provided'}],getSearch:machine=>[machine.make_model,machine.city,machine.type,machine.reg_number,machine.serial_number,who(owners,machine.owner_id),owners.get(machine.owner_id)?.mobile,owners.get(machine.owner_id)?.contact_mobile],getDate:machine=>machine.review_submitted_at||machine.created_at});
+  const {search,setSearch} = machineTools;
+  const [machineStatus, setMachineStatus] = useState('pending');
+  const [params] = useSearchParams();
+  const notificationTarget = params.get('notification_ref');
+  const notificationStatus = all?.find(machine => machine.id === notificationTarget)?.status;
+  useEffect(() => {
+    if (!notificationStatus) return;
+    setMachineStatus(notificationStatus);
+    machineTools.reset();
+  }, [notificationTarget, notificationStatus]);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const deciding = useRef(false);
+  const lastNotification = useRef('');
+  const detailRef = useRef(null);
+  const returnButton = useRef(null);
+  useEffect(() => { if (highlightedRequest && highlightedRequest !== lastNotification.current) { lastNotification.current = highlightedRequest; setSelectedId(highlightedRequest); } }, [highlightedRequest]);
+  useEffect(() => { if (selectedId) detailRef.current?.focus(); }, [selectedId]);
   const [adding, setAdding] = useState(false);
   const [, setToast, toastEl] = useToast();
-  // Admin-created machines are approved by RIGR at creation time and never
-  // belong in the owner approval queue. The migration below repairs any
-  // older rows that were left pending by an interrupted/legacy flow.
-  const pending = (all || []).filter((m) => m.status === 'pending' && !m.added_by_admin);
   const setStatus = async (m, status, reason = null) => {
+    if (deciding.current || uploadBusy) return;
     if (status === 'rejected' && !(reason || '').trim()) {
       setWhyErr((e) => ({ ...e, [m.id]: 'Please enter a reason before sending back.' }));
       return;
     }
     setWhyErr((e) => ({ ...e, [m.id]: '' }));
+    deciding.current = true;
     setBusyId(m.id);
     try {
       await db.from('equipment').update({ status, reject_reason: reason ? reason.trim() : null, review_note: status === 'live' ? null : m.review_note }, { eq: { id: m.id } });
       await audit(me, `machine_${status}`, m.id);
-      notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.');
+      notify(m.owner_id, status === 'live' ? 'Your machine is now live.' : 'Your machine needs changes. Please open the app.', 'machine_update', m.id);
       setWhy((w) => { const n = { ...w }; delete n[m.id]; return n; });
       reload();
     } catch (e) {
       setWhyErr((er) => ({ ...er, [m.id]: e.message || 'Could not update machine.' }));
     }
+    deciding.current = false;
     setBusyId('');
   };
+  if (machineError) return <p role="alert">{t('Could not load machines.')} <button type="button" className="btn small" onClick={reload}>{t('Retry')}</button></p>;
   if (!all) return <Spinner />;
-  const Card = ({ m, review }) => {
-    const ph = (photos || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
-    const machineProofs = (proofs || []).filter((p) => p.equipment_id === m.id && !p.is_draft);
-    const pr = m.added_by_admin ? machineProofs.filter((p, index) => machineProofs.findIndex((proof) => proof.kind === p.kind) === index) : machineProofs;
-    return (
-      <article data-notification-ref={m.id} className={`card adm-mc-card st-${m.status || 'draft'} ${highlightedRequest === m.id ? 'notification-highlight' : ''}`}>
-        <div className="adm-mc-head">
-          <div className="adm-mc-title">
-            {highlightedRequest === m.id && <span className="notification-highlight-label">New machine</span>}
-            <strong>{m.make_model}</strong>
-            <div className="adm-mc-owner">{who(owners, m.owner_id)}</div>
-            <RequestTimestamp value={m.review_submitted_at || m.created_at} label={m.review_submitted_at ? 'Submitted' : 'Machine added'} />
-            {m.review_note && <div className="adm-mc-review-note"><strong>Review reason:</strong> {m.review_note}</div>}
-            <div className="row wrap-r" style={{ gap: '.35rem', marginTop: '.3rem' }}>
-              <span className="adm-mc-tag">{m.type}</span>
-              <span className="adm-mc-tag">{m.city}</span>
-            </div>
-          </div>
-          <div className="row wrap-r" style={{ gap: '.35rem' }}>
-            <Chip kind={statusKind(m.status)}>{m.status}</Chip>
-            {m.added_by_admin && <Chip kind="orange">Added by RIGR</Chip>}
-          </div>
-        </div>
 
-        <div className="adm-mc-specs">
-          <div className="adm-mc-spec">
-            <span>Monthly Rate</span>
-            <strong>{fmtMoney(m.monthly_rate)}/mo</strong>
-          </div>
-          <div className="adm-mc-spec">
-            <span>Year</span>
-            <strong>{m.year || '-'}</strong>
-          </div>
-          <div className="adm-mc-spec">
-            <span>Reg No.</span>
-            <strong>{m.reg_number || '-'}</strong>
-          </div>
-          <div className="adm-mc-spec">
-            <span>Serial No.</span>
-            <strong>{m.serial_number || '-'}</strong>
-          </div>
-        </div>
-
-        {ph.length > 0 && <div className="photo-grid">{ph.map((p) => <div key={p.id} className="photo"><Img path={p.path} /></div>)}</div>}
-        {pr.length > 0 && <div className="row wrap-r" style={{ gap: '.4rem' }}>{pr.map((p) => <button type="button" key={p.id} title="View uploaded document" className="btn small" onClick={() => openDoc('machine-photos', p.path)}>{p.kind.replace('_pending', ' (pending)').toUpperCase()}</button>)}</div>}
-        {pr.filter((p) => p.kind?.endsWith('_pending')).map((p) => {
-          const baseKind = p.kind.replace('_pending', '');
-          return (
-            <div key={`upd-${p.id}`} className="row between" style={{ gap: '.45rem', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '.45rem .65rem', alignItems: 'center' }}>
-              <span className="small"><strong>{baseKind.toUpperCase()}</strong> update pending</span>
-              <div className="row" style={{ gap: '.35rem' }}>
-                <button type="button" className="btn primary small" onClick={async () => { await db.from('equipment_proofs').delete({ eq: { equipment_id: m.id, kind: baseKind } }); const [updated] = await db.from('equipment_proofs').update({ kind: baseKind }, { eq: { id: p.id } }); if (!updated) return; await audit(me, 'approve_doc_update', m.id); notify(m.owner_id, 'Your machine document update was approved.'); reload?.(); }}>Approve</button>
-                <button type="button" className="btn small" onClick={async () => { const [removed] = await db.from('equipment_proofs').delete({ eq: { id: p.id } }); if (!removed) return; await audit(me, 'reject_doc_update', m.id); notify(m.owner_id, 'Your machine document update was declined.'); reload?.(); }}>Reject</button>
-              </div>
-            </div>
-          );
-        })}
-
-        <div className="adm-mc-footer">
-          <FileAdder m={m} me={me} />
-          {(review || m.status === 'live' || (m.status === 'draft' && m.added_by_admin)) && (
-            <div className="stack adm-mc-actions" style={{ gap: '.45rem' }}>
-              <div className="row wrap-r" style={{ gap: '.45rem' }}>
-                {review && (
-                  <>
-                    <button type="button" className="btn primary small" disabled={busyId === m.id} onClick={() => setStatus(m, 'live')}>Set live</button>
-                    <input
-                      aria-label="Reason"
-                      placeholder="Reason if sending back"
-                      value={why[m.id] || ''}
-                      onChange={(e) => { setWhy({ ...why, [m.id]: e.target.value }); if (whyErr[m.id]) setWhyErr({ ...whyErr, [m.id]: '' }); }}
-                      style={{ flex: 1, minWidth: 150, minHeight: 40 }}
-                    />
-                    <button type="button" className="btn danger small" disabled={busyId === m.id} onClick={() => setStatus(m, 'rejected', why[m.id])}>Send back</button>
-                  </>
-                )}
-                {m.status === 'draft' && m.added_by_admin && <button type="button" className="btn small" disabled={busyId === m.id} onClick={() => db.from('equipment').update({ status: 'pending' }, { eq: { id: m.id } }).then(reload).catch((e) => alertError(e.message))}>Send to review</button>}
-              </div>
-              {whyErr[m.id] && <div className="field-error small" role="alert">{whyErr[m.id]}</div>}
-            </div>
-          )}
-        </div>
-      </article>
-    );
-  };
-  return (
-    <div className="stack">{dlg}{toastEl}
-      <div className="row between wrap-r" style={{ gap: '.5rem' }}>
-        <h1 style={{ margin: 0 }}>Machine requests</h1>
-        <button className="btn primary small" onClick={() => setAdding(true)}>+ Add machine for an owner</button>
-      </div>
-      {pending.length === 0 ? <Empty /> : pending.map((m) => <MachineCard key={m.id} m={m} review photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
-      <h2>Other machines</h2>
-      {(all || []).filter((m) => m.status !== 'pending' || m.added_by_admin).slice(0, 20).map((m) => <MachineCard key={m.id} m={m} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} openDoc={openDoc} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId} reload={reload} />)}
-      {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); reload(); setToast('Machine added to the vendor’s account.'); }} />}
-    </div>
-  );
+  const selected = all.find(item => item.id === selectedId);
+  const statusOptions = [
+    ['pending', 'Pending'], ['live', 'Live'], ['rejected', 'Rejected'], ['draft', 'Draft'],
+  ].map(([status, label]) => [status, label, all.filter(machine => machine.status === status).length]);
+  const statusMachines = all.filter(machine => machine.status === machineStatus);
+  const visibleMachines = machineTools.apply(statusMachines);
+  const openReview = (machine, button) => { returnButton.current = button; setSelectedId(machine.id); };
+  const closeReview = () => {setSelectedId(''); requestAnimationFrame(() => returnButton.current?.isConnected ? returnButton.current.focus() : document.getElementById('machine-search')?.focus());};
+  const list = machines => <div className="machine-request-list">{machines.map(machine => {
+    const photo = (photos || []).find(p => p.equipment_id === machine.id && !p.is_draft);
+    return <article key={machine.id} className="machine-request-row" data-notification-ref={machine.id}>
+      <div className="machine-request-thumb">{photo ? <Img path={photo.path} /> : <OwnerReviewIcon kind="document" />}</div>
+      <div className="machine-request-summary"><h3 data-no-translate>{machine.make_model}</h3><p data-no-translate>{owners.get(machine.owner_id)?.business_name || t('Owner')}</p><p data-no-translate>{[machine.city,machine.type].filter(Boolean).join(' · ')}</p><RequestTimestamp value={machine.review_submitted_at || machine.created_at} label={machine.review_submitted_at ? 'Submitted' : 'Machine added'} /><Chip kind={statusKind(machine.status)}>{machine.status === 'pending' ? t('Pending review') : machine.status}</Chip>{machine.status === 'rejected' && <p className="machine-list-note is-rejected"><strong>{t('Rejection reason')}</strong>{' '}<span data-no-translate={Boolean(machine.reject_reason || machine.review_note)}>{machine.reject_reason || machine.review_note || t('No reason recorded.')}</span></p>}{machine.status !== 'rejected' && machine.review_note && <p className="machine-list-note">{t('Review reason:')} <span data-no-translate>{machine.review_note}</span></p>}</div>
+      <button type="button" className="btn small machine-request-open" onClick={event => openReview(machine,event.currentTarget)} aria-label={t('Review') + ' ' + machine.make_model}>{t('Review')}<OwnerReviewIcon kind="open" /></button>
+    </article>;
+  })}</div>;
+  return <div className="stack machine-requests-workspace">{toastEl}
+    {selected ? <><div ref={detailRef} tabIndex={-1} className="machine-review-back"><button type="button" className="btn small" disabled={!!busyId || uploadBusy} onClick={closeReview}><OwnerReviewIcon kind="chevron" />{t('Machine requests')}</button></div>
+    <MachineCard key={selected.id} m={selected} review={selected.status === 'pending' && !selected.added_by_admin} photos={photos} proofs={proofs} owners={owners} highlightedRequest={highlightedRequest} me={me} setStatus={setStatus} why={why} setWhy={setWhy} whyErr={whyErr} setWhyErr={setWhyErr} busyId={busyId || (uploadBusy ? selected.id : '')} reload={reload} onUploadBusy={setUploadBusy} photoError={photoError} proofError={proofError} reloadPhotos={reloadPhotos} reloadProofs={reloadProofs} /></> : <>
+      <div className="machine-request-toolbar"><h2>{t('Machine requests')}</h2><button type="button" className="btn primary small" onClick={() => setAdding(true)}>{t('+ Add machine')}</button></div>
+      <label className="sr" htmlFor="machine-search">{t('Search machines')}</label><input id="machine-search" type="search" placeholder={t('Search machines')} value={search} onChange={e=>setSearch(e.target.value)} />
+      <QueueFilters label="Machine status" options={statusOptions} selected={machineStatus} onChange={setMachineStatus} />
+      <AdminQueueTools tools={machineTools} hideSearch shown={visibleMachines.length} total={statusMachines.length} />
+      {visibleMachines.length ? list(visibleMachines) : <Empty>{t(machineTools.activeCount ? 'No matching machines.' : 'No machines with this status.')}</Empty>}
+    </>}
+    {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => {setAdding(false);reload();setToast('Machine added to the vendor’s account.');}} />}
+  </div>;
 }
-function FileAdder({ m, me }) {
+
+function FileAdder({ m, me, onBusy, onUploaded }) {
   const [busy, setBusy] = useState(false);
+  useEffect(() => { onBusy?.(busy); }, [busy, onBusy]);
   const addPhoto = async (files) => {
     if (!files.length || busy) return;
     setBusy(true);
@@ -584,7 +582,7 @@ function FileAdder({ m, me }) {
         const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/${crypto.randomUUID()}-${name}`, photo, { upsert: false, minimumBytes: 1, contentType: photo.type || file.type });
         await db.from('equipment_photos').insert({ equipment_id: m.id, path, original_name: file.name });
       });
-      if (results.some(result => result.status === 'fulfilled')) await audit(me, 'admin_add_photo', m.id);
+      if (results.some(result => result.status === 'fulfilled')) { await audit(me, 'admin_add_photo', m.id); onUploaded?.(); }
       const failure = results.find(result => result.status === 'rejected');
       if (failure) throw failure.reason;
     } catch (e) { alertError(e.message); }
@@ -597,6 +595,7 @@ function FileAdder({ m, me }) {
       const options = machineDocumentOptions(file);
       const path = await db.upload('machine-photos', `${m.owner_id}/${m.id}/proof-${kind}-${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`, file, options);
       await db.from('equipment_proofs').insert({ equipment_id: m.id, kind, path, original_name: file.name });
+      onUploaded?.();
     } catch (e) { alertError(e.message); }
     finally { setBusy(false); }
   };
@@ -615,14 +614,14 @@ function AddMachine({ me, onClose, onAdded }) {
         onCancel={onClose}
         onSubmitting={setSubmitting}
         onAdded={onAdded}
-        renderOwnerPicker={(ownerId, onSelect) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} />}
+        renderOwnerPicker={(ownerId, onSelect, triggerValidation) => <AssignedVendorPicker ownerId={ownerId} onSelect={onSelect} triggerValidation={triggerValidation} />}
         onDraftCreated={(machine) => audit(me, 'admin_add_machine', machine.id)}
       />
     </Sheet>
   );
 }
 
-function AssignedVendorPicker({ ownerId, onSelect }) {
+function AssignedVendorPicker({ ownerId, onSelect, triggerValidation }) {
   const [ownerSearch, setOwnerSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef(null);
@@ -672,6 +671,7 @@ function AssignedVendorPicker({ ownerId, onSelect }) {
     }}>
       <label htmlFor="ao">Assign to vendor</label>
       <button id="ao" ref={triggerRef} type="button" className="machine-owner-trigger" aria-expanded={pickerOpen}
+        {...triggerValidation}
         onClick={() => { setOwnerSearch(''); setPickerOpen(!pickerOpen); }}>
         <span>{selectedVendor ? `@${selectedVendor.username}` : 'Select a vendor'}</span>
         <svg className={pickerOpen ? 'machine-owner-chevron is-open' : 'machine-owner-chevron'} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -709,176 +709,78 @@ function AssignedVendorPicker({ ownerId, onSelect }) {
 // 2 business hours = Monday to Saturday, 9:00 to 18:00 (editable here).
 export function addBusinessHours(start, hours) {
   const d = new Date(start); let left = hours * 60;
+  if (!Number.isFinite(d.getTime())) return d;
   const open = (x) => x.getDay() !== 0 && x.getHours() >= 9 && x.getHours() < 18;
   while (left > 0) { d.setMinutes(d.getMinutes() + 1); if (open(d)) left -= 1; }
   return d;
 }
 
-function RequestQueue({ title, rows, activeStatuses, renderRequest, error }) {
-  useLang();
-  const active = rows.filter((request) => activeStatuses.includes(request.status));
-  const history = rows.filter((request) => !activeStatuses.includes(request.status));
-  return <div className="stack">
-    <h1>{t(title)}</h1>
-    {error && <div className="field-error" role="alert">{error}</div>}
-    {active.length ? active.map((request) => renderRequest(request, false)) : <Empty />}
-    <h2>{t('History')}</h2>
-    {history.length ? history.map((request) => renderRequest(request, true)) : <Empty>{t('No finished requests yet.')}</Empty>}
+function QueueFilters({ label, options, selected, onChange }) {
+  return <div className="admin-service-filters" role="group" aria-label={t(label)}>
+    {options.map(([key, title, count]) => <button key={key} type="button" className="btn small" data-filter={key} aria-pressed={selected === key} onClick={() => onChange(key)}>{t(title)}{count != null && <span data-no-translate>{count}</span>}</button>)}
   </div>;
 }
 
-export function Technician({ me, highlightedRequest }) {
-  const { rows, reload } = useRows('technician_requests', { order: ['created_at', false] });
-  const { rows: machines } = useRows('equipment');
-  const owners = useOwners();
-  const [names, setNames] = useState({});
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState('');
-  const set = async (r, status, extra = {}) => {
-    if (busy) return;
-    setBusy(r.id); setError('');
-    try {
-      const [updated] = await db.from('technician_requests').update({ status, ...extra }, { eq: { id: r.id, status: r.status } });
-      await reload();
-      if (!updated) throw new Error('The request changed. Check its current status.');
-      await audit(me, `tech_${status}`, r.id);
-      notify(r.owner_id, {
-        assigned: 'A RIGR technician is assigned to your request.',
-        visited: 'Your RIGR technician visit was marked complete.',
-        declined: 'Your technician request was declined.',
-      }[status] || 'Your technician request was updated.');
-    } catch (err) { setError(err.message); }
-    finally { setBusy(null); }
-  };
-  if (!rows) return <Spinner />;
-  return (
-    <RequestQueue title="Technician requests" rows={rows} activeStatuses={ACTIVE_TECHNICIAN_STATUSES} error={error}
-      renderRequest={(r, readOnly) => {
-        const ack = addBusinessHours(r.created_at, 2); const visit = new Date(new Date(r.created_at).getTime() + 48 * 3600e3);
-        const late = r.status === 'requested' ? ack < new Date() : visit < new Date() && r.status !== 'visited';
-        return (
-          <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-            {highlightedRequest === r.id && <span className="notification-highlight-label">New technician request</span>}
-            <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><div className="row"><Chip kind={r.urgency === 'breakdown' ? 'bad' : 'warn'}>{r.urgency}</Chip><Chip kind={r.status === 'visited' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div></div>
-            <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.problem_type}</div>
-            <RequestTimestamp value={r.created_at} />
-            {r.details && <p>{r.details}</p>}
-            {r.preferred_time && <div className="small">Preferred time: {r.preferred_time}</div>}
-            {readOnly && r.technician_name && <div className="small">Technician: {r.technician_name}</div>}
-            <div className="small">Acknowledge by {ack.toLocaleString('en-IN')} · Visit by {visit.toLocaleString('en-IN')} {!readOnly && late && <Chip kind="bad">Overdue</Chip>}</div>
-            {!readOnly && <div className="row wrap-r">
-              <input aria-label="Technician name" placeholder="Technician name" value={names[r.id] ?? r.technician_name ?? ''} onChange={(e) => setNames({ ...names, [r.id]: e.target.value })} style={{ maxWidth: 200 }} />
-              <button className="btn small" disabled={!!busy || !(names[r.id] ?? r.technician_name)} onClick={() => set(r, 'assigned', { technician_name: names[r.id] ?? r.technician_name })}>Assign</button>
-              <button className="btn small" disabled={!!busy} onClick={() => set(r, 'visited')}>Visited</button><button className="btn small" disabled={!!busy} onClick={() => set(r, 'declined')}>Decline</button>
-            </div>}
-          </article>
-        );
-      }} />
-  );
+function RequestQueue({ title, rows, activeStatuses, renderRequest, loadError, onRetry, error, tools }) {
+  useLang();
+  const [view, setView] = useState('active');
+  const [params] = useSearchParams();
+  const target = params.get('notification_ref');
+  const active = (rows || []).filter(request => activeStatuses.includes(request.status));
+  const history = (rows || []).filter(request => !activeStatuses.includes(request.status));
+  const targetView = history.some(request => request.id === target) ? 'history' : active.some(request => request.id === target) ? 'active' : null;
+  useEffect(() => { if (targetView) { setView(targetView); tools?.reset(); } }, [target, targetView]);
+  const scope = view === 'active' ? active : history;
+  const visible = tools ? tools.apply(scope) : scope;
+  return <section className="admin-service-queue stack">
+    <h1>{t(title)}</h1>
+    <QueueFilters label="Request status" selected={view} onChange={setView} options={[[ 'active', 'Active', rows ? active.length : null ], [ 'history', 'History', rows ? history.length : null ]]} />
+    {tools && <AdminQueueTools tools={tools} searchLabel={title === 'Technician requests' ? 'Search technician requests' : 'Search operator requests'} shown={visible.length} total={scope.length} loading={!rows&&!loadError} unavailable={!!loadError} />}
+    {loadError && <div className="field-error" role="alert">{t('Could not load requests.')} <button type="button" className="btn small" onClick={onRetry}>{t('Retry')}</button></div>}
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {!rows && !loadError ? <Spinner /> : visible.length ? visible.map(request => renderRequest(request, view === 'history')) : rows && !loadError && <Empty>{t(tools?.activeCount ? 'No requests match these filters.' : view === 'active' ? 'No active requests.' : 'No finished requests yet.')}{tools?.activeCount > 0 && <button type="button" className="btn small" onClick={tools.reset}>{t('Clear filters')}</button>}</Empty>}
+  </section>;
 }
 
-// ------------------------------------------------------------------ operator
-export function Operator({ me, highlightedRequest }) {
-  const { rows, reload } = useRows('operator_requests', { order: ['created_at', false] });
-  const { rows: machines } = useRows('equipment');
-  const owners = useOwners();
-  const [busy, setBusy] = useState(null);
-  const [error, setError] = useState('');
-  const set = async (r, status) => {
-    if (busy) return;
-    setBusy(r.id); setError('');
-    try {
-      const [updated] = await db.from('operator_requests').update({ status }, { eq: { id: r.id, status: r.status } });
-      await reload();
-      if (!updated) throw new Error('The request changed. Check its current status.');
-      await audit(me, `operator_${status}`, r.id);
-      notify(r.owner_id, {
-        matching: 'RIGR is matching an operator to your request.',
-        provided: 'RIGR has found an operator for you. We will share the details with you.',
-        declined: 'Your operator request was declined.',
-      }[status] || 'Your operator request was updated.');
-      if (status === 'provided' && r.show_success && !r.success_posted) {
-        const m = machines?.find((x) => x.id === r.equipment_id);
-        // Success story: no name, no community name, no salary, no city.
-        await db.from('threads').insert({ room_id: 'general', author_id: null, kind: 'success', pinned: false, status: 'ok', title: `Operator found for a ${m?.type || 'machine'}`, body: `An owner asked RIGR for a ${m?.type || 'machine'} operator, and RIGR connected them. Need one too? Request an operator from your Equipment tab.`, reply_count: 0, last_activity: new Date().toISOString() });
-        await db.from('operator_requests').update({ success_posted: true }, { eq: { id: r.id } });
-      }
-    } catch (err) { setError(err.message); }
-    finally { setBusy(null); }
-  };
-  if (!rows) return <Spinner />;
-  return (
-    <RequestQueue title="Operator requests" rows={rows} activeStatuses={ACTIVE_OPERATOR_STATUSES} error={error}
-      renderRequest={(r, readOnly) => (
-        <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-          {highlightedRequest === r.id && <span className="notification-highlight-label">New operator request</span>}
-          <div className="row between wrap-r"><strong>{machines?.find((m) => m.id === r.equipment_id)?.make_model || 'Machine'}</strong><Chip kind={r.status === 'provided' ? 'ok' : r.status === 'declined' ? 'bad' : ''}>{REQUEST_STATUS_LABELS[r.status] || r.status}</Chip></div>
-          <div className="small muted">{who(owners, r.owner_id)} · {r.city} · {r.skill} · Operators: {r.operator_count ?? 1} · {r.shift} shift · {r.duration} · {r.language}{r.start_date ? ` · from ${fmtDate(r.start_date)}` : ''}</div>
-          <RequestTimestamp value={r.created_at} />
-          {r.notes && <p>{r.notes}</p>}
-          <div className="small">{r.show_success ? 'Owner agreed to a success story.' : 'No success story.'}</div>
-          {!readOnly && <div className="row wrap-r"><button className="btn small" disabled={!!busy} onClick={() => set(r, 'matching')}>Being matched</button><button className="btn small primary" disabled={!!busy} onClick={() => set(r, 'provided')}>Operator provided</button><button className="btn small" disabled={!!busy} onClick={() => set(r, 'declined')}>Decline</button></div>}
-        </article>
-      )} />
-  );
+function RequestMachinePhotos({ equipmentId }) {
+  return equipmentId ? <MachinePhotoEvidence key={equipmentId} equipmentId={equipmentId} /> : null;
 }
 
-// ------------------------------------------------------------------ parking
-export function Parking({ me, highlightedRequest }) {
-  const { rows } = useRows('parking_requests', { eq: { status: 'requested' } });
-  const { rows: assigned } = useRows('parking_requests', { eq: { status: 'approved' }, order: ['created_at', false] });
-  const { rows: locs, reload: reloadLocations, error: locationError } = useRows('parking_locations');
-  const { rows: machines } = useRows('equipment');
-  const owners = useOwners();
-  const [note, setNote] = useState({});
-  const [showAddLocation, setShowAddLocation] = useState(false);
-  const [, setToast, toastEl] = useToast();
-  const set = async (r, status) => { await db.from('parking_requests').update({ status, admin_note: note[r.id] || null, ...(status === 'approved' ? { assigned_at: new Date().toISOString() } : {}) }, { eq: { id: r.id } }); await audit(me, `parking_${status}`, r.id); notify(r.owner_id, status === 'approved' ? 'Your parking request is approved.' : 'Your parking request was declined.'); };
-  if (!rows) return <Spinner />;
-  return (
-    <div className="stack">{toastEl}
-      <div className="row between wrap-r">
-        <h1>Parking requests</h1>
-        <button type="button" className="btn primary small" onClick={() => setShowAddLocation(true)}>+ Add parking location</button>
-      </div>
-      {showAddLocation && <Sheet title="Add free parking location" onClose={() => setShowAddLocation(false)}>
-        <ParkingLocationForm onSaved={() => {
-          setShowAddLocation(false);
-          reloadLocations();
-          setToast('Parking location added to the Free Parking list.');
-        }} />
-      </Sheet>}
-      {rows.length === 0 ? <Empty /> : rows.map((r) => (
-        <article data-notification-ref={r.id} key={r.id} className={`card stack ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-          {highlightedRequest === r.id && <span className="notification-highlight-label">New parking request</span>}
-          <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
-          <RequestTimestamp value={r.created_at} />
-          {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
-          <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'} · {fmtDate(r.from_date)} to {fmtDate(r.to_date)}</div>
-          <div className="row wrap-r"><input aria-label="Note to owner" placeholder="Note to owner (optional)" value={note[r.id] || ''} onChange={(e) => setNote({ ...note, [r.id]: e.target.value })} style={{ flex: 1, minWidth: 160 }} /><button className="btn primary" onClick={() => set(r, 'approved')}>Approve</button><button className="btn" onClick={() => set(r, 'declined')}>Decline</button></div>
-        </article>
-      ))}
-      <h2>Assigned parking</h2>
-      {!assigned || assigned.length === 0 ? <Empty>No assigned parking yet.</Empty> : assigned.map((r) => (
-        <article key={r.id} className="card stack" style={{ gap: '.35rem' }}>
-          <div className="row between" style={{ alignItems: 'center' }}>
-            <strong>{r.location_id ? locs?.find((l) => l.id === r.location_id)?.name || 'Listed yard' : 'City parking request'}</strong>
-            <Chip kind="ok">Assigned</Chip>
-          </div>
-          <RequestTimestamp value={r.created_at} />
-          {!r.location_id && <div className="small"><strong>State:</strong> {r.state || 'Not provided'} · <strong>Pincode:</strong> {r.pincode || 'Not provided'}</div>}
-          <div className="small muted">{who(owners, r.owner_id)} · {machines?.find((m) => m.id === r.equipment_id)?.make_model || 'machine not given'}</div>
-          <div className="small muted">
-            <strong>Assigned on:</strong> {fmtDate(r.assigned_at || r.updated_at || r.created_at)} · <strong>Period:</strong> {fmtDate(r.from_date)} to {fmtDate(r.to_date)}
-          </div>
-        </article>
-      ))}
-      <section className="card stack">
-        <h2>Free parking locations</h2>
-        <ParkingLocationList rows={locs} error={locationError} reload={reloadLocations} />
-      </section>
-    </div>
-  );
+function MachinePhotoEvidence({ equipmentId }) {
+  const [visible, setVisible] = useState(false);
+  const [initialId, setInitialId] = useState(null);
+  const sectionRef = useRef(null);
+  const thumbnailRoot = useRef(null);
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) { setVisible(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: '200px' });
+    observer.observe(sectionRef.current);
+    return () => observer.disconnect();
+  }, []);
+  const { rows, error, reload } = useRows('equipment_photos', { eq: { equipment_id: equipmentId } }, [], visible);
+  const images = rows?.filter(photo => photo.equipment_id === equipmentId && !photo.is_draft && photo.path) || [];
+  return <section className="admin-service-media" aria-label={t('Machine photos')} ref={sectionRef}>
+    <h4>{t('Machine photos')}</h4>
+    {error ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reload}>{t('Retry')}</button></p> : !rows ? <p className="small muted" role="status">{t('Loading photos…')}</p> : images.length ?
+      <div className="machine-review-photos" ref={thumbnailRoot}>
+        {images.map((photo, index) => <button key={photo.id} data-photo-path={photo.path} type="button" aria-label={t('Open photo') + ' ' + (index + 1)} onClick={() => setInitialId(photo.id)}><Img path={photo.path} /></button>)}
+      </div> : <p className="small muted">{t('No photos uploaded.')}</p>}
+    {initialId && images.some(photo => photo.id === initialId) && <MachineMediaViewer items={images} initialId={initialId} gallery thumbnailRoot={thumbnailRoot} onClose={() => setInitialId(null)} />}
+  </section>;
+}
+
+export function Technician(props) {
+  return <TechnicianQueue {...props} {...{ RequestQueue, useOwners, who, audit, notify, addBusinessHours, RequestMachinePhotos }} />;
+}
+
+export function Operator(props) {
+  return <OperatorQueue {...props} {...{ RequestQueue, useOwners, who, audit, notify, RequestMachinePhotos }} />;
+}
+
+export function Parking(props) {
+  return <ParkingQueue {...props} {...{ useOwners, who, audit, notify, ParkingLocationForm, ParkingLocationList, RequestMachinePhotos }} />;
 }
 
 function ParkingLocationForm({ onSaved }) {
@@ -976,7 +878,7 @@ export function useHeldCommunityContent(reviewerId) {
     const refresh = async () => {
       const request = ++generation;
       const results = await Promise.allSettled(moderationTables.map(async (table) => {
-        const rows = await db.from(table).select({ eq: { status: 'held' }, order: ['created_at', false] });
+        const rows = await loadAdminQueueRows(db, table, { eq: { status: 'held' } });
         return rows.map((row) => ({ ...row, table }));
       }));
       if (!active || request !== generation) return;
@@ -997,109 +899,116 @@ export function useHeldCommunityContent(reviewerId) {
 }
 
 export function Chat({ me, heldQueue }) {
-  const { rows: reviewable, failed: heldFailed } = heldQueue;
-  const { rows: reports } = useRows('reports', { order: ['created_at', false], limit: 30 });
-  const { rows: allMsgs } = useRows('messages');
-  const { rows: events, error: eventsError, reload: reloadEvents } = useRows('moderation_events', { eq: { verdict: 'block' }, order: ['created_at', false], limit: 30 });
+  useLang();
+  const { rows: reports, error: reportsError, reload: reloadReports } = useAdminQueueRows('reports');
+  const { rows: allMsgs, error: messagesError } = useAdminQueueRows('messages');
+  const { rows: events, error: eventsError, reload: reloadEvents } = useAdminQueueRows('moderation_events', { eq: { verdict: 'block' } });
   const owners = useOwners();
-  const [, setToast, toastEl] = useToast();
-  const [busyAction, setBusyAction] = useState('');
-  const approve = async (table, x) => {
-    try {
-      if (x.parent_id) {
-        const [parent] = await db.from(table).select({ eq: { id: x.parent_id }, limit: 1 });
-        if (parent?.status !== 'ok') {
-          setToast('Approve the parent message first.');
-          return;
-        }
-      }
-      await db.from(table).update({ status: 'ok' }, { eq: { id: x.id } });
-      heldQueue.reload();
-      await audit(me, 'approve_held', x.id);
-    } catch (e) {
-      setToast(e.message || 'Could not approve this message.');
-    }
+  const [confirm, confirmation] = useConfirm();
+  const [view, setView] = useState('reported');
+  const [busyAction, setBusyAction] = useState(false);
+  const actionLock = useRef(false);
+  const [error, setError] = useState('');
+  const canDismissReport = ['admin', 'super_admin'].includes(me.role);
+  const canDeleteMessage = item => Boolean(item && (canDismissReport || item.author_id === me.id));
+  const perform = async (action) => {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setBusyAction(true);
+    setError('');
+    try { await action(); }
+    catch (err) { setError(err.message || t('Could not complete this moderation action.')); }
+    finally { actionLock.current = false; setBusyAction(false); }
   };
-  const remove = async (table, x) => {
-    const actionKey = `${table}:${x.id}:delete`;
-    if (busyAction) return;
-    setBusyAction(actionKey);
-    try {
-      await db.from(table).delete({ eq: { id: x.id } });
-      heldQueue.reload();
-      await audit(me, 'delete_held', x.id);
-    } catch (e) {
-      setToast(e.message || 'Could not complete this moderation action.');
-    } finally {
-      setBusyAction('');
+  const approve = (table, item) => perform(async () => {
+    if (item.parent_id) {
+      const [parent] = await db.from(table).select({ eq: { id: item.parent_id }, limit: 1 });
+      if (parent?.status !== 'ok') throw new Error(t('Approve the parent message first.'));
     }
-  };
-  const dismiss = async (r) => { await db.from('reports').delete({ eq: { id: r.id } }); };
-  const Row = ({ table, x, title }) => (
-    <article className="card stack">
-      <div className="small muted">{who(owners, x.author_id)}</div>
-      <RequestTimestamp value={x.created_at} label="Posted" />
-      {title && <strong data-no-translate>{title}</strong>}<p data-no-translate>{x.body}</p>
-      <div className="row wrap-r"><button type="button" className="btn primary small" disabled={!!busyAction} onClick={() => approve(table, x)}>Approve</button><button type="button" className="btn small" disabled={!!busyAction} onClick={() => remove(table, x)}>Delete</button></div>
-    </article>
-  );
-  if (!reviewable) return <Spinner />;
-  return (
-    <div className="stack">{toastEl}<h1>{t('Flagged chat')}</h1>
-      <h2>{t('Reported by owners')}</h2>
-      {!reports || reports.length === 0 ? <Empty>{t('No reports.')}</Empty> : reports.map((r) => {
-        const roomTable = r.room_id && COMMUNITY_TABLES[r.room_id]?.messages;
-        const m = roomTable && r.message_id ? { id: r.message_id, author_id: r.author_id, body: r.message_body, created_at: r.message_created_at } : allMsgs?.find((x) => x.id === r.message_id);
-        const messageTable = roomTable || 'messages';
-        const authorId = m?.author_id || r.author_id;
-        const body = m?.body || r.message_body || '(message deleted)';
-        const isBlockedFeedback = r.reason === 'blocked_word_feedback';
-        const authorName = who(owners, authorId);
-        return (
-          <article key={r.id} style={{ background: '#fff', border: '1px solid #dbdbdb', borderRadius: 12, overflow: 'hidden' }}>
-            <div className="row between" style={{ padding: '.7rem .9rem', alignItems: 'center' }}>
-              <div className="row" style={{ gap: '.6rem', alignItems: 'center', minWidth: 0 }}>
-                <span style={{ width: 34, height: 34, borderRadius: '999px', background: 'linear-gradient(135deg, #f97316, #ec4899)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-caption)', flexShrink: 0 }}>
-                  {String(authorName).slice(0, 2).toUpperCase()}
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{authorName}</div>
-                  <RequestTimestamp value={r.created_at} label="Reported" />
-                  <RequestTimestamp value={m?.created_at} label="Posted" />
-                </div>
-              </div>
-              <span style={{ fontSize: 'var(--text-caption)', fontWeight: 'var(--font-semibold)', color: '#8e8e8e' }}>{isBlockedFeedback ? 'Blocked word' : 'Reported'}</span>
-            </div>
-            <div style={{ padding: '0 .9rem .75rem', fontSize: 'var(--text-label)', color: '#262626', wordBreak: 'break-word', lineHeight: 1.45 }}>
-              {body}
-              <div style={{ fontSize: 'var(--text-caption)', color: '#8e8e8e', marginTop: '.35rem' }}>Reported by {who(owners, r.reporter_id)}</div>
-            </div>
-            <div style={{ display: 'flex', borderTop: '1px solid #efefef' }}>
-              <button type="button" onClick={() => dismiss(r)} style={{ flex: 1, padding: '.6rem', border: 'none', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Dismiss</button>
-              {m && <button type="button" onClick={async () => { await remove(messageTable, m); await dismiss(r); }} style={{ flex: 1, padding: '.6rem', border: 'none', borderLeft: '1px solid #efefef', background: 'transparent', fontSize: 'var(--text-label)', fontWeight: 'var(--font-semibold)', color: '#262626', cursor: 'pointer' }}>Delete</button>}
-            </div>
-          </article>
-        );
-      })}
-      <h2>{t('Held for review')}</h2>
-      {heldFailed && <p role="alert">{t('Some Community queues couldn’t be loaded.')}</p>}
-      {reviewable.length === 0 ? <Empty /> : reviewable.map((x) => <Row key={`${x.table}:${x.id}`} table={x.table} x={x} title={x.title} />)}
-      <h2>{t('Blocked messages')}</h2>
-      {eventsError ? <div className="field-error" role="alert">{t('Could not load blocked messages.')} <button type="button" className="btn small" onClick={reloadEvents}>{t('Retry')}</button></div>
-        : !events ? <Spinner /> : events.length === 0 ? <Empty>{t('No blocked messages.')}</Empty>
-        : events.map((event) => (
-          <article className="card stack" key={event.id}>
-            <div className="small muted">{who(owners, event.author_id)}</div>
-            <RequestTimestamp value={event.created_at} label={t('Blocked')} />
-            <div className="row wrap-r">
-              {event.details?.severity && <Chip kind="warn">{t(event.details.severity)}</Chip>}
-              {(event.details?.types || [event.category || 'other']).map((type) => <Chip key={type}>{t(type.replace(/_/g, ' '))}</Chip>)}
-            </div>
-            {(event.original_text || event.masked_text) && <p style={{ overflowWrap: 'anywhere' }}>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
-          </article>
-        ))}
-    </div>
-  );
+    const [saved] = await db.from(table).update({ status: 'ok' }, { eq: { id: item.id, status: 'held' } });
+    if (!saved) throw new Error(t('The message changed. Refresh and try again.'));
+    await audit(me, 'approve_held', item.id);
+    heldQueue.reload();
+  });
+  const dismiss = (report) => perform(async () => {
+    if (!canDismissReport) return;
+    const [removed] = await db.from('reports').delete({ eq: { id: report.id } });
+    if (!removed) throw new Error(t('Could not dismiss this report. Refresh and try again.'));
+    await reloadReports();
+  });
+  const remove = (table, item, report) => perform(async () => {
+    if (!canDeleteMessage(item) || !await confirm('Delete message?', 'This removes the message from Community.', 'Delete message')) return;
+    const [removed] = await db.from(table).delete({ eq: { id: item.id } });
+    if (!removed) throw new Error(t('Could not delete this message. Refresh and try again.'));
+    await audit(me, 'delete_held', item.id);
+    heldQueue.reload();
+    if (report) {
+      // A legacy report might already be removed by the message foreign key.
+      try { if (canDismissReport) await db.from('reports').delete({ eq: { id: report.id } }); }
+      finally { await reloadReports(); }
+    }
+  });
+  const visibleRows = view === 'reported' ? reports : view === 'held' ? heldQueue.rows : events;
+  const roomLabels = {general:'General community','delhi-ncr':'Delhi NCR','breakdown-support':'Breakdown support','excavator-technical':'Excavator technical'};
+  const chatTools = useAdminQueueTools({rows:visibleRows||[],fields:[{key:'room',label:'Community',allLabel:'All communities',missingLabel:'Community not provided'},{key:'kind',label:'Content type',allLabel:'All content types'}],getValue:(item,key)=>key==='room'?(roomLabels[item.room_id] || roomLabels[Object.keys(COMMUNITY_TABLES).find(room=>Object.values(COMMUNITY_TABLES[room]).includes(item.table))] || (['threads','messages'].includes(item.table)?'General community':null)):key==='kind'?(view==='reported'?'Reports':view==='blocked'?'Blocked messages':item.table?.endsWith('threads')?'Posts':'Replies'):item[key],getSearch:item=>[who(owners,item.author_id||allMsgs?.find(message=>message.id===item.message_id)?.author_id),who(owners,item.reporter_id),item.title,item.body,item.message_body,allMsgs?.find(message=>message.id===item.message_id)?.body,item.original_text,item.reason,item.category,...(item.details?.types||[]),item.id]});
+  const filteredChat = chatTools.apply(visibleRows||[]);
+  const loadError = view === 'reported' ? reportsError : view === 'held' ? heldQueue.failed : eventsError;
+  const retry = view === 'reported' ? reloadReports : view === 'held' ? heldQueue.reload : reloadEvents;
+  return <section className="admin-service-queue stack">{confirmation}
+    <h1>{t('Flagged chat')}</h1>
+    <QueueFilters label="Moderation queue" selected={view} onChange={next => { setView(next); setError(''); }}
+      options={[[ 'reported', 'Reported', reports?.length ], [ 'held', 'Held', heldQueue.rows?.length ], [ 'blocked', 'Blocked', events?.length ]]} />
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {loadError && <div className="field-error" role="alert">{t('Some Community records could not be loaded.')} <button type="button" className="btn small" onClick={retry}>{t('Retry')}</button></div>}
+    <AdminQueueTools tools={chatTools} searchLabel="Search flagged chat" shown={filteredChat.length} total={visibleRows?.length||0} loading={!visibleRows&&!loadError} unavailable={!!loadError} />
+    {view === 'reported' && messagesError && <p className="small muted" role="status">{t('Original messages are unavailable. Saved report text is shown where available.')}</p>}
+    {!visibleRows && !loadError ? <Spinner /> : visibleRows && filteredChat.length === 0 && !loadError && <Empty>{t(chatTools.activeCount ? 'No Community records match these filters.' : view === 'reported' ? 'No reports.' : view === 'held' ? 'No messages held for review.' : 'No blocked messages.')}</Empty>}
+    {view === 'reported' && filteredChat.map(report => {
+      const roomTable = report.room_id && COMMUNITY_TABLES[report.room_id]?.messages;
+      const message = roomTable && report.message_id
+        ? { id: report.message_id, author_id: report.author_id, body: report.message_body, created_at: report.message_created_at }
+        : allMsgs?.find(item => item.id === report.message_id);
+      return <article key={report.id} className="admin-service-card admin-moderation-card">
+        <header className="admin-service-heading">
+          <div><h2 data-no-translate>{who(owners, message?.author_id || report.author_id)}</h2><RequestTimestamp value={report.created_at} label="Reported" /></div>
+          <Chip kind="warn">{t(report.reason === 'blocked_word_feedback' ? 'Blocked word' : 'Reported')}</Chip>
+        </header>
+        <div className="admin-service-body">
+          <p className="admin-moderation-message" data-no-translate>{message?.body || report.message_body || t('(message deleted)')}</p>
+          <dl className="admin-service-fields">
+            <div><dt>{t('Reported by')}</dt><dd data-no-translate>{who(owners, report.reporter_id)}</dd></div>
+            {message?.created_at && <div><dt>{t('Original message')}</dt><dd><RequestTimestamp value={message.created_at} label="Posted" /></dd></div>}
+            {report.reason && report.reason !== 'blocked_word_feedback' && <div><dt>{t('Reason')}</dt><dd data-no-translate>{report.reason}</dd></div>}
+          </dl>
+        </div>
+        {(canDismissReport || canDeleteMessage(message)) && <footer className="admin-service-actions">
+          {canDismissReport && <button type="button" className="btn" disabled={busyAction} onClick={() => dismiss(report)}>{t('Dismiss report')}</button>}
+          {canDeleteMessage(message) && <button type="button" className="btn danger" disabled={busyAction} onClick={() => remove(roomTable || 'messages', message, report)}>{t('Delete message')}</button>}
+        </footer>}
+      </article>;
+    })}
+    {view === 'held' && filteredChat.map(item => <article key={item.table + ':' + item.id} className="admin-service-card admin-moderation-card">
+      <header className="admin-service-heading"><div><h2 data-no-translate>{item.title || who(owners, item.author_id)}</h2>
+        {item.title && <p className="muted" data-no-translate>{who(owners, item.author_id)}</p>}
+        <RequestTimestamp value={item.created_at} label="Posted" /></div><Chip kind="warn">{t('Held for review')}</Chip></header>
+      <div className="admin-service-body"><p className="admin-moderation-message" data-no-translate>{item.body}</p></div>
+      <footer className="admin-service-actions">
+        <button type="button" className="btn primary" disabled={busyAction} onClick={() => approve(item.table, item)}>{t('Approve')}</button>
+        {canDeleteMessage(item) && <button type="button" className="btn danger" disabled={busyAction} onClick={() => remove(item.table, item)}>{t('Delete message')}</button>}
+      </footer>
+    </article>)}
+    {view === 'blocked' && filteredChat.map(event => <article key={event.id} className="admin-service-card admin-moderation-card">
+      <header className="admin-service-heading"><div><h2 data-no-translate>{who(owners, event.author_id)}</h2><RequestTimestamp value={event.created_at} label="Blocked" /></div>
+        <Chip kind="bad">{t('Blocked')}</Chip></header>
+      <div className="admin-service-body">
+        <div className="admin-service-badges">
+          {event.details?.severity && <Chip kind="warn">{t(event.details.severity)}</Chip>}
+          {(event.details?.types || [event.category || 'other']).map(type => <Chip key={type}>{t(type.replace(/_/g, ' '))}</Chip>)}
+        </div>
+        {(event.original_text || event.masked_text) && <p className="admin-moderation-message" data-no-translate>{event.original_text || event.masked_text.replace(/\S/g, '*')}</p>}
+      </div>
+    </article>)}
+  </section>;
 }
 
 // ------------------------------------------------------------------ flagged photos
@@ -1109,7 +1018,7 @@ export function Photos({ me }) {
   const owners = useOwners();
   if (!rows) return <Spinner />;
   return (
-    <div className="stack"><h1>Flagged photos</h1>
+    <div className="stack"><h1 className="feature-heading"><FeatureIcon name="equipment" compact />Flagged photos</h1>
       <p className="small muted">Photos that may show a phone number or contact details. Nude or abusive images are rejected automatically and never appear here.</p>
       {rows.length === 0 ? <Empty /> : rows.map((p) => { const m = machines?.find((x) => x.id === p.equipment_id); return (
         <article key={p.id} className="card stack"><div className="small muted">{m?.make_model} · {who(owners, m?.owner_id)} · {p.flag_reason}</div><div className="photo-grid"><div className="photo"><Img path={p.path} /></div></div>
@@ -1143,7 +1052,7 @@ export function Expert({ me }) {
   };
   if (!threads || !msgs) return <Spinner />;
   return (
-    <div className="stack"><div className="row between"><h1>Expert questions</h1>{me.role !== 'expert' && <button className="btn" onClick={newDay}>Start today's thread</button>}</div>
+    <div className="stack"><div className="row between wrap-r"><h1 className="feature-heading"><FeatureIcon name="service" compact />Expert questions</h1>{me.role !== 'expert' && <button className="btn" onClick={newDay}>Start today's thread</button>}</div>
       <p className="small muted">Your replies show a “RIGR Expert” badge. Rates and contact details are still blocked.</p>
       {err && <div className="field-error">{err}</div>}
       {open.length === 0 ? <Empty>No unanswered questions.</Empty> : open.map((m) => (
@@ -1161,16 +1070,16 @@ export function Orders({ me }) {
   const { rows: machines } = useRows('equipment');
   const owners = useOwners();
   const [adding, setAdding] = useState(false);
-  const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path, advice_original_name: file.name }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.'); };
+  const upAdvice = async (o, file) => { if (!file) return; const path = await db.upload('owner-docs', `${o.owner_id}/advice/${o.order_no}-${Date.now()}.pdf`, file); await db.from('orders').update({ advice_path: path, advice_original_name: file.name }, { eq: { id: o.id } }); await audit(me, 'upload_advice', o.id); notify(o.owner_id, 'A payment advice is ready to download.', 'order_update', o.id); };
   const upd = async (o, patch) => {
     const [updated] = await db.from('orders').update(patch, { eq: { id: o.id } });
     if (!updated) return;
-    if (updated.order_status !== o.order_status) notify(o.owner_id, `Your order is now ${updated.order_status.replace(/_/g, ' ')}.`);
-    if (updated.payment_status !== o.payment_status) notify(o.owner_id, `Your order payment is now ${updated.payment_status}.`);
+    if (updated.order_status !== o.order_status) notify(o.owner_id, `Your order is now ${updated.order_status.replace(/_/g, ' ')}.`, 'order_update', o.id);
+    if (updated.payment_status !== o.payment_status) notify(o.owner_id, `Your order payment is now ${updated.payment_status}.`, 'order_update', o.id);
   };
   if (!rows) return <Spinner />;
   return (
-    <div className="stack"><div className="row between"><h1>Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
+    <div className="stack"><div className="row between wrap-r"><h1 className="feature-heading"><FeatureIcon name="payment" compact />Orders and advices</h1><button className="btn primary" onClick={() => setAdding(true)}>+ Add order</button></div>
       <p className="small muted">Once the ERPNext link is switched on, orders and advices arrive automatically (ERP reference). Until then, add them here.</p>
       {rows.length === 0 ? <Empty>No orders.</Empty> : rows.map((o) => (
         <article key={o.id} className="card stack">
@@ -1275,7 +1184,7 @@ export function Settings({ me, onlyParking = true }) {
         <section className="card stack staff-settings-section"><h2>Community names</h2><p className="small muted"><strong>{(pool || []).filter((p) => p.status === 'free').length.toLocaleString('en-IN')}</strong> free, {(pool || []).filter((p) => p.status === 'held').length} being held during sign-up, {(pool || []).filter((p) => p.status === 'taken').length} taken for good. A name that an owner has taken can never be given to anyone else, even if that owner stops using the app. Upload a CSV with two columns: every word in column A is joined to every word in column B (like your nicknames sheet). With one column, each line is a full name.</p>
           <label className="btn">Upload names CSV<input className="sr" type="file" accept=".csv,text/csv" onChange={(ev) => importCsv(ev.target.files[0])} /></label>{msg && <div className="alert-ok">{msg}</div>}</section>
       )}
-      <section className="card stack staff-settings-section"><h2>Parking locations</h2>
+      <section className="card stack staff-settings-section"><h2 className="feature-heading"><FeatureIcon name="parking" compact />Parking locations</h2>
         <ParkingLocationList rows={locs} error={locationError} reload={reloadLocations} />
         <ParkingLocationForm onSaved={() => {
           reloadLocations();
@@ -1284,7 +1193,7 @@ export function Settings({ me, onlyParking = true }) {
         {locationMessage && <div className="alert-ok" role="status">{locationMessage}</div>}
       </section>
       {!onlyParking && me.role === 'super_admin' && (
-        <section className="card stack staff-settings-section"><h2>Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email, password, and required mobile number.</p>
+        <section className="card stack staff-settings-section"><h2 className="feature-heading"><FeatureIcon name="person" compact />Add Admin / Super Admin</h2><p className="small muted">Create a new Admin or Super Admin account with email, password, and required mobile number.</p>
           <form onSubmit={addAdmin} className="stack" style={{ gap: '.45rem' }}>
             <div className="grid2">
               <input aria-label="Admin email" type="email" placeholder="Admin email" value={newAdm.email} onChange={(x) => setNewAdm({ ...newAdm, email: x.target.value })} required />
@@ -1425,16 +1334,18 @@ export function Users({ me }) {
   const profileById = useMemo(() => new Map((profiles || []).map((profile) => [profile.id, profile])), [profiles]);
   const [openDoc, dlg] = useDocumentPreview({ openDirectly: true });
   const [selected, setSelected] = useState(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [roleMenu, setRoleMenu] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [staffFilter, setStaffFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [editing, setEditing] = useState(null);
   const [confirm, confirmEl] = useConfirm();
 
   const changeRole = async (p, nextRole) => {
     if (p.id === me.id && nextRole !== me.role) return;
     const label = nextRole === 'super_admin' ? 'Super Admin' : nextRole === 'admin' ? 'Admin' : 'Vendor';
-    const ok = await confirm('Change user role?', `Change ${p.business_name || p.mobile || p.email} to ${label}?`, 'Confirm');
+    const ok = await confirm('Change user role?', `Change ${p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email} to ${label}?`, 'Confirm');
     if (!ok) return;
     await db.from('profiles').update({ role: nextRole }, { eq: { id: p.id } });
     await audit(me, `role_${nextRole}`, p.id);
@@ -1449,25 +1360,31 @@ export function Users({ me }) {
   const adminCount = groupedProfiles.filter((p) => ['super_admin', 'admin'].includes(p.role)).length;
   const rejectedCount = groupedProfiles.filter((p) => p.status === 'rejected').length;
   const vendorCount = groupedProfiles.filter((p) => !['super_admin', 'admin'].includes(p.role) && p.status !== 'rejected').length;
+  const q = searchQuery.trim().toLowerCase();
   const visibleProfiles = groupedProfiles.filter((p) => {
-    if (staffFilter === 'admins') return ['super_admin', 'admin'].includes(p.role);
-    if (staffFilter === 'rejected') return p.status === 'rejected';
-    if (staffFilter === 'vendors') return !['super_admin', 'admin'].includes(p.role);
+    if (staffFilter === 'admins' && !['super_admin', 'admin'].includes(p.role)) return false;
+    if (staffFilter === 'rejected' && p.status !== 'rejected') return false;
+    if (staffFilter === 'vendors' && ['super_admin', 'admin'].includes(p.role)) return false;
+    if (q) {
+      const hay = [p.business_name, p.mobile, p.contact_mobile, p.email, p.city, p.pan, p.gstin]
+        .filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(q) && ![p.mobile, p.contact_mobile].some(number => matchesPhoneSearch(number, q))) return false;
+    }
     return true;
   });
+
   const removeUser = async (p) => {
     if (removalInFlight.current) return;
-    const label = p.business_name || p.mobile || p.email || 'User';
+    const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
     const ok = await confirm('Remove user?', `Permanently remove ${label}? They will be logged out immediately and cannot log in again.`, 'Remove');
     if (!ok) return;
     removalInFlight.current = true;
     setRemovingId(p.id);
     try {
       await db.callFn('remove-user', { user_id: p.id });
-      // The endpoint already audits the removal. Update the confirmed local
-      // list immediately, even if a background refresh is slow or fails.
       setRemovedIds((current) => new Set([...current, p.id]));
       setSelected(null);
+      setMobileDetailOpen(false);
       setRoleMenu(null);
       setEditing((current) => current?.id === p.id ? null : current);
       void reloadProfiles();
@@ -1479,13 +1396,144 @@ export function Users({ me }) {
       setRemovingId(null);
     }
   };
+
   const activeRoleUser = roleMenu ? profiles?.find((p) => p.id === roleMenu) : null;
+  const selectedKey = selected && visibleProfiles.some((p, i) => (p.id || `u-${i}`) === selected)
+    ? selected
+    : (visibleProfiles[0] ? (visibleProfiles[0].id || 'u-0') : null);
+  const selectedProfile = selectedKey
+    ? visibleProfiles.find((p, i) => (p.id || `u-${i}`) === selectedKey) || null
+    : null;
+
+  const selectMember = (rowKey) => {
+    setSelected(rowKey);
+    setMobileDetailOpen(true);
+    reloadProfiles();
+    reloadDocs();
+  };
+
+  const renderRoleBadge = (p, rowKey) => {
+    const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
+    const roleLabel = curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor';
+    return (
+      <button
+        type="button"
+        className={`staff-role-pill is-${curRole}`}
+        aria-expanded={roleMenu === rowKey}
+        onClick={(e) => { e.stopPropagation(); setRoleMenu(roleMenu === rowKey ? null : rowKey); }}
+      >
+        <span>{roleLabel}</span>
+        <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+      </button>
+    );
+  };
+
+  const renderStatusBadge = (status) => {
+    const state = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'pending';
+    const label = state === 'approved' ? 'Approved' : state === 'rejected' ? 'Rejected' : 'Pending';
+    return (
+      <span className={`staff-status-badge is-${state}`}>
+        <span className="staff-status-dot" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    );
+  };
+
+  const renderDetailPanel = (p, rowKey) => {
+    if (!p) {
+      return (
+        <aside className="staff-detail-panel is-empty" aria-label="Member details">
+          <p className="muted small">Select a member to view contact details, access level, and KYC documents.</p>
+        </aside>
+      );
+    }
+    const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
+    const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
+    const registrationAttempts = Number(p.registration_attempts || 0) || (['pending', 'approved', 'rejected'].includes(p.status) && ['owner', 'vendor'].includes(p.role) && !p.created_by ? 1 : 0);
+    return (
+      <aside className="staff-detail-panel" aria-label={`Details for ${label}`}>
+        <div className="staff-detail-head">
+          <div className="staff-detail-identity">
+            <span className="staff-avatar is-lg" aria-hidden="true">{String(label).slice(0, 2).toUpperCase()}</span>
+            <div className="staff-detail-title-wrap">
+              <h2>{label}</h2>
+              <div className="staff-detail-badges">
+                {renderStatusBadge(p.status)}
+                {renderRoleBadge(p, rowKey)}
+              </div>
+            </div>
+          </div>
+          <button type="button" className="staff-detail-close" onClick={() => setMobileDetailOpen(false)} aria-label="Back to staff list">×</button>
+        </div>
+
+        <dl className="staff-meta-grid">
+          <div><dt>Mobile</dt><dd className="tabular">{formatPhoneNumber(p.mobile || p.contact_mobile) || '—'}</dd></div>
+          <div><dt>City</dt><dd>{p.city || '—'}</dd></div>
+          <div className="is-full"><dt>Email</dt><dd>{p.email ? String(p.email).toLowerCase() : '—'}</dd></div>
+          <div><dt>PAN</dt><dd className="tabular">{p.pan || '—'}</dd></div>
+          <div><dt>GST</dt><dd className="tabular">{p.gstin || '—'}</dd></div>
+          <div><dt>Joined</dt><dd className="tabular">{fmtDate(p.created_at)}</dd></div>
+          <div><dt>Attempts</dt><dd className="tabular">{registrationAttempts}</dd></div>
+          {p.created_by && (
+            <div className="is-full">
+              <dt>Added by RIGR</dt>
+              <dd>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${formatPhoneNumber(profileById.get(p.created_by).mobile)}` : ''}</dd>
+            </div>
+          )}
+          {p.reviewed_by && (
+            <div className="is-full">
+              <dt>Reviewed by</dt>
+              <dd>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${formatPhoneNumber(profileById.get(p.reviewed_by).mobile)}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</dd>
+            </div>
+          )}
+        </dl>
+
+        {p.status === 'rejected' && (
+          <div className="staff-detail-rejection" role="note">
+            <strong>{p.rejection_source === 'ai' ? 'AI verification' : p.rejection_source === 'admin' ? 'Admin review' : 'Rejection reason'}:</strong>{' '}
+            {p.reject_reason || 'Reason not provided'}
+          </div>
+        )}
+
+        <div className="staff-detail-docs">
+          <h3>KYC Documents</h3>
+          <div className="staff-docs-list">
+            {Object.entries({ ...KYC_LABEL, personal_id: OWNER_DOCUMENT_LABELS.personal_id }).filter(([kind]) => kind !== 'personal_id' || userDocs.some(doc => doc.kind === kind)).map(([kind, docLabel]) => {
+              const doc = userDocs.find((item) => item.kind === kind);
+              return (
+                <div key={kind} className="staff-document-row">
+                  <span>{docLabel}</span>
+                  {doc ? (
+                    <button type="button" className="btn small staff-doc-view-btn" onClick={() => openDoc('owner-docs', doc.path)}>View</button>
+                  ) : (
+                    <span className="staff-doc-missing">Missing</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {me.role === 'super_admin' && p.id !== me.id && (
+          <div className="staff-detail-actions">
+            {['owner', 'vendor'].includes(p.role) && (
+              <button type="button" className="btn primary small" onClick={() => setEditing(p)}>Edit vendor</button>
+            )}
+            <button type="button" className="staff-remove-link" disabled={!!removingId} onClick={() => removeUser(p)}>
+              {removingId === p.id ? 'Removing…' : 'Remove'}
+            </button>
+          </div>
+        )}
+      </aside>
+    );
+  };
+
   return (
-    <div className="stack">
+    <div className="staff-workspace">
       {confirmEl}{dlg}
       {editing && <EditVendorSheet me={me} profile={editing} documents={(docs || []).filter((doc) => doc.owner_id === editing.id)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reloadProfiles(); reloadDocs(); }} />}
       {activeRoleUser && (
-        <Sheet title={`Change role · ${activeRoleUser.business_name || activeRoleUser.mobile || activeRoleUser.email || 'User'}`} onClose={() => setRoleMenu(null)}>
+        <Sheet title={`Change role · ${activeRoleUser.business_name || formatPhoneNumber(activeRoleUser.mobile || activeRoleUser.contact_mobile) || activeRoleUser.email || 'User'}`} onClose={() => setRoleMenu(null)}>
           <div className="stack" style={{ gap: '.5rem' }}>
             {[['vendor', 'Vendor'], ['admin', 'Admin'], ['super_admin', 'Super Admin']].map(([val, lbl]) => {
               const cur = activeRoleUser.role === 'owner' ? 'vendor' : (activeRoleUser.role || 'vendor');
@@ -1504,105 +1552,155 @@ export function Users({ me }) {
           </div>
         </Sheet>
       )}
+
       <div className="staff-page-heading">
-        <div><h1>{showSettings ? 'Staff Settings' : 'Staff'}</h1></div>
-        {showSettings ? <BackBtn onClick={() => setShowSettings(false)} label="Back to Staff" /> : (
-          <button type="button" className="btn small" onClick={() => setShowSettings(true)}>
-            <span className="staff-settings-icon">⚙</span> Settings
+        <div>
+          <h1>{showSettings ? 'Staff Settings' : 'Staff'}</h1>
+          {!showSettings && <p className="staff-page-subtitle">Manage admins, vendors, access levels, and KYC records</p>}
+        </div>
+        {showSettings ? (
+          <BackBtn onClick={() => setShowSettings(false)} label="Back to Staff" />
+        ) : (
+          <button type="button" className="btn small staff-settings-btn" onClick={() => setShowSettings(true)}>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+            <span>Settings</span>
           </button>
         )}
       </div>
-      {!showSettings && <div className="staff-stats" aria-label="Staff totals">
-        <button type="button" className={`staff-stat staff-stat-total ${staffFilter === 'all' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('all')} aria-pressed={staffFilter === 'all'}>
-          <span>Total Staff</span>
-          <span className="staff-total-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3" /><path d="M3.5 19c.5-3 2.4-4.5 5.5-4.5s5 1.5 5.5 4.5" /><path d="M16 11a2.5 2.5 0 1 0 0-5M18 14.5c1.8.4 2.7 1.6 3 3.5" /></svg></span>
-          <strong>{profiles.length}</strong>
-        </button>
-        <div className="staff-stat-stack">
-          <button type="button" className={`staff-stat admins ${staffFilter === 'admins' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('admins')} aria-pressed={staffFilter === 'admins'}>
-            <span>Admins</span><strong>{adminCount}</strong>
-          </button>
-          <button type="button" className={`staff-stat vendor ${staffFilter === 'vendors' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('vendors')} aria-pressed={staffFilter === 'vendors'}>
-            <span>Vendor</span><strong>{vendorCount}</strong>
-          </button>
-          <button type="button" className={`staff-stat rejected ${staffFilter === 'rejected' ? 'is-selected' : ''}`} onClick={() => setStaffFilter('rejected')} aria-pressed={staffFilter === 'rejected'}>
-            <span>Rejected</span><strong>{rejectedCount}</strong>
-          </button>
-        </div>
-      </div>}
-      <div key={showSettings ? 'settings' : 'staff'} className="tw-node stack staff-list">
-        {showSettings ? <Settings me={me} onlyParking={false} /> : visibleProfiles.map((p, idx) => {
-        const rowKey = p.id || `u-${idx}`;
-        const curRole = p.role === 'owner' ? 'vendor' : (p.role || 'vendor');
-        const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
-        const open = selected === rowKey;
-        const registrationAttempts = Number(p.registration_attempts || 0) || (['pending', 'approved', 'rejected'].includes(p.status) && ['owner', 'vendor'].includes(p.role) && !p.created_by ? 1 : 0);
-        const roleColors = curRole === 'super_admin'
-          ? { bg: '#fff7ed', fg: '#17345f', bd: '#fed7aa' }
-          : curRole === 'admin'
-            ? { bg: '#f1f5f9', fg: '#17345f', bd: '#dbe3ed' }
-            : { bg: '#f1f5f9', fg: '#17345f', bd: '#dbe3ed' };
-        const label = p.business_name || p.mobile || p.email || 'User';
-        return (
-          <React.Fragment key={rowKey}>
-          <div className="card stack staff-member-card" style={{ gap: '.65rem', borderRadius: 16, padding: '.9rem', boxShadow: '0 4px 14px rgba(13,27,46,0.05)', overflow: 'visible', position: 'relative', zIndex: roleMenu === rowKey ? 20 : 1 }}>
-            <div className="staff-member-top">
+
+      {showSettings ? (
+        <div key="settings" className="tw-node stack staff-settings-wrap"><Settings me={me} onlyParking={false} /></div>
+      ) : (
+        <>
+          <div className="staff-kpi-strip" role="group" aria-label="Filter staff by group">
+            {[
+              ['all', 'Total Staff', profiles.length],
+              ['admins', 'Admins', adminCount],
+              ['vendors', 'Vendors', vendorCount],
+              ['rejected', 'Rejected', rejectedCount],
+            ].map(([key, label, count]) => (
               <button
+                key={key}
                 type="button"
-                className="linkbtn grow"
-                style={{ textAlign: 'left', padding: 0, textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: '.65rem' }}
-                onClick={() => { const next = open ? null : rowKey; setSelected(next); if (next !== null) { reloadProfiles(); reloadDocs(); } }}
+                className={`staff-kpi-card ${staffFilter === key ? 'is-selected' : ''}`}
+                aria-pressed={staffFilter === key}
+                onClick={() => { setStaffFilter(key); setMobileDetailOpen(false); }}
               >
-                <span style={{ width: 38, height: 38, borderRadius: '999px', background: roleColors.bg, color: roleColors.fg, border: `1px solid ${roleColors.bd}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'var(--font-bold)', fontSize: 'var(--text-label)', flexShrink: 0 }}>
-                  {String(label).slice(0, 2).toUpperCase()}
-                </span>
-                <span className="staff-member-info">
-                  <strong style={{ display: 'block', color: 'var(--navy)' }}>{label}</strong>
-                  <span className="staff-contact-chips">
-                    {(p.mobile || p.contact_mobile) && <span className="staff-contact-chip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6.6 3.5 9.2 3l2.1 5-2.1 1.7a15.2 15.2 0 0 0 5.1 5.1l1.7-2.1 5 2.1-.5 2.6c-.2 1-1.1 1.7-2.1 1.7A15.5 15.5 0 0 1 4.9 5.6c0-1 .7-1.9 1.7-2.1Z" /></svg>{p.mobile || p.contact_mobile}</span>}
-                    {p.email && <span className="staff-contact-chip"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></svg>{String(p.email).toLowerCase()}</span>}
-                  </span>
-                </span>
+                <span className="staff-kpi-label">{label}</span>
+                <strong className="staff-kpi-value tabular">{count}</strong>
               </button>
-              <div className="staff-member-actions">
-                <span className={`staff-status-badge ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-rejected' : 'is-pending'}`}>{p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending'}</span>
-              </div>
-            </div>
-            <div className="staff-access-row">
-              <span>Access level</span>
-              <span className="staff-access-actions">
-                {me.role === 'super_admin' && p.id !== me.id && <>{['owner', 'vendor'].includes(p.role) && <button type="button" className="staff-edit-member" onClick={() => setEditing(p)}>Edit</button>}<button type="button" className="staff-remove-member" disabled={!!removingId} onClick={() => removeUser(p)}>{removingId === p.id ? 'Removing…' : 'Remove'}</button></>}
-                <button type="button" className="staff-role-pill" aria-expanded={roleMenu === rowKey} onClick={() => setRoleMenu(roleMenu === rowKey ? null : rowKey)} style={{ background: roleColors.bg, color: roleColors.fg, borderColor: roleColors.bd }}>
-                  <span>{curRole === 'super_admin' ? 'Super Admin' : curRole === 'admin' ? 'Admin' : 'Vendor'}</span>
-                  <svg className="staff-role-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
-                </button>
-              </span>
-            </div>
-            {open && (
-              <div className="staff-details-grid small">
-                <div><span className="muted">Business:</span> <b>{p.business_name || '—'}</b></div>
-                <div><span className="muted">Mobile:</span> <b>{p.mobile || '—'}</b></div>
-                <div><span className="muted">Email:</span> <b>{p.email ? String(p.email).toLowerCase() : '—'}</b></div>
-                <div><span className="muted">City:</span> <b>{p.city || '—'}</b></div>
-                <div><span className="muted">PAN:</span> <b>{p.pan || '—'}</b></div>
-                <div><span className="muted">GST:</span> <b>{p.gstin || '—'}</b></div>
-                <div><span className="muted">Status:</span> <b>{p.status || '—'}</b></div>
-                <div><span className="muted">Joined:</span> <b>{fmtDate(p.created_at)}</b></div>
-                <div><span className="muted">Registration attempts:</span> <b>{registrationAttempts}</b></div>
-                {p.status === 'rejected' && <div className="staff-rejection-reason"><span className="muted">Rejection reason:</span> <b>{p.rejection_source === 'ai' ? 'AI verification: ' : p.rejection_source === 'admin' ? 'Admin review: ' : ''}{p.reject_reason || 'Reason not provided'}</b></div>}
-                {p.created_by && <div><span className="muted">Added by RIGR:</span> <b>{profileById.get(p.created_by)?.business_name || profileById.get(p.created_by)?.email || 'Admin'}{profileById.get(p.created_by)?.mobile ? ` · ${profileById.get(p.created_by).mobile}` : ''}</b></div>}
-                {p.reviewed_by && <div><span className="muted">Reviewed by:</span> <b>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${profileById.get(p.reviewed_by).mobile}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</b></div>}
-                {userDocs.length > 0 && <div className="staff-document-buttons">{Object.entries(KYC_LABEL).map(([kind, label]) => {
-                  const doc = userDocs.find((item) => item.kind === kind);
-                  return <div key={kind} className="staff-document-row"><strong>{label}</strong><button type="button" className="btn small" disabled={!doc} onClick={() => doc && openDoc('owner-docs', doc.path)}>{doc ? 'View' : 'Missing'}</button></div>;
-                })}</div>}
-              </div>
-            )}
+            ))}
           </div>
-          </React.Fragment>
-        );
-      })}
-      </div>
+
+          <div className={`staff-master-detail ${mobileDetailOpen ? 'is-mobile-detail' : ''}`}>
+            <section className="staff-directory-panel" aria-label="Staff directory">
+              <div className="staff-toolbar">
+                <label className="staff-search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search name, mobile, email, GST…"
+                    aria-label="Search staff members"
+                  />
+                </label>
+                <span className="staff-result-count tabular">{visibleProfiles.length} shown</span>
+              </div>
+
+              {visibleProfiles.length === 0 ? (
+                <div className="staff-empty-state">
+                  <strong>No matching members</strong>
+                  <span>{searchQuery ? 'Try clearing your search or choosing another filter.' : 'No members match the selected filter.'}</span>
+                  {(searchQuery || staffFilter !== 'all') && (
+                    <button type="button" className="btn small" onClick={() => { setSearchQuery(''); setStaffFilter('all'); }}>Reset filters</button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Desktop scannable table */}
+                  <div className="staff-table-wrap">
+                    <table className="staff-table">
+                      <thead>
+                        <tr>
+                          <th>Member</th>
+                          <th>Role</th>
+                          <th>Status</th>
+                          <th>Joined</th>
+                          <th className="is-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleProfiles.map((p, idx) => {
+                          const rowKey = p.id || `u-${idx}`;
+                          const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
+                          const isSelected = rowKey === selectedKey;
+                          const contactLine = [formatPhoneNumber(p.mobile || p.contact_mobile), p.email ? String(p.email).toLowerCase() : ''].filter(Boolean).join(' · ');
+                          return (
+                            <tr
+                              key={rowKey}
+                              className={isSelected ? 'is-selected' : ''}
+                              onClick={() => selectMember(rowKey)}
+                            >
+                              <td>
+                                <div className="staff-cell-member">
+                                  <span className="staff-avatar" aria-hidden="true">{String(label).slice(0, 2).toUpperCase()}</span>
+                                  <div className="staff-cell-text">
+                                    <strong>{label}</strong>
+                                    {contactLine && <span>{contactLine}</span>}
+                                  </div>
+                                </div>
+                              </td>
+                              <td>{renderRoleBadge(p, rowKey)}</td>
+                              <td>{renderStatusBadge(p.status)}</td>
+                              <td className="tabular staff-cell-date">{fmtDate(p.created_at)}</td>
+                              <td className="is-right">
+                                <button type="button" className="staff-row-view-btn" onClick={(e) => { e.stopPropagation(); selectMember(rowKey); }}>View</button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile unified hairline list */}
+                  <div className="staff-mobile-list">
+                    {visibleProfiles.map((p, idx) => {
+                      const rowKey = p.id || `u-${idx}`;
+                      const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
+                      return (
+                        <button
+                          key={rowKey}
+                          type="button"
+                          className="staff-mobile-row"
+                          onClick={() => selectMember(rowKey)}
+                        >
+                          <span className="staff-avatar" aria-hidden="true">{String(label).slice(0, 2).toUpperCase()}</span>
+                          <span className="staff-mobile-row-body">
+                            <strong>{label}</strong>
+                            {(p.mobile || p.contact_mobile) && <span className="staff-mobile-phone tabular">{formatPhoneNumber(p.mobile || p.contact_mobile)}</span>}
+                            <span className="staff-mobile-badges">
+                              {renderStatusBadge(p.status)}
+                              <span className="staff-mobile-role-text">{(p.role === 'owner' ? 'vendor' : (p.role || 'vendor')) === 'super_admin' ? 'Super Admin' : (p.role === 'admin' ? 'Admin' : 'Vendor')}</span>
+                            </span>
+                          </span>
+                          <span className="staff-mobile-chevron" aria-hidden="true">›</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </section>
+
+            <div className="staff-detail-column">
+              <button type="button" className="staff-mobile-back" onClick={() => setMobileDetailOpen(false)}>← Back to Staff</button>
+              {renderDetailPanel(selectedProfile, selectedKey)}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { useAppLoader, useInitialPageLoading } from './AppLoader.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from './db.js';
 import { STAFF_ROLES } from './staffRoles.js';
@@ -11,6 +12,8 @@ const emptyAuthState = { loading: false, session: null, profile: null, alias: nu
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ ...emptyAuthState, loading: true });
+  const launchLoader = useAppLoader();
+  useInitialPageLoading(state.loading);
   const stateRef = useRef(state);
   stateRef.current = state;
   const loadId = useRef(0);
@@ -33,6 +36,11 @@ export function AuthProvider({ children }) {
       if (id !== loadId.current) return;
       if (!session) { verifiedDeadline.current = null; setState(emptyAuthState); return; }
       if (sessionIdentity(session) === rejectedSession.current) { setState(emptyAuthState); return; }
+      // Fetch only this user's profile in parallel, but never publish it until
+      // the server deadline and role/MFA checks have all succeeded. Handle a
+      // rejected read immediately even when deadline verification returns early.
+      const profileRequest = sessionRequest(() => db.from('profiles').select({ eq: { id: session.user.id } }))
+        .then(rows => ({ rows }), error => ({ error }));
       let deadline = null;
       if (db.mode !== 'demo') {
         const cached = verifiedDeadline.current;
@@ -49,15 +57,16 @@ export function AuthProvider({ children }) {
           verifiedDeadline.current = { token: session.access_token, identity: sessionIdentity(session), deadline };
         }
       }
-      const [profile] = await sessionRequest(() => db.from('profiles').select({ eq: { id: session.user.id } }));
+      const profileResult = await profileRequest;
+      if (profileResult.error) throw profileResult.error;
+      const [profile] = profileResult.rows;
       if (id !== loadId.current) return;
       if (!profile) throw new Error('Your profile could not be loaded. Please retry or contact RIGR support.');
-      let alias = null;
-      if (profile.alias_id) {
-        const [row] = await sessionRequest(() => db.from('alias_pool').select({ eq: { id: profile.alias_id } })).catch(() => []);
-        alias = row?.alias || null;
-      }
-      const mfa = STAFF_ROLES.includes(profile.role) ? await sessionRequest(() => db.auth.mfaState()) : null;
+      const [aliasRows, mfa] = await Promise.all([
+        profile.alias_id ? sessionRequest(() => db.from('alias_pool').select({ eq: { id: profile.alias_id } })).catch(() => []) : [],
+        STAFF_ROLES.includes(profile.role) ? sessionRequest(() => db.auth.mfaState()) : null,
+      ]);
+      const alias = aliasRows[0]?.alias || null;
       if (id === loadId.current) setState({ loading: false, session, profile, alias, mfa, deadline });
     } catch (error) {
       if (id !== loadId.current) return;
@@ -82,6 +91,7 @@ export function AuthProvider({ children }) {
         loadId.current++; clearTimeout(scheduled); verifiedDeadline.current = null; setState(emptyAuthState);
       } else {
         if (event === 'SIGNED_IN' && sessionIdentity(session) !== sessionIdentity(stateRef.current.session)) {
+          launchLoader.start();
           loadId.current++; verifiedDeadline.current = null; setState({ ...emptyAuthState, loading: true });
         }
         schedule();
@@ -93,7 +103,7 @@ export function AuthProvider({ children }) {
     window.addEventListener('pageshow', onResume);
     window.addEventListener('online', onOnline);
     return () => { loadId.current++; clearTimeout(scheduled); off(); document.removeEventListener('visibilitychange', onResume); window.removeEventListener('pageshow', onResume); window.removeEventListener('online', onOnline); };
-  }, [load]);
+  }, [load, launchLoader]);
 
   const sessionUserId = state.session?.user?.id;
   useEffect(() => {
@@ -139,11 +149,14 @@ export function AuthProvider({ children }) {
 }
 
 // Small hook: load rows now and again whenever the table changes (this is what makes things "appear immediately").
-export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn) {
+export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn, launchCritical = tableName !== 'notifications') {
+  const requestGeneration = useRef(0), mounted = useRef(true);
+  useEffect(() => { mounted.current=true; return () => { mounted.current=false; requestGeneration.current++; }; },[]);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
   const reload = useCallback(() => {
-    return db.from(tableName).select(opts).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
+    const request=++requestGeneration.current;
+    return db.from(tableName).select(opts).then((r) => { if(mounted.current&&request===requestGeneration.current){setRows(r);setError(null);} }).catch((e) => { if(mounted.current&&request===requestGeneration.current)setError(e.message); });
   }, [tableName, JSON.stringify(opts)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!enabled) return undefined;
@@ -151,18 +164,20 @@ export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn)
     let timer = null;
     const debouncedReload = () => {
       if (timer) return;
-      timer = setTimeout(() => { timer = null; reload(); }, 250 + Math.floor(Math.random() * 400));
+      timer = setTimeout(() => { timer = null; reload(); }, 80);
     };
     const scope = scopeColumn ? { column: scopeColumn, value: opts.eq[scopeColumn] } : undefined;
     const off = db.subscribe([tableName], (_table, change) => {
       if (!scope || !change) return debouncedReload();
       const id = change.new?.id ?? change.old?.id;
       if (id !== scope.value) return;
+      requestGeneration.current++;
       if (change.eventType === 'DELETE') setRows([]);
       else if (Object.entries(opts.eq).every(([column, value]) => change.new?.[column] === value)) setRows([change.new]);
     }, scope);
-    return () => { if (timer) clearTimeout(timer); off(); };
+    return () => { requestGeneration.current++; if (timer) clearTimeout(timer); off(); };
   }, [reload, enabled, scopeColumn, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  useInitialPageLoading(launchCritical && enabled && rows === null && !error);
   return { rows, error, reload };
 }
 
@@ -279,5 +294,6 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
     if (loadingRef.current) changesDuringFetch.current.push(apply);
     setRows(apply);
   }, [listKey]);
+  useInitialPageLoading(enabled && rows === null && !error);
   return { rows, loadMore, reload, mergeRows, hasMore, loading, error };
 }

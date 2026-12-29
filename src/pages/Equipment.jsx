@@ -1,6 +1,8 @@
+import { formatPhoneNumber } from '../lib/phoneDisplay.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { ADMIN_NOTIFICATION_TABS, notificationPath } from '../../shared/notificationPaths.js';
 import { machineDocumentOptions } from '../../shared/machineDocuments.js';
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
@@ -14,6 +16,7 @@ import { sendRequestReceipt } from '../lib/requestNotifications.js';
 import OwnershipProof, { OwnershipDocument, OwnershipIcon } from '../components/OwnershipProof.jsx';
 import MachinePhotoPicker from '../components/MachinePhotoPicker.jsx';
 import EquipmentFilter from '../components/EquipmentFilter.jsx';
+import FeatureIcon from '../components/FeatureIcon.jsx';
 import EquipmentPhotoCarousel from '../components/EquipmentPhotoCarousel.jsx';
 import MachinePhotoPreview from '../components/MachinePhotoPreview.jsx';
 import UploadFeedback from '../components/UploadFeedback.jsx';
@@ -21,6 +24,7 @@ import { prepareMachinePhoto } from '../lib/machinePhoto.js';
 import { uploadPhotoPool } from '../../shared/photoUploadPool.js';
 
 const STATUS_LABEL = { draft: 'Draft', pending: 'In review', live: 'Live', rejected: 'Needs changes' };
+const REVIEW_SENT_MESSAGE = 'Machine sent to RIGR for review.';
 const BRAND_VEHICLES = {
   JCB: ['Backhoe Loader', 'Excavator', 'Wheel Loader', 'Telehandler', 'Compactor / Roller', 'Skid Steer Loader', 'Mini Excavator', 'Other'],
   'CAT (Caterpillar)': ['Excavator', 'Wheel Loader', 'Motor Grader', 'Bulldozer', 'Backhoe Loader', 'Compactor / Roller', 'Articulated Truck', 'Other'],
@@ -79,7 +83,7 @@ function MachineOwnerDetails({ ownerId }) {
   });
   const owner = rows?.[0];
   const phone = owner?.contact_mobile?.trim() || owner?.mobile?.trim();
-  const displayPhone = /^\d{12}$/.test(phone || '') && phone.startsWith('91') ? `+${phone}` : phone;
+  const displayPhone = formatPhoneNumber(phone);
   return (
     <section className="card stack equipment-preview-summary" aria-label="Owner details" style={{ gap: '.65rem' }}>
       <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>Owner details</h2>
@@ -118,8 +122,14 @@ export default function EquipmentList() {
   const [cityFilter, setCityFilter] = useState('');
   const [machineFilter, setMachineFilter] = useState('');
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('notification_ref')) { setCityFilter(''); setMachineFilter(''); }
-  }, [location.search]);
+    const params = new URLSearchParams(location.search);
+    const kind = params.get('notification_kind');
+    const id = params.get('notification_ref');
+    if (id && (Object.hasOwn(ADMIN_NOTIFICATION_TABS, kind) || kind?.startsWith('request_'))) {
+      const path = notificationPath(kind, id);
+      nav(path + (path.includes('?') ? '&' : '?') + params, { replace: true });
+    } else if (id) { setCityFilter(''); setMachineFilter(''); }
+  }, [location.search, nav]);
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
     columns: 'id,owner_id,make_model,type,year,city,state,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
     // Staff need to see every machine, including draft/pending/rejected items;
@@ -135,9 +145,17 @@ export default function EquipmentList() {
     (!machineFilter || machine.type === machineFilter),
   ), sort), [machines, sort, cityFilter, machineFilter]);
   const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, order: ['created_at', true], limit: 800 }, [machineIds.join(',')], machineIds.length > 0);
-  const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
-  const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
+  const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] }, [], true, undefined, false);
+  const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] }, [], true, undefined, false);
   const [, setToast, toastEl] = useToast();
+  const [showReviewConfirmation, setShowReviewConfirmation] = useState(false);
+  useEffect(() => {
+    const { machineReviewSent, ...state } = location.state || {};
+    if (!machineReviewSent) return;
+    setShowReviewConfirmation(true);
+    const { pathname, search, hash } = location;
+    nav({ pathname, search, hash }, { replace: true, state, preventScrollReset: true });
+  }, [location, nav]);
   const [confirm, confirmEl] = useConfirm();
   const [sheet, setSheet] = useState(null); // {kind:'tech'|'op', machine}
   const [preview, setPreview] = useState(null);
@@ -371,7 +389,7 @@ export default function EquipmentList() {
         </Sheet>
       )}
       {!isAdmin && <div className="equipment-company" aria-label={t('Your company')}>
-        <span className="equipment-company-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V7l10-4v18M14 10h6v11M2 21h20M8 8h2M8 12h2M8 16h2M17 14h1M17 17h1" /></svg></span>
+        <FeatureIcon name="company" compact />
         <div><strong data-no-translate>{profile.business_name?.trim() || t('Your company')}</strong>{profile.business_name?.trim() && <span>{t('Your company')}</span>}</div>
       </div>}
       <div className="equipment-toolbar">
@@ -393,6 +411,7 @@ export default function EquipmentList() {
         <EquipmentFilter id="equipment-machine-type" label="Machine" title="Select machine" allLabel="All machines"
           searchLabel="Search machines" emptyLabel="No matching machines." options={machineTypes} value={machineFilter} onChange={setMachineFilter} />
       </div>
+      {showReviewConfirmation && <div className="alert-ok equipment-review-confirmation" role="status">{t(REVIEW_SENT_MESSAGE)}</div>}
       {machines.length > 0 && !sortedMachines.length && (
         <div className="card center stack">
           <p>No machines match these filters.</p>
@@ -695,7 +714,6 @@ const OWNERSHIP_DOCUMENTS = [['rc', 'Registration certificate (RC)'], ['insuranc
 
 function MachineFormIcon({ kind }) {
   const icons = {
-    machine: <><path d="M3 17h10l2 3H3zM6 17v-5h6v5M12 12l3-7 4 2-3 7M19 7l2 8-3 2" /><circle cx="6" cy="20" r="1" /><circle cx="12" cy="20" r="1" /></>,
     rate: <><path d="M13 3h6a2 2 0 0 1 2 2v6L10 22 2 14zM10 8h5M10 10h5M11 8c4 0 4 4 0 4h-1l4 4" /></>,
     photo: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8" cy="8" r="1.5" /><path d="m3 17 5-5 4 4 4-6 5 7" /></>,
     save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2M7 3v6h9V3M7 21v-8h10v8" /></>,
@@ -750,10 +768,11 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const [proofFeedback, setProofFeedback] = useState({});
   const [proofUploadingKind, setProofUploadingKind] = useState('');
   const proofUploadInFlight = useRef(false);
+  const saveInFlight = useRef(false);
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
-  const [step, setStep] = useState(0);
+  const [detailError, setDetailError] = useState(null);
   const [confirm, confirmEl] = useConfirm();
   const blank = { type: EQUIPMENT_TYPES[0], make_model: '', capacity: null, capacity_unit: 't', year: MODEL_YEARS[0], city: '', monthly_rate: '', reg_number: '', serial_number: '', insurance_expiry: '', fitness_expiry: '' };
 
@@ -763,7 +782,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       setCityIsOther(false);
       setMake(EQUIPMENT_BRANDS[0]);
       setCustomMake('');
-      setAssignedOwnerId(profile.id);
+      setAssignedOwnerId(isAdmin ? '' : profile.id);
       return;
     }
     const [[row], machinePhotos, machineProofs] = await Promise.all([
@@ -784,6 +803,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
   useEffect(() => {
     setM(null); setPhotoUploads([]); setProofFiles({});
+    setDetailError(null);
     setPhotoNotice(null);
     setPhotoError('');
     setPhotoRefreshNeeded(false);
@@ -791,6 +811,12 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     setProofFeedback({});
     reload();
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!detailError) return;
+    const field = document.getElementById(detailError.field);
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+  }, [detailError]);
   useEffect(() => {
     if (location.hash === '#machine-photos' && m?.id === id) {
       photosSection.current?.scrollIntoView({ block: 'start' });
@@ -816,6 +842,12 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   if (!m) return <Spinner />;
 
   const set = (k) => (e) => setM({ ...m, [k]: e.target.value });
+  const clearDetailError = (...fields) => {
+    setDetailError(current => fields.includes(current?.field) ? null : current);
+  };
+  const errorId = field => detailError?.field === field ? `${field}-error` : undefined;
+  const invalidField = field => errorId(field) ? { 'aria-invalid': true, 'aria-describedby': errorId(field) } : {};
+  const fieldMessage = field => errorId(field) && <p id={errorId(field)} className="machine-field-error" role="alert">{t(detailError.message)}</p>;
   const machineOwners = (profiles || []).filter((owner) =>
     ['owner', 'vendor'].includes(owner.role) && owner.status === 'approved',
   ).map((owner) => ({
@@ -828,8 +860,13 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       String(owner.business_name || '').toLowerCase().includes(query),
   );
   const machineOwner = machineOwners.find((owner) => owner.id === assignedOwnerId);
+  const ownerField = renderOwnerPicker ? 'ao' : 'machine-owner';
+  const assignOwner = ownerId => {
+    setAssignedOwnerId(ownerId);
+    clearDetailError(ownerField);
+  };
   const selectMachineOwner = (owner) => {
-    setAssignedOwnerId(owner.id);
+    assignOwner(owner.id);
     setOwnerSearch('');
     setOwnerPickerOpen(false);
   };
@@ -856,22 +893,26 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     };
   };
   const valid = () => {
-    if (!brandName()) return 'Select or enter the machine make.';
-    if (isNew && isAdmin && !(renderOwnerPicker ? assignedOwnerId : machineOwner)) return 'Choose an approved customer to assign this machine to.';
-    if (requireDetails && !String(m.type || '').trim()) return 'Select the vehicle type.';
-    if (!m.year) return 'Select the model year.';
-    if (!String(m.city || '').trim()) return cityIsOther ? 'Enter the city name.' : 'Select the city.';
-    if (String(m.city).trim().toLowerCase() === 'other') return 'Enter the actual city name.';
-    if (requireDetails && (!Number.isFinite(Number(m.monthly_rate)) || Number(m.monthly_rate) <= 0)) return 'Enter a monthly rental rate greater than zero.';
-    if (requireDetails && !String(m.reg_number || '').trim()) return 'Enter the registration number.';
-    if (requireDetails && !validRegistration(formatRegistration(m.reg_number))) return 'Enter a valid registration number, for example HR55AB1234.';
-    if (requireDetails && !String(m.serial_number || '').trim()) return 'Enter the serial / chassis number.';
-    if (requireDetails && !validSerial(formatSerial(m.serial_number))) return 'Enter a valid serial / chassis number using letters, numbers, hyphens or slashes.';
-    if (requireDetails && !m.insurance_expiry) return 'Enter the insurance expiry date.';
+    if (isNew && isAdmin && !(renderOwnerPicker ? assignedOwnerId : machineOwner)) return [ownerField, 'Choose a customer.'];
+    if (!brandName()) return make === 'Other' ? ['mk-other', 'Enter the brand name.'] : ['mk', 'Select the brand.'];
+    if (requireDetails && !String(m.type || '').trim()) return ['ty', 'Select the vehicle type.'];
+    if (!m.year) return ['yr', 'Select the model year.'];
+    if (!String(m.city || '').trim()) return cityIsOther ? ['ci-other', 'Enter the city name.'] : ['ci', 'Select the city.'];
+    if (String(m.city).trim().toLowerCase() === 'other') return ['ci-other', 'Enter the actual city name.'];
+    if ((requireDetails || m.monthly_rate !== '') && (!Number.isFinite(Number(m.monthly_rate)) || Number(m.monthly_rate) <= 0)) return ['rt', 'Enter a positive rate.'];
+    if (requireDetails && !String(m.reg_number || '').trim()) return ['rg', 'Enter the registration number.'];
+    if (requireDetails && !validRegistration(formatRegistration(m.reg_number))) return ['rg', 'Use HR55AB1234 format.'];
+    if (requireDetails && !String(m.serial_number || '').trim()) return ['sn', 'Enter the serial or chassis number.'];
+    if (requireDetails && !validSerial(formatSerial(m.serial_number))) return ['sn', 'Use letters, numbers, hyphens or slashes.'];
+    if (requireDetails && !m.insurance_expiry) return ['ie', 'Enter the expiry date.'];
     const expiryError = insuranceExpiryError(m.insurance_expiry);
-    if (expiryError) return expiryError;
-    if (m.monthly_rate !== '' && !(Number(m.monthly_rate) > 0)) return 'Enter the monthly rate as a number.';
-    return '';
+    return expiryError ? ['ie', expiryError] : null;
+  };
+  const validateDetails = () => {
+    const issue = valid();
+    setDetailError(issue ? { field: issue[0], message: issue[1] } : null);
+    if (issue) setErr('');
+    return !issue;
   };
   const normalizeIdentifier = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const duplicateIdentifierError = async () => {
@@ -888,28 +929,29 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
     return 'This serial / chassis number is already used on another machine.';
   };
   const save = async (e, skipConfirm = false) => {
-    e?.preventDefault(); if (transfersPending || photoUploadInFlight.current || proofUploadInFlight.current) { setErr('Wait for the uploads to finish before saving.'); return null; } const v = valid(); if (v) { setErr(v); return null; }
-    const duplicateError = await duplicateIdentifierError();
-    if (duplicateError) { setErr(duplicateError); return null; }
-    const label = `${brandName()}${m.year ? ` (${m.year})` : ''}`;
-    if (!skipConfirm) {
-      const ok = await confirm(
-        isNew ? 'Save new machine?' : 'Save machine details?',
-          isNew ? `Save ${label} as a draft?` : `Update details for ${label}?`,
-          isNew ? 'Save machine' : 'Save changes',
-      );
-      if (!ok) return null;
-    }
-    setBusy('save'); setErr(''); setMsg('');
+    e?.preventDefault();
+    if (saveInFlight.current) return null;
+    if (transfersPending || photoUploadInFlight.current || proofUploadInFlight.current) { setErr('Wait for the uploads to finish before saving.'); return null; }
+    if (!validateDetails()) return null;
+    saveInFlight.current = true;
+    if (isNew) setBusy('save');
     try {
+      const duplicateError = await duplicateIdentifierError();
+      if (duplicateError) { setErr(duplicateError); return null; }
+      if (!isNew && !skipConfirm) {
+        const label = `${brandName()}${m.year ? ` (${m.year})` : ''}`;
+        const ok = await confirm('Save machine details?', `Update details for ${label}?`, 'Save changes');
+        if (!ok) return null;
+      }
+      setBusy('save'); setErr(''); setMsg('');
       const reg = (m.reg_number || '').trim().toLowerCase();
       const ser = (m.serial_number || '').trim().toLowerCase();
       if (reg || ser) {
         const existing = await db.from('equipment').select({ limit: 500 }).catch(() => []);
         const dupReg = reg && (existing || []).some((x) => x.id !== id && (x.reg_number || '').trim().toLowerCase() === reg);
-        if (dupReg) { setErr('This registration number is already used on another machine.'); setBusy(''); return null; }
+        if (dupReg) { setErr('This registration number is already used on another machine.'); return null; }
         const dupSer = ser && (existing || []).some((x) => x.id !== id && (x.serial_number || '').trim().toLowerCase() === ser);
-        if (dupSer) { setErr('This serial / chassis number is already used on another machine.'); setBusy(''); return null; }
+        if (dupSer) { setErr('This serial / chassis number is already used on another machine.'); return null; }
       }
       let row;
       if (isNew) {
@@ -919,15 +961,18 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
       else {
         [row] = await db.from('equipment').update(clean(), { eq: { id } });
         setM(row || m);
-        setMsg(row?.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
+        if (!skipConfirm) setMsg(row?.status === 'live' ? 'Saved. Your machine remains live.' : 'Saved.');
         await reload();
         if (!skipConfirm) nav(backTo, { replace: true });
       }
-      setBusy(''); return row;
+      return row;
     } catch (x) {
       setProofUploadingKind('');
       setErr(x.message);
-      setBusy(''); return null;
+      return null;
+    } finally {
+      saveInFlight.current = false;
+      setBusy('');
     }
   };
 
@@ -1089,6 +1134,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   };
   const submit = async () => {
     if (transfersPending || photoUploadInFlight.current || proofUploadInFlight.current) { setErr('Finish or retry the uploads before sending for review.'); return; }
+    if (!validateDetails()) return;
     const submittedProofKinds = [...new Set([...Object.keys(proofFiles), ...proofs.map(proof => proof.kind.replace(/_pending$/, ''))])];
     const submittedPhotos = queuedPhotos.length > 0 || photos.length > 0;
     const staffApproval = isAdmin && m.added_by_admin;
@@ -1118,11 +1164,13 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
           refId: id,
         }).catch(() => {});
         setMsg('Approved. This machine is now live in the assigned customer’s Equipment section.');
-      } else {
-        setMsg('Sent to RIGR for review.');
       }
-      if (finishingNewMachine) nav(backTo, { replace: true });
-      else await reload();
+      if (finishingNewMachine) {
+        nav(backTo, { replace: true, state: staffApproval ? undefined : { machineReviewSent: true } });
+      } else {
+        await reload();
+        if (!staffApproval) setMsg(t(REVIEW_SENT_MESSAGE));
+      }
     }
     catch (x) { setErr(x.message); }
     setBusy('');
@@ -1159,12 +1207,11 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
   const canSubmit = !isNew && r.ready && !transfersPending && (['draft', 'rejected'].includes(m.status) || hasDraftFiles);
   const addForOwner = async (event) => {
     event?.preventDefault();
-    if (busy) return;
-    const error = valid();
+    if (busy || !validateDetails()) return;
     const staffProofKinds = new Set([...proofKinds, ...Object.keys(proofFiles)]);
     const staffProofReady = staffProofKinds.has('rc') || (staffProofKinds.has('insurance') && staffProofKinds.has('invoice'));
-    if (error || photos.length + selectedPhotos.length < 3 || !staffProofReady) {
-      setErr(error || 'Add at least 3 photos and the required proof of ownership.');
+    if (photos.length + selectedPhotos.length < 3 || !staffProofReady) {
+      setErr('Add at least 3 photos and the required proof of ownership.');
       return;
     }
     setErr('');
@@ -1236,15 +1283,19 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
         <BackBtn to={backTo} />
         <h1 style={{ margin: 0 }}>{isNew ? t('Add machine') : m.make_model || 'Machine'}</h1>
       </div>}
-      {isNew && !onCancel && <ol className="machine-form-progress" aria-label="Add machine progress">
-        {['Details', 'Photos', 'Documents'].map((label, index) => <li key={label} aria-current={index === 0 ? 'step' : undefined}><span aria-hidden="true">{index + 1}</span>{label}</li>)}
+      {(isNew || finishingNewMachine) && !onCancel && <ol className="machine-form-progress" aria-label="Add machine progress">
+        {['Details', 'Photos', 'Documents'].map((label, index) => <li key={label} aria-current={index === (finishingNewMachine ? 1 : 0) ? 'step' : undefined}><span aria-hidden="true">{index + 1}</span>{label}</li>)}
       </ol>}
       {!isNew && isAdmin && mfa?.aal2 && m.owner_id && <MachineOwnerDetails key={m.owner_id} ownerId={m.owner_id} />}
       {m.status === 'rejected' && <div className="alert-error">{m.reject_reason}</div>}
-      <form id="eq-form" onSubmit={onCancel ? addForOwner : finishingNewMachine ? (event) => event.preventDefault() : save} className="stack machine-details-form" noValidate>
+      <form id="eq-form" onSubmit={onCancel ? addForOwner : finishingNewMachine ? (event) => event.preventDefault() : save}
+        onChange={event => clearDetailError(event.target.id)} className="stack machine-details-form" noValidate>
         <fieldset disabled={!!onCancel && (!!busy || !!ownerDraft.current)} className="equipment-details-fields">
         {requireDetails && <p className="hint machine-form-instruction">{onCancel ? 'Complete all fields and add photos and ownership documents.' : 'Enter details to get started.'}</p>}
-        {isNew && isAdmin && (renderOwnerPicker ? renderOwnerPicker(assignedOwnerId, setAssignedOwnerId) : <div className="stack" style={{ gap: '.4rem' }}>
+        {isNew && isAdmin && (renderOwnerPicker ? <div>
+          {renderOwnerPicker(assignedOwnerId, assignOwner, invalidField(ownerField))}
+          {fieldMessage(ownerField)}
+        </div> : <div className="stack" style={{ gap: '.4rem' }}>
           <h2 style={{ margin: 0, fontSize: 'var(--text-subheading)', fontWeight: 'var(--font-bold)', color: '#1a2b4a' }}>Assign to customer</h2>
           <label htmlFor="machine-owner" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Customer username</label>
           <div ref={ownerPickerRef} className="machine-owner-picker">
@@ -1255,6 +1306,7 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               aria-haspopup="listbox"
               aria-expanded={ownerPickerOpen}
               aria-required="true"
+              {...invalidField(ownerField)}
               onClick={() => setOwnerPickerOpen((open) => !open)}
             >
               <span className={machineOwner ? '' : 'machine-owner-placeholder'}>
@@ -1295,78 +1347,87 @@ export function EquipmentForm({ onCancel, renderOwnerPicker, onDraftCreated, onA
               </div>
             </div>}
           </div>
+          {fieldMessage(ownerField)}
           {machineOwner && <p className="hint" style={{ margin: 0 }}>This machine will be approved and added to @{machineOwner.username || machineOwner.business_name || 'customer'}’s Equipment section.</p>}
         </div>)}
         <section className="machine-form-section" aria-labelledby="machine-details-title">
-          <div className="machine-form-section-heading"><h2 id="machine-details-title"><MachineFormIcon kind="machine" />Machine details</h2>{requireDetails && <span>All fields required</span>}</div>
+          <div className="machine-form-section-heading"><h2 id="machine-details-title"><FeatureIcon name="equipment" compact />Machine details</h2>{requireDetails && <span>All fields required</span>}</div>
           <div className="grid2">
-            <div>
-              <label htmlFor="mk" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Brand</label>
-              <select
-                id="mk"
-                required={requireDetails}
-                value={make}
-                onChange={(e) => {
-                  const nextBrand = e.target.value;
-                  setMake(nextBrand);
-                }}
-              >
-                {EQUIPMENT_BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="ty" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Vehicle type</label>
-              <select id="ty" required={requireDetails} value={m.type || ''} onChange={set('type')}>
-                <option value="">Select machine</option>
-                {EQUIPMENT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-              </select>
-            </div>
+            <EquipmentFilter id="mk" label="Brand" title="Select brand" searchLabel="Search brands"
+              emptyLabel="No matching brands." options={EQUIPMENT_BRANDS} value={make} errorId={errorId('mk')}
+              onChange={brand => { setMake(brand); clearDetailError('mk', 'mk-other'); }}>
+              {fieldMessage('mk')}
+            </EquipmentFilter>
+            <EquipmentFilter id="ty" label="Vehicle type" title="Select machine" allLabel="Select machine"
+              searchLabel="Search machines" emptyLabel="No matching machines." options={EQUIPMENT_TYPES}
+              value={m.type || ''} errorId={errorId('ty')}
+              onChange={type => { setM(current => ({ ...current, type })); clearDetailError('ty'); }}>
+              {fieldMessage('ty')}
+            </EquipmentFilter>
           </div>
           {make === 'Other' && (
             <div>
               <label htmlFor="mk-other" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Brand name</label>
-              <input id="mk-other" required={requireDetails} value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} />
+              <input id="mk-other" required={requireDetails} value={customMake} onChange={(e) => setCustomMake(e.target.value)} placeholder="Enter brand name" maxLength={80} {...invalidField('mk-other')} />
+              {fieldMessage('mk-other')}
             </div>
           )}
           <div className="grid2">
-            <div>
-              <label htmlFor="yr" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Model year</label>
-              <select id="yr" required={requireDetails} value={String(m.year || '')} onChange={set('year')}>
-                <option value="">Select year</option>
-                {MODEL_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="ci" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>City</label>
-              <select id="ci" required value={cityIsOther ? 'Other' : m.city || ''} onChange={event => { const other = event.target.value === 'Other'; setCityIsOther(other); setM({ ...m, city: other ? '' : event.target.value }); }}><option value="">Select city</option>{CITIES.map((x) => <option key={x}>{x}</option>)}</select>
-              {cityIsOther && <div className="machine-custom-city"><label htmlFor="ci-other">City name</label><input id="ci-other" value={m.city || ''} onChange={set('city')} required maxLength={100} autoComplete="address-level2" placeholder="Enter city name" /></div>}
-            </div>
+            <EquipmentFilter id="yr" label="Model year" title="Select year" allLabel="Select year"
+              searchLabel="Search years" emptyLabel="No matching years." options={MODEL_YEARS}
+              value={String(m.year || '')} errorId={errorId('yr')}
+              onChange={year => { setM(current => ({ ...current, year })); clearDetailError('yr'); }}>
+              {fieldMessage('yr')}
+            </EquipmentFilter>
+            <EquipmentFilter id="ci" label="City" title="Select city" allLabel="Select city"
+              searchLabel="Search cities" emptyLabel="No matching cities." options={CITIES}
+              value={cityIsOther ? 'Other' : m.city || ''} errorId={errorId('ci')} onChange={city => {
+                const other = city === 'Other';
+                if (other && cityIsOther) return;
+                setCityIsOther(other);
+                setM(current => ({ ...current, city: other ? '' : city }));
+                clearDetailError('ci', 'ci-other');
+              }}>
+              {fieldMessage('ci')}
+              {cityIsOther && <div className="machine-custom-city">
+                <label htmlFor="ci-other">City name</label>
+                <input id="ci-other" value={m.city || ''} onChange={set('city')} required maxLength={100} autoComplete="address-level2" placeholder="Enter city name" {...invalidField('ci-other')} />
+                {fieldMessage('ci-other')}
+              </div>}
+            </EquipmentFilter>
           </div>
         </section>
 
         <section className="machine-form-section" aria-labelledby="machine-rate-title">
-          <div className="machine-form-section-heading"><h2 id="machine-rate-title"><MachineFormIcon kind="rate" />Rental rate</h2></div>
+          <div className="machine-form-section-heading"><h2 id="machine-rate-title"><FeatureIcon name="payment" compact />Rental rate</h2></div>
           <div>
             <label htmlFor="rt" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Monthly rate (₹)</label>
-            <input id="rt" required={requireDetails} type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} />
-            <p className="hint" style={{ margin: '.25rem 0 0' }}>Diesel and transport excluded.</p>
+            <input id="rt" required={requireDetails} type="number" inputMode="numeric" placeholder="e.g. 120000" value={m.monthly_rate ?? ''} onChange={set('monthly_rate')} {...invalidField('rt')} />
+            {fieldMessage('rt')}
+            <p className="machine-rate-note">{t('Diesel and transport excluded.')}</p>
           </div>
         </section>
 
         <section className="machine-form-section" aria-labelledby="machine-ownership-title">
-          <div className="machine-form-section-heading"><h2 id="machine-ownership-title"><MachineFormIcon kind="document" />Ownership details</h2></div>
+          <div className="machine-form-section-heading"><h2 id="machine-ownership-title"><FeatureIcon name="identity" compact />Ownership details</h2></div>
           <div className="grid2">
             <div>
               <label htmlFor="rg" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Registration no.</label>
-              <input id="rg" required={requireDetails} value={m.reg_number || ''} onChange={(e) => setM({ ...m, reg_number: formatRegistration(e.target.value) })} placeholder="e.g. HR55AB1234" maxLength={15} autoCapitalize="characters" disabled={m.status === 'live'} />
+              <input id="rg" required={requireDetails} value={m.reg_number || ''} onChange={(e) => setM({ ...m, reg_number: formatRegistration(e.target.value) })} placeholder="e.g. HR55AB1234" maxLength={15} autoCapitalize="characters" disabled={m.status === 'live'} {...invalidField('rg')} />
+              {fieldMessage('rg')}
             </div>
             <div>
               <label htmlFor="sn" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Serial / Chassis No.</label>
-              <input id="sn" required={requireDetails} value={m.serial_number || ''} onChange={(e) => setM({ ...m, serial_number: formatSerial(e.target.value) })} placeholder="e.g. JCB2026A1234" maxLength={40} autoCapitalize="characters" disabled={m.status === 'live'} />
+              <input id="sn" required={requireDetails} value={m.serial_number || ''} onChange={(e) => setM({ ...m, serial_number: formatSerial(e.target.value) })} placeholder="e.g. JCB2026A1234" maxLength={40} autoCapitalize="characters" disabled={m.status === 'live'} {...invalidField('sn')} />
+              {fieldMessage('sn')}
             </div>
           </div>
           <div className="grid2">
-            <div><label htmlFor="ie" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Insurance expiry</label><input id="ie" required={requireDetails} type="date" min={localDateValue()} value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} /></div>
+            <div>
+              <label htmlFor="ie" className="small muted" style={{ fontWeight: 'var(--font-bold)' }}>Insurance expiry</label>
+              <input id="ie" required={requireDetails} type="date" min={localDateValue()} value={m.insurance_expiry || ''} onChange={set('insurance_expiry')} {...invalidField('ie')} />
+              {fieldMessage('ie')}
+            </div>
           </div>
         </section>
 

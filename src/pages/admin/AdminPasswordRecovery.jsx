@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BackBtn, Brand, DemoFlag } from '../../components/ui.jsx';
 import { db } from '../../lib/db.js';
+import AdminSignInIcon from '../../components/admin/AdminSignInIcon.jsx';
 import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
 import { t, useLang } from '../../lib/i18n.js';
 
@@ -11,14 +12,14 @@ export function AdminAuthFrame({ title, subtitle, children }) {
     <div className="auth-page">
       <DemoFlag />
       <header className="topbar"><Brand admin /></header>
-      <main className="staff-signin">
+      <main className="staff-signin admin-signin">
         <div className="staff-signin-shell">
           <div className="staff-signin-intro">
-            <h1>{t(title)}</h1>
+            <h1><AdminSignInIcon kind="shield" /><span>{t(title)}</span></h1>
             <p>{t(subtitle)}</p>
           </div>
           {children}
-          <footer className="staff-signin-footer"><span>{t('Encrypted Session')}</span><Link to="/login">{t('Vendor Login')}</Link></footer>
+          <footer className="staff-signin-footer"><span className="admin-signin-security"><AdminSignInIcon kind="lock" />{t('Encrypted Session')}</span><Link to="/login">{t('Vendor Login')}</Link></footer>
         </div>
       </main>
     </div>
