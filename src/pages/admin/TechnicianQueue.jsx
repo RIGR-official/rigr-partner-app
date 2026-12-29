@@ -1,6 +1,7 @@
+import { useAdminQueueTools } from '../../components/admin/AdminQueueTools.jsx';
+import { useAdminQueueRows } from '../../lib/useAdminQueueRows.js';
 import { useRef, useState } from 'react';
 import { Chip, RequestTimestamp, statusKind } from '../../components/ui.jsx';
-import { useRows } from '../../lib/auth.jsx';
 import { db } from '../../lib/db.js';
 import { t, useLang } from '../../lib/i18n.js';
 import { ACTIVE_TECHNICIAN_STATUSES, REQUEST_STATUS_LABELS } from '../../../shared/requestStatuses.js';
@@ -21,9 +22,10 @@ export default function TechnicianQueue({
   me, highlightedRequest, RequestQueue, useOwners, who, audit, notify, addBusinessHours, RequestMachinePhotos,
 }) {
   useLang();
-  const { rows, error: loadError, reload } = useRows('technician_requests', { order: ['created_at', false] });
-  const { rows: machines } = useRows('equipment');
+  const { rows, error: loadError, reload, reconcile } = useAdminQueueRows('technician_requests');
+  const { rows: machines } = useAdminQueueRows('equipment', {columns:'id,make_model,type'});
   const owners = useOwners();
+  const tools = useAdminQueueTools({rows:rows||[],fields:[{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'status',label:'Request stage',allLabel:'All stages',missingLabel:'Request stage not recorded',formatLabel:value=>REQUEST_STATUS_LABELS[value]||value},{key:'urgency',label:'Urgency',allLabel:'All urgency levels',missingLabel:'Urgency not provided',formatLabel:value=>URGENCY_LABELS[value]||value}],getSearch:request=>[who(owners,request.owner_id),owners.get(request.owner_id)?.mobile,owners.get(request.owner_id)?.contact_mobile,machines?.find(machine=>machine.id===request.equipment_id)?.make_model,request.city,request.problem_type,request.details,request.technician_name,request.notes,request.id]});
   const [names, setNames] = useState({});
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
@@ -36,8 +38,8 @@ export default function TechnicianQueue({
     setError('');
     try {
       const [updated] = await db.from('technician_requests').update({ status, ...extra }, { eq: { id: request.id, status: request.status } });
-      await reload();
-      if (!updated) throw new Error(t('The request changed. Check its current status.'));
+      if (!updated) { await reload(); throw new Error(t('The request changed. Check its current status.')); }
+      reconcile(updated); void reload();
       await audit(me, 'tech_' + status, request.id);
       notify(request.owner_id, UPDATE_MESSAGES[status], 'request_technician_' + status, request.id);
     } catch (updateError) {
@@ -50,7 +52,7 @@ export default function TechnicianQueue({
 
   return (
     <RequestQueue title="Technician requests" rows={rows} activeStatuses={ACTIVE_TECHNICIAN_STATUSES}
-      loadError={loadError} onRetry={reload} error={error}
+      tools={tools} loadError={loadError} onRetry={reload} error={error}
       renderRequest={(request, readOnly) => {
         const machine = machines?.find(({ id }) => id === request.equipment_id);
         const submitted = new Date(request.created_at);
