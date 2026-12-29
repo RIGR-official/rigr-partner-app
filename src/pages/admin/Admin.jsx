@@ -364,11 +364,11 @@ function useAdminCounts(enabled, role) {
       const count = async (key, table, eq) => {
         // Do not request counts for queues this staff role cannot access.
         if (!TABS.some(([tab, , , roles]) => tab === key && roles.includes(role))) return;
-        try { next[key] = (await db.from(table).select({ eq })).length; }
+        try { next[key] = await db.from(table).count({eq}); }
         catch { next[key] = null; failed = true; }
       };
       await Promise.all([
-        count('owners', 'profiles', { status: 'pending' }), count('machines', 'equipment', { status: 'pending' }),
+        count('owners', 'profiles', { status: 'pending', role: ['owner','vendor'] }), count('machines', 'equipment', { status: 'pending' }),
         count('tech', 'technician_requests', { status: ACTIVE_TECHNICIAN_STATUSES }),
         count('operator', 'operator_requests', { status: ACTIVE_OPERATOR_STATUSES }),
         count('parking', 'parking_requests', { status: 'requested' }),
