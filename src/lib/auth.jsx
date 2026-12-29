@@ -36,6 +36,11 @@ export function AuthProvider({ children }) {
       if (id !== loadId.current) return;
       if (!session) { verifiedDeadline.current = null; setState(emptyAuthState); return; }
       if (sessionIdentity(session) === rejectedSession.current) { setState(emptyAuthState); return; }
+      // Fetch only this user's profile in parallel, but never publish it until
+      // the server deadline and role/MFA checks have all succeeded. Handle a
+      // rejected read immediately even when deadline verification returns early.
+      const profileRequest = sessionRequest(() => db.from('profiles').select({ eq: { id: session.user.id } }))
+        .then(rows => ({ rows }), error => ({ error }));
       let deadline = null;
       if (db.mode !== 'demo') {
         const cached = verifiedDeadline.current;
@@ -52,15 +57,16 @@ export function AuthProvider({ children }) {
           verifiedDeadline.current = { token: session.access_token, identity: sessionIdentity(session), deadline };
         }
       }
-      const [profile] = await sessionRequest(() => db.from('profiles').select({ eq: { id: session.user.id } }));
+      const profileResult = await profileRequest;
+      if (profileResult.error) throw profileResult.error;
+      const [profile] = profileResult.rows;
       if (id !== loadId.current) return;
       if (!profile) throw new Error('Your profile could not be loaded. Please retry or contact RIGR support.');
-      let alias = null;
-      if (profile.alias_id) {
-        const [row] = await sessionRequest(() => db.from('alias_pool').select({ eq: { id: profile.alias_id } })).catch(() => []);
-        alias = row?.alias || null;
-      }
-      const mfa = STAFF_ROLES.includes(profile.role) ? await sessionRequest(() => db.auth.mfaState()) : null;
+      const [aliasRows, mfa] = await Promise.all([
+        profile.alias_id ? sessionRequest(() => db.from('alias_pool').select({ eq: { id: profile.alias_id } })).catch(() => []) : [],
+        STAFF_ROLES.includes(profile.role) ? sessionRequest(() => db.auth.mfaState()) : null,
+      ]);
+      const alias = aliasRows[0]?.alias || null;
       if (id === loadId.current) setState({ loading: false, session, profile, alias, mfa, deadline });
     } catch (error) {
       if (id !== loadId.current) return;
