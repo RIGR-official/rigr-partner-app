@@ -23,7 +23,7 @@ export function useOwnerApplications(enabled) {
     let timer;
     const off = db.subscribe(['profiles'], () => {
       clearTimeout(timer);
-      timer = setTimeout(reload, 250);
+      timer = setTimeout(reload, 80);
     });
     return () => { active.current = false; generation.current++; clearTimeout(timer); off(); };
   }, [enabled, reload]);

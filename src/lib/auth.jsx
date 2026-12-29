@@ -140,10 +140,13 @@ export function AuthProvider({ children }) {
 
 // Small hook: load rows now and again whenever the table changes (this is what makes things "appear immediately").
 export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn) {
+  const requestGeneration = useRef(0), mounted = useRef(true);
+  useEffect(() => { mounted.current=true; return () => { mounted.current=false; requestGeneration.current++; }; },[]);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
   const reload = useCallback(() => {
-    return db.from(tableName).select(opts).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
+    const request=++requestGeneration.current;
+    return db.from(tableName).select(opts).then((r) => { if(mounted.current&&request===requestGeneration.current){setRows(r);setError(null);} }).catch((e) => { if(mounted.current&&request===requestGeneration.current)setError(e.message); });
   }, [tableName, JSON.stringify(opts)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!enabled) return undefined;
@@ -151,17 +154,18 @@ export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn)
     let timer = null;
     const debouncedReload = () => {
       if (timer) return;
-      timer = setTimeout(() => { timer = null; reload(); }, 250 + Math.floor(Math.random() * 400));
+      timer = setTimeout(() => { timer = null; reload(); }, 80);
     };
     const scope = scopeColumn ? { column: scopeColumn, value: opts.eq[scopeColumn] } : undefined;
     const off = db.subscribe([tableName], (_table, change) => {
       if (!scope || !change) return debouncedReload();
       const id = change.new?.id ?? change.old?.id;
       if (id !== scope.value) return;
+      requestGeneration.current++;
       if (change.eventType === 'DELETE') setRows([]);
       else if (Object.entries(opts.eq).every(([column, value]) => change.new?.[column] === value)) setRows([change.new]);
     }, scope);
-    return () => { if (timer) clearTimeout(timer); off(); };
+    return () => { requestGeneration.current++; if (timer) clearTimeout(timer); off(); };
   }, [reload, enabled, scopeColumn, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
   return { rows, error, reload };
 }
