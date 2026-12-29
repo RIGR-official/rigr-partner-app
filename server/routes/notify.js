@@ -6,6 +6,12 @@ const requests = {
   operator: { table: 'operator_requests', label: 'operator', cancelled: 'closed' },
   technician: { table: 'technician_requests', label: 'technician', cancelled: 'closed' },
 };
+const staffNoticeKinds = new Set([
+  'status', 'warning', 'reply', 'machine_update', 'order_update',
+  'request_parking_approved', 'request_parking_declined',
+  'request_operator_matching', 'request_operator_provided', 'request_operator_declined',
+  'request_technician_assigned', 'request_technician_visited', 'request_technician_declined',
+]);
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export async function POST(req) {
@@ -29,7 +35,7 @@ export async function POST(req) {
     }
     if (!isStaffRole(ctx, ['admin', 'super_admin', 'kyc', 'moderator'])) return fail(403, 'Not allowed.');
     if (!uuid.test(String(userId)) || typeof text !== 'string' || !text || text.length > 140) return fail(400, 'Bad request.');
-    const saved = await notifyUser(userId, text, ['status', 'warning', 'reply'].includes(kind) ? kind : 'status', uuid.test(String(refId)) ? refId : null);
+    const saved = await notifyUser(userId, text, staffNoticeKinds.has(kind) ? kind : 'status', uuid.test(String(refId)) ? refId : null);
     return saved ? json({ ok: true }) : fail(503, 'Could not save the notification.');
   } catch (e) { return fail(e.status || 500, e.status ? e.message : 'Something went wrong.'); }
 }

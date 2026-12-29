@@ -1,3 +1,4 @@
+import { InitialRoutePending } from './lib/AppLoader.jsx';
 import { useTopbarScroll } from './lib/useTopbarScroll.js';
 import { Component, Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -129,7 +130,7 @@ function Shell() {
       <DemoFlag />
       <header className="topbar">
         <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
-          <Brand to="/app/equipment" />
+          <Brand />
           {isAdmin && (
             <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip'} style={isSuperAdmin ? undefined : { background: 'rgba(255,255,255,0.16)', color: '#fff', fontSize: 'var(--text-caption)', fontWeight: 'var(--font-bold)' }}>
               {isSuperAdmin ? 'Super Admin' : 'Admin'}
@@ -141,7 +142,7 @@ function Shell() {
         <PhonePushReminder key={profile.id} userId={profile.id} />
         <div key={loc.pathname} className="page-flow">
           <PageBoundary resetKey={loc.pathname}>
-            <Suspense fallback={<Spinner />}><Outlet /></Suspense>
+            <Suspense fallback={<><InitialRoutePending /><Spinner /></>}><Outlet /></Suspense>
           </PageBoundary>
         </div>
       </main>
@@ -269,7 +270,7 @@ export default function App() {
         <Route path="me/terms" element={<Terms backTo="/app/me" />} />
         <Route path="choose-username" element={<ChooseUsername />} />
       </Route>
-      <Route path="/admin/*" element={<><NoIndex /><Suspense fallback={<div className="wrap"><Spinner /></div>}><Admin /></Suspense></>} />
+      <Route path="/admin/*" element={<><NoIndex /><Suspense fallback={<div className="wrap"><InitialRoutePending /><Spinner /></div>}><Admin /></Suspense></>} />
       <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

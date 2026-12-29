@@ -1,6 +1,8 @@
+import { formatPhoneNumber } from '../lib/phoneDisplay.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { ADMIN_NOTIFICATION_TABS, notificationPath } from '../../shared/notificationPaths.js';
 import { machineDocumentOptions } from '../../shared/machineDocuments.js';
 import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { availabilityAction } from '../../shared/equipmentAvailability.js';
@@ -81,7 +83,7 @@ function MachineOwnerDetails({ ownerId }) {
   });
   const owner = rows?.[0];
   const phone = owner?.contact_mobile?.trim() || owner?.mobile?.trim();
-  const displayPhone = /^\d{12}$/.test(phone || '') && phone.startsWith('91') ? `+${phone}` : phone;
+  const displayPhone = formatPhoneNumber(phone);
   return (
     <section className="card stack equipment-preview-summary" aria-label="Owner details" style={{ gap: '.65rem' }}>
       <h2 style={{ margin: 0, fontSize: 'var(--text-body)' }}>Owner details</h2>
@@ -120,8 +122,14 @@ export default function EquipmentList() {
   const [cityFilter, setCityFilter] = useState('');
   const [machineFilter, setMachineFilter] = useState('');
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('notification_ref')) { setCityFilter(''); setMachineFilter(''); }
-  }, [location.search]);
+    const params = new URLSearchParams(location.search);
+    const kind = params.get('notification_kind');
+    const id = params.get('notification_ref');
+    if (id && (Object.hasOwn(ADMIN_NOTIFICATION_TABS, kind) || kind?.startsWith('request_'))) {
+      const path = notificationPath(kind, id);
+      nav(path + (path.includes('?') ? '&' : '?') + params, { replace: true });
+    } else if (id) { setCityFilter(''); setMachineFilter(''); }
+  }, [location.search, nav]);
   const { rows: machines, reload: reloadMachines } = useRows('equipment', {
     columns: 'id,owner_id,make_model,type,year,city,state,monthly_rate,status,available,disabled_by_admin,disabled_by_owner,added_by_admin,next_available_date,reject_reason,created_at',
     // Staff need to see every machine, including draft/pending/rejected items;
@@ -137,8 +145,8 @@ export default function EquipmentList() {
     (!machineFilter || machine.type === machineFilter),
   ), sort), [machines, sort, cityFilter, machineFilter]);
   const { rows: photos } = useRows('equipment_photos', { eq: { equipment_id: machineIds }, order: ['created_at', true], limit: 800 }, [machineIds.join(',')], machineIds.length > 0);
-  const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
-  const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] });
+  const { rows: tech } = useRows('technician_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] }, [], true, undefined, false);
+  const { rows: ops } = useRows('operator_requests', { eq: { owner_id: profile.id }, order: ['created_at', false] }, [], true, undefined, false);
   const [, setToast, toastEl] = useToast();
   const [showReviewConfirmation, setShowReviewConfirmation] = useState(false);
   useEffect(() => {

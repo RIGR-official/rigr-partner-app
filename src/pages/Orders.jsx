@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { db } from '../lib/db.js';
 import { useAuth, useRows } from '../lib/auth.jsx';
 import { t, useLang } from '../lib/i18n.js';
@@ -10,7 +12,15 @@ const ORDER_LABEL = { confirmed: 'Confirmed', in_progress: 'In progress', comple
 export default function Orders() {
   useLang();
   const { profile } = useAuth();
-  const { rows: orders } = useRows('orders', { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 20 });
+  const [params] = useSearchParams();
+  const linkedId = params.get('notification_ref');
+  const [targetId, setTargetId] = useState(linkedId);
+  useEffect(() => { if (linkedId) setTargetId(linkedId); }, [linkedId]);
+  const highlightedOrder = useNotificationHighlight();
+  const { rows: recentOrders } = useRows('orders', { eq: { owner_id: profile.id }, order: ['created_at', false], limit: 20 });
+  const { rows: targetOrders } = useRows('orders', { eq: { id: targetId, owner_id: profile.id } }, [], Boolean(targetId));
+  const target = targetOrders?.find(order => order.id === targetId && order.owner_id === profile.id);
+  const orders = target && !recentOrders?.some(order => order.id === target.id) ? [target, ...(recentOrders || [])] : recentOrders;
   const { rows: machines } = useRows('equipment', { eq: { owner_id: profile.id } });
   const [, setToast, toastEl] = useToast();
   const [busy, setBusy] = useState('');
@@ -32,7 +42,7 @@ export default function Orders() {
       {!orders ? <Spinner /> : orders.length === 0 ? (
         <div className="card center"><p><strong>No orders yet.</strong></p><p className="small muted">Orders appear here with payment advice.</p></div>
       ) : orders.map((o) => (
-        <article key={o.id} className="card stack">
+        <article key={o.id} data-notification-ref={o.id} className={"card stack" + (highlightedOrder === o.id ? " notification-highlight" : "")}>
           <div className="row between"><strong>Order {o.order_no}</strong><strong>{fmtMoney(o.amount)}</strong></div>
           <div className="small">{name(o.equipment_id)}{o.site_city ? ` · ${o.site_city}` : ''}{o.site_type ? ` · ${o.site_type}` : ''}</div>
           <div className="small muted">{fmtDate(o.start_date)}{o.end_date ? ` to ${fmtDate(o.end_date)}` : ''}</div>
