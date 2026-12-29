@@ -33,17 +33,17 @@ export default function OwnerApprovalList({ owners, ownerStatus = 'pending', doc
       const unknown = !!documentsError || documents?.length >= 1000;
       const loading = documents === null && !documentsError;
       const status = !pending ? statusLabel : loading ? 'Loading documents…' : unknown ? 'Check documents' : missing ? 'Document missing' : 'Pending review';
-      const type = t(TYPE_LABELS[owner.business_type] || 'Not provided');
+      const type = t(TYPE_LABELS[owner.business_type] || 'Business type not provided');
       const uploaded = [...kinds].filter(kind => ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].includes(kind)).length;
       return <div role="row" key={owner.id} data-notification-ref={owner.id} className={`owner-table-row${highlightedRequest === owner.id ? ' notification-highlight' : ''}`}>
-        <div role="cell" className="owner-row-business"><strong data-no-translate>{owner.business_name || t('Name not provided')}</strong>
+        <div role="cell" className="owner-row-business"><strong data-no-translate>{owner.business_name || t('Business name not provided')}</strong>
           <OwnerDecisionSummary owner={owner} />
-          <span className="owner-row-mobile-meta" aria-hidden="true"><span data-no-translate>{owner.city || t('Not provided')}</span><span> · {type}</span></span>
+          <span className="owner-row-mobile-meta" aria-hidden="true"><span data-no-translate>{owner.city || t('City not provided')}</span><span> · {type}</span></span>
         </div>
-        <div role="cell" className="owner-row-location" data-no-translate>{owner.city || t('Not provided')}</div>
+        <div role="cell" className="owner-row-location" data-no-translate>{owner.city || t('City not provided')}</div>
         <div role="cell" className="owner-row-type">{type}</div>
         <div className="owner-row-doc-status" role="presentation">
-          <div role="cell" className="owner-row-documents"><OwnerListIcon />{loading ? t('Loading…') : unknown ? t('Unavailable') : <span><span data-no-translate>{uploaded}</span> {t('uploaded')}</span>}</div>
+          <div role="cell" className="owner-row-documents"><OwnerListIcon />{loading ? t('Loading…') : unknown ? t('Document count unavailable') : <span><span data-no-translate>{uploaded}</span> {t('uploaded')}</span>}</div>
           <div role="cell" className="owner-row-status"><span className={`owner-status ${!pending ? ownerStatus === 'approved' ? 'is-approved' : 'is-missing' : loading || unknown ? 'is-neutral' : missing ? 'is-missing' : 'is-pending'}`}>{t(status)}</span></div>
         </div>
         <div role="cell" className="owner-row-action"><button type="button" className="btn owner-review-action"

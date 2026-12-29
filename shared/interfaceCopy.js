@@ -1,6 +1,19 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Document count unavailable": "दस्तावेज़ों की संख्या उपलब्ध नहीं है",
+  "Community name not assigned": "कम्युनिटी नाम नहीं चुना गया है",
+  "Community name unavailable": "कम्युनिटी नाम उपलब्ध नहीं है",
+  "Phone number not provided": "फ़ोन नंबर नहीं दिया गया है",
+  "GSTIN not provided": "GSTIN नहीं दिया गया है",
+  "PAN not provided": "PAN नहीं दिया गया है",
+  "Applicant name not provided": "आवेदक का नाम नहीं दिया गया है",
+  "Business name not provided": "व्यवसाय का नाम नहीं दिया गया है",
+  "Business type not provided": "व्यवसाय का प्रकार नहीं दिया गया है",
+  "City not provided": "शहर नहीं दिया गया है",
+  "Rejection reason not recorded": "अस्वीकृति का कारण दर्ज नहीं है",
+  "Rejection date not recorded": "अस्वीकृति की तारीख दर्ज नहीं है",
+  "Approval date not recorded": "स्वीकृति की तारीख दर्ज नहीं है",
   "View details": "विवरण देखें",
   "Could not load owner applications.": "आवेदन लोड नहीं हो सके।",
   "rejected owners": "अस्वीकृत आवेदक",

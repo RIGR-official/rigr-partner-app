@@ -394,22 +394,22 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
     <article data-notification-ref={p.id} className="owner-review-card owner-review-surface">
       {imageId && images.some(image => image.id === imageId) && <MachineMediaViewer items={images} initialId={imageId} gallery bucket="owner-docs" galleryTitle="Uploaded document images" onClose={() => setImageId(null)} />}
       <header className="owner-review-identity">
-        <div><h2 data-no-translate>{p.business_name || t('Name not provided')}</h2>
-          <p><span data-no-translate>{p.city || t('Not provided')}</span>{businessType && <> · {t(businessType.label)}</>}</p>
+        <div><h2 data-no-translate>{p.business_name || t('Business name not provided')}</h2>
+          <p><span data-no-translate>{p.city || t('City not provided')}</span><> · {t(businessType?.label || 'Business type not provided')}</></p>
         </div>
         <span className={`owner-status ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-missing' : 'is-pending'}`}>{t(p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending review')}</span>
       </header>
       <OwnerDecisionSummary owner={p} />
       <dl className="owner-identity-values">
-        <div><dt>{t('Applicant')}</dt><dd data-no-translate>{p.representative_name || t('Not provided')}</dd></div>
-        <div><dt>{t('PAN')}</dt><dd><span data-no-translate>{p.pan || t('Not provided')}</span><span className={`owner-status ${pan ? 'is-neutral' : 'is-missing'}`}>{t(pan ? 'Format valid' : 'Check PAN format')}</span></dd></div>
-        <div><dt>{t('GST')}</dt><dd><span data-no-translate>{p.gstin || t(mine.some(doc => doc.kind === 'gst') ? 'Not provided' : 'Not registered')}</span>{hasGstin && <span className={`owner-status ${gstError ? 'is-missing' : 'is-neutral'}`}>{t(gstError ? 'Check GST details' : 'Format valid')}</span>}</dd></div>
+        <div><dt>{t('Applicant')}</dt><dd data-no-translate>{p.representative_name || t('Applicant name not provided')}</dd></div>
+        <div><dt>{t('PAN')}</dt><dd><span data-no-translate>{p.pan || t('PAN not provided')}</span><span className={`owner-status ${pan ? 'is-neutral' : 'is-missing'}`}>{t(pan ? 'Format valid' : 'Check PAN format')}</span></dd></div>
+        <div><dt>{t('GST')}</dt><dd><span data-no-translate>{p.gstin || t(mine.some(doc => doc.kind === 'gst') ? 'GSTIN not provided' : 'Not registered')}</span>{hasGstin && <span className={`owner-status ${gstError ? 'is-missing' : 'is-neutral'}`}>{t(gstError ? 'Check GST details' : 'Format valid')}</span>}</dd></div>
       </dl>
       {gstError && <p className="owner-format-warning" role="status">{gstError}</p>}
       <details className="owner-contact-details"><summary>{t('Contact and applicant details')}<OwnerReviewIcon kind="chevron" /></summary>
         <dl className="owner-read-values">
-          <div><dt>{t('Phone')}</dt><dd data-no-translate>{formatPhoneNumber(p.mobile || p.contact_mobile) || t('Not provided')}</dd></div>
-          <div><dt>{t('Community name')}</dt><dd data-no-translate>{assignedAlias || t(p.alias_id ? 'Unavailable' : 'Not assigned')}</dd></div>
+          <div><dt>{t('Phone')}</dt><dd data-no-translate>{formatPhoneNumber(p.mobile || p.contact_mobile) || t('Phone number not provided')}</dd></div>
+          <div><dt>{t('Community name')}</dt><dd data-no-translate>{assignedAlias || t(p.alias_id ? 'Community name unavailable' : 'Community name not assigned')}</dd></div>
           {p.email && <div><dt>{t('Email')}</dt><dd data-no-translate>{p.email}</dd></div>}
           {businessType && <div><dt>{t('Applicant role')}</dt><dd>{t(p.representative_role === 'principal' ? businessType.role : 'Authorized representative')}</dd></div>}
         </dl>
