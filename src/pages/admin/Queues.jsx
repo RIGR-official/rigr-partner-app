@@ -1,3 +1,6 @@
+import AdminQueueTools, { useAdminQueueTools } from '../../components/admin/AdminQueueTools.jsx';
+import { useAdminQueueRows } from '../../lib/useAdminQueueRows.js';
+import { loadAdminQueueRows } from '../../lib/adminQueueFilters.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -31,7 +34,7 @@ import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendor
 
 const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
 
-const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }).catch(() => {});
+const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }, {returning:'id'}).catch(() => {});
 const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
 const notify = (userId, text, kind = 'status', refId = null) => db.callFn('notify', { userId, text, kind, refId }).catch(() => {});
 function Empty({ children }) { useLang(); return <p className="muted center card">{children || t('Nothing waiting.')}</p>; }
@@ -101,7 +104,7 @@ function Img({ path }) {
   useEffect(() => { let on = true; db.url('machine-photos', path).then((x) => on && setU(x)).catch(() => {}); return () => { on = false; }; }, [path]);
   return u ? <img src={u} alt="" loading="lazy" /> : <div className="ph-img" />;
 }
-const useOwners = () => { const { rows } = useRows('profiles'); return useMemo(() => new Map((rows || []).map((p) => [p.id, p])), [rows]); };
+const useOwners = () => { const { rows } = useAdminQueueRows('profiles', {columns:'id,business_name,mobile,contact_mobile'}); return useMemo(() => new Map((rows || []).map((p) => [p.id, p])), [rows]); };
 const who = (owners, id) => {
   const p = owners.get(id);
   const number = p?.contact_mobile || p?.mobile;
@@ -114,10 +117,12 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
   const { rows, error: ownersError, reload } = useOwnerApplications(!registrationOnly && OWNER_REVIEW_ROLES.includes(me.role));
   const [ownerStatus, setOwnerStatus] = useState('pending');
   const statusCounts = Object.fromEntries(OWNER_APPLICATION_STATUSES.map(status => [status, rows?.filter(owner => owner.status === status).length ?? 0]));
-  const visibleOwners = rows?.filter(owner => owner.status === ownerStatus) || [];
+  const statusOwners = rows?.filter(owner => owner.status === ownerStatus) || [];
   const { rows: docs, error: documentsError, reload: reloadDocuments } = useRows('kyc_documents', { limit: 1000 });
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
-  const [search, setSearch] = useState('');
+  const ownerTools = useAdminQueueTools({ rows: rows || [], fields: [{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'business_type',label:'Business type',allLabel:'All business types',missingLabel:'Business type not provided',formatLabel:value=>businessKyc[value]?.label||value}], getSearch:owner=>[owner.business_name,owner.city,owner.mobile,owner.contact_mobile,owner.email,businessKyc[owner.business_type]?.label], getDate:owner=>owner.status==='pending'?owner.created_at:owner.reviewed_at });
+  const {search,setSearch} = ownerTools;
+  const visibleOwners = ownerTools.apply(statusOwners);
   const [reviewId, setReviewId] = useState(null);
   const [decisionBusy, setDecisionBusy] = useState('');
   const [decisionNotice, setDecisionNotice] = useState('');
@@ -132,7 +137,7 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
       lastNotificationOwner.current = highlightedRequest;
       setInspected(previous => { const next = { ...previous }; delete next[highlightedRequest]; return next; });
       setOwnerStatus(rows.find(owner => owner.id === highlightedRequest).status);
-      setSearch(''); setReviewId(highlightedRequest);
+      ownerTools.reset(); setReviewId(highlightedRequest);
     }
   }, [highlightedRequest, rows]);
   useEffect(() => {
@@ -353,13 +358,14 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
         {OWNER_APPLICATION_STATUSES.map(status => <button key={status} type="button" className={`btn is-${status}`} aria-pressed={ownerStatus === status}
           onClick={() => setOwnerStatus(status)}>{t({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected' }[status])}<span data-no-translate>{ownersError ? '—' : statusCounts[status]}</span></button>)}
       </div>}
+      {!selectedOwner && <AdminQueueTools tools={ownerTools} hideSearch shown={visibleOwners.length} total={statusOwners.length} unavailable={!!ownersError} />}
       {addOk && <div className="alert-ok small" role="status">{addOk}</div>}
       {decisionNotice && <div className="alert-ok small" role="status">{decisionNotice}</div>}
       {registrationSheet}
       {documentsError && !selectedOwner && <div className="owner-data-warning" role="status">{t('Document status is unavailable. Open Review to check this owner.')} <button type="button" className="btn small" onClick={reloadDocuments}>{t('Retry documents')}</button></div>}
       {ownersError && <div className="field-error" role="alert">{t('Could not load owner applications.')} <button type="button" className="btn small" onClick={reload}>Retry</button></div>}
       {!selectedOwner && !ownersError && <OwnerApprovalList owners={visibleOwners} ownerStatus={ownerStatus} documents={docs} documentsError={documentsError}
-        search={search} onSearch={setSearch} onReview={openReview} reviewButtons={reviewButtons} highlightedRequest={highlightedRequest} />}
+        search={search} onSearch={setSearch} onClear={ownerTools.reset} filtersActive={ownerTools.activeCount>0} total={statusOwners.length} onReview={openReview} reviewButtons={reviewButtons} highlightedRequest={highlightedRequest} />}
       {selectedOwner && <OwnerReviewCard key={selectedOwner.id} p={selectedOwner} alias={alias} me={me}
         rej={rej} setRej={setRej} setInspected={setInspected} finish={finish} openDoc={openDoc} decisionBusy={decisionBusy === selectedOwner.id} />}
 
@@ -481,7 +487,7 @@ function MachineCard({ m, review, photos, proofs, owners, highlightedRequest, me
 }
 
 export function Machines({ me, highlightedRequest }) {
-  const { rows: all, error: machineError, reload } = useRows('equipment', { order: ['created_at', false] });
+  const { rows: all, error: machineError, reload } = useAdminQueueRows('equipment');
   const { rows: photos, error: photoError, reload: reloadPhotos } = useRows('equipment_photos');
   const { rows: proofs, error: proofError, reload: reloadProofs } = useRows('equipment_proofs', { order: ['created_at', false] });
   const owners = useOwners();
@@ -490,7 +496,8 @@ export function Machines({ me, highlightedRequest }) {
   const [busyId, setBusyId] = useState('');
   useLang();
   const [selectedId, setSelectedId] = useState('');
-  const [search, setSearch] = useState('');
+  const machineTools = useAdminQueueTools({rows:all||[],fields:[{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'type',label:'Machine type',allLabel:'All machine types',missingLabel:'Machine type not provided'}],getSearch:machine=>[machine.make_model,machine.city,machine.type,machine.reg_number,machine.serial_number,who(owners,machine.owner_id),owners.get(machine.owner_id)?.mobile,owners.get(machine.owner_id)?.contact_mobile],getDate:machine=>machine.review_submitted_at||machine.created_at});
+  const {search,setSearch} = machineTools;
   const [machineStatus, setMachineStatus] = useState('pending');
   const [params] = useSearchParams();
   const notificationTarget = params.get('notification_ref');
@@ -498,7 +505,7 @@ export function Machines({ me, highlightedRequest }) {
   useEffect(() => {
     if (!notificationStatus) return;
     setMachineStatus(notificationStatus);
-    setSearch('');
+    machineTools.reset();
   }, [notificationTarget, notificationStatus]);
   const [uploadBusy, setUploadBusy] = useState(false);
   const deciding = useRef(false);
@@ -534,11 +541,11 @@ export function Machines({ me, highlightedRequest }) {
   if (!all) return <Spinner />;
 
   const selected = all.find(item => item.id === selectedId);
-  const matches = machine => [machine.make_model, machine.city, machine.type, who(owners,machine.owner_id), machine.reg_number].some(value => String(value || '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const statusOptions = [
     ['pending', 'Pending'], ['live', 'Live'], ['rejected', 'Rejected'], ['draft', 'Draft'],
   ].map(([status, label]) => [status, label, all.filter(machine => machine.status === status).length]);
-  const visibleMachines = all.filter(machine => machine.status === machineStatus && matches(machine));
+  const statusMachines = all.filter(machine => machine.status === machineStatus);
+  const visibleMachines = machineTools.apply(statusMachines);
   const openReview = (machine, button) => { returnButton.current = button; setSelectedId(machine.id); };
   const closeReview = () => {setSelectedId(''); requestAnimationFrame(() => returnButton.current?.isConnected ? returnButton.current.focus() : document.getElementById('machine-search')?.focus());};
   const list = machines => <div className="machine-request-list">{machines.map(machine => {
@@ -555,7 +562,8 @@ export function Machines({ me, highlightedRequest }) {
       <div className="machine-request-toolbar"><h2>{t('Machine requests')}</h2><button type="button" className="btn primary small" onClick={() => setAdding(true)}>{t('+ Add machine')}</button></div>
       <label className="sr" htmlFor="machine-search">{t('Search machines')}</label><input id="machine-search" type="search" placeholder={t('Search machines')} value={search} onChange={e=>setSearch(e.target.value)} />
       <QueueFilters label="Machine status" options={statusOptions} selected={machineStatus} onChange={setMachineStatus} />
-      {visibleMachines.length ? list(visibleMachines) : <Empty>{t(search.trim() ? 'No matching machines.' : 'No machines with this status.')}</Empty>}
+      <AdminQueueTools tools={machineTools} hideSearch shown={visibleMachines.length} total={statusMachines.length} />
+      {visibleMachines.length ? list(visibleMachines) : <Empty>{t(machineTools.activeCount ? 'No matching machines.' : 'No machines with this status.')}</Empty>}
     </>}
     {adding && <AddMachine me={me} onClose={() => setAdding(false)} onAdded={() => {setAdding(false);reload();setToast('Machine added to the vendor’s account.');}} />}
   </div>;
@@ -713,7 +721,7 @@ function QueueFilters({ label, options, selected, onChange }) {
   </div>;
 }
 
-function RequestQueue({ title, rows, activeStatuses, renderRequest, loadError, onRetry, error }) {
+function RequestQueue({ title, rows, activeStatuses, renderRequest, loadError, onRetry, error, tools }) {
   useLang();
   const [view, setView] = useState('active');
   const [params] = useSearchParams();
@@ -721,14 +729,16 @@ function RequestQueue({ title, rows, activeStatuses, renderRequest, loadError, o
   const active = (rows || []).filter(request => activeStatuses.includes(request.status));
   const history = (rows || []).filter(request => !activeStatuses.includes(request.status));
   const targetView = history.some(request => request.id === target) ? 'history' : active.some(request => request.id === target) ? 'active' : null;
-  useEffect(() => { if (targetView) setView(targetView); }, [target, targetView]);
-  const visible = view === 'active' ? active : history;
+  useEffect(() => { if (targetView) { setView(targetView); tools?.reset(); } }, [target, targetView]);
+  const scope = view === 'active' ? active : history;
+  const visible = tools ? tools.apply(scope) : scope;
   return <section className="admin-service-queue stack">
     <h1>{t(title)}</h1>
     <QueueFilters label="Request status" selected={view} onChange={setView} options={[[ 'active', 'Active', rows ? active.length : null ], [ 'history', 'History', rows ? history.length : null ]]} />
+    {tools && <AdminQueueTools tools={tools} searchLabel={title === 'Technician requests' ? 'Search technician requests' : 'Search operator requests'} shown={visible.length} total={scope.length} loading={!rows&&!loadError} unavailable={!!loadError} />}
     {loadError && <div className="field-error" role="alert">{t('Could not load requests.')} <button type="button" className="btn small" onClick={onRetry}>{t('Retry')}</button></div>}
     {error && <p className="field-error" role="alert">{error}</p>}
-    {!rows && !loadError ? <Spinner /> : visible.length ? visible.map(request => renderRequest(request, view === 'history')) : rows && !loadError && <Empty>{t(view === 'active' ? 'No active requests.' : 'No finished requests yet.')}</Empty>}
+    {!rows && !loadError ? <Spinner /> : visible.length ? visible.map(request => renderRequest(request, view === 'history')) : rows && !loadError && <Empty>{t(tools?.activeCount ? 'No requests match these filters.' : view === 'active' ? 'No active requests.' : 'No finished requests yet.')}{tools?.activeCount > 0 && <button type="button" className="btn small" onClick={tools.reset}>{t('Clear filters')}</button>}</Empty>}
   </section>;
 }
 
@@ -868,7 +878,7 @@ export function useHeldCommunityContent(reviewerId) {
     const refresh = async () => {
       const request = ++generation;
       const results = await Promise.allSettled(moderationTables.map(async (table) => {
-        const rows = await db.from(table).select({ eq: { status: 'held' }, order: ['created_at', false] });
+        const rows = await loadAdminQueueRows(db, table, { eq: { status: 'held' } });
         return rows.map((row) => ({ ...row, table }));
       }));
       if (!active || request !== generation) return;
@@ -890,9 +900,9 @@ export function useHeldCommunityContent(reviewerId) {
 
 export function Chat({ me, heldQueue }) {
   useLang();
-  const { rows: reports, error: reportsError, reload: reloadReports } = useRows('reports', { order: ['created_at', false], limit: 30 });
-  const { rows: allMsgs, error: messagesError } = useRows('messages');
-  const { rows: events, error: eventsError, reload: reloadEvents } = useRows('moderation_events', { eq: { verdict: 'block' }, order: ['created_at', false], limit: 30 });
+  const { rows: reports, error: reportsError, reload: reloadReports } = useAdminQueueRows('reports');
+  const { rows: allMsgs, error: messagesError } = useAdminQueueRows('messages');
+  const { rows: events, error: eventsError, reload: reloadEvents } = useAdminQueueRows('moderation_events', { eq: { verdict: 'block' } });
   const owners = useOwners();
   const [confirm, confirmation] = useConfirm();
   const [view, setView] = useState('reported');
@@ -939,6 +949,9 @@ export function Chat({ me, heldQueue }) {
     }
   });
   const visibleRows = view === 'reported' ? reports : view === 'held' ? heldQueue.rows : events;
+  const roomLabels = {general:'General community','delhi-ncr':'Delhi NCR','breakdown-support':'Breakdown support','excavator-technical':'Excavator technical'};
+  const chatTools = useAdminQueueTools({rows:visibleRows||[],fields:[{key:'room',label:'Community',allLabel:'All communities',missingLabel:'Community not provided'},{key:'kind',label:'Content type',allLabel:'All content types'}],getValue:(item,key)=>key==='room'?(roomLabels[item.room_id] || roomLabels[Object.keys(COMMUNITY_TABLES).find(room=>Object.values(COMMUNITY_TABLES[room]).includes(item.table))] || (['threads','messages'].includes(item.table)?'General community':null)):key==='kind'?(view==='reported'?'Reports':view==='blocked'?'Blocked messages':item.table?.endsWith('threads')?'Posts':'Replies'):item[key],getSearch:item=>[who(owners,item.author_id||allMsgs?.find(message=>message.id===item.message_id)?.author_id),who(owners,item.reporter_id),item.title,item.body,item.message_body,allMsgs?.find(message=>message.id===item.message_id)?.body,item.original_text,item.reason,item.category,...(item.details?.types||[]),item.id]});
+  const filteredChat = chatTools.apply(visibleRows||[]);
   const loadError = view === 'reported' ? reportsError : view === 'held' ? heldQueue.failed : eventsError;
   const retry = view === 'reported' ? reloadReports : view === 'held' ? heldQueue.reload : reloadEvents;
   return <section className="admin-service-queue stack">{confirmation}
@@ -947,9 +960,10 @@ export function Chat({ me, heldQueue }) {
       options={[[ 'reported', 'Reported', reports?.length ], [ 'held', 'Held', heldQueue.rows?.length ], [ 'blocked', 'Blocked', events?.length ]]} />
     {error && <p className="field-error" role="alert">{error}</p>}
     {loadError && <div className="field-error" role="alert">{t('Some Community records could not be loaded.')} <button type="button" className="btn small" onClick={retry}>{t('Retry')}</button></div>}
+    <AdminQueueTools tools={chatTools} searchLabel="Search flagged chat" shown={filteredChat.length} total={visibleRows?.length||0} loading={!visibleRows&&!loadError} unavailable={!!loadError} />
     {view === 'reported' && messagesError && <p className="small muted" role="status">{t('Original messages are unavailable. Saved report text is shown where available.')}</p>}
-    {!visibleRows && !loadError ? <Spinner /> : visibleRows?.length === 0 && !loadError && <Empty>{t(view === 'reported' ? 'No reports.' : view === 'held' ? 'No messages held for review.' : 'No blocked messages.')}</Empty>}
-    {view === 'reported' && reports?.map(report => {
+    {!visibleRows && !loadError ? <Spinner /> : visibleRows && filteredChat.length === 0 && !loadError && <Empty>{t(chatTools.activeCount ? 'No Community records match these filters.' : view === 'reported' ? 'No reports.' : view === 'held' ? 'No messages held for review.' : 'No blocked messages.')}</Empty>}
+    {view === 'reported' && filteredChat.map(report => {
       const roomTable = report.room_id && COMMUNITY_TABLES[report.room_id]?.messages;
       const message = roomTable && report.message_id
         ? { id: report.message_id, author_id: report.author_id, body: report.message_body, created_at: report.message_created_at }
@@ -973,7 +987,7 @@ export function Chat({ me, heldQueue }) {
         </footer>}
       </article>;
     })}
-    {view === 'held' && heldQueue.rows?.map(item => <article key={item.table + ':' + item.id} className="admin-service-card admin-moderation-card">
+    {view === 'held' && filteredChat.map(item => <article key={item.table + ':' + item.id} className="admin-service-card admin-moderation-card">
       <header className="admin-service-heading"><div><h2 data-no-translate>{item.title || who(owners, item.author_id)}</h2>
         {item.title && <p className="muted" data-no-translate>{who(owners, item.author_id)}</p>}
         <RequestTimestamp value={item.created_at} label="Posted" /></div><Chip kind="warn">{t('Held for review')}</Chip></header>
@@ -983,7 +997,7 @@ export function Chat({ me, heldQueue }) {
         {canDeleteMessage(item) && <button type="button" className="btn danger" disabled={busyAction} onClick={() => remove(item.table, item)}>{t('Delete message')}</button>}
       </footer>
     </article>)}
-    {view === 'blocked' && events?.map(event => <article key={event.id} className="admin-service-card admin-moderation-card">
+    {view === 'blocked' && filteredChat.map(event => <article key={event.id} className="admin-service-card admin-moderation-card">
       <header className="admin-service-heading"><div><h2 data-no-translate>{who(owners, event.author_id)}</h2><RequestTimestamp value={event.created_at} label="Blocked" /></div>
         <Chip kind="bad">{t('Blocked')}</Chip></header>
       <div className="admin-service-body">

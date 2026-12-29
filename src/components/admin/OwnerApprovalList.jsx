@@ -1,4 +1,3 @@
-import { matchesPhoneSearch } from '../../lib/phoneDisplay.js';
 import OwnerDecisionSummary from './OwnerDecisionSummary.jsx';
 import { t, useLang } from '../../lib/i18n.js';
 import { requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
@@ -11,15 +10,14 @@ export function OwnerListIcon({ kind = 'document' }) {
   </svg>;
 }
 
-export default function OwnerApprovalList({ owners, ownerStatus = 'pending', documents, documentsError, search, onSearch, onReview, reviewButtons, highlightedRequest }) {
+export default function OwnerApprovalList({ owners, ownerStatus = 'pending', documents, documentsError, search, onSearch, onClear, filtersActive = false, total = owners.length, onReview, reviewButtons, highlightedRequest }) {
   useLang();
   const query = search.trim().toLocaleLowerCase();
-  const matches = owners.filter(owner => [owner.business_name, owner.city, owner.mobile, owner.contact_mobile,
-    TYPE_LABELS[owner.business_type], t(TYPE_LABELS[owner.business_type] || '')].some(value => String(value || '').toLocaleLowerCase().includes(query)) || [owner.mobile, owner.contact_mobile].some(number => matchesPhoneSearch(number, query)));
+  const matches = owners;
   const pending = ownerStatus === 'pending';
   const statusLabel = { pending: 'Pending review', approved: 'Approved', rejected: 'Rejected' }[ownerStatus];
-  if (!owners.length) return <div className="owner-list-empty" role="status"><strong>{t(pending ? 'No owners awaiting review' : ownerStatus === 'approved' ? 'No approved owners' : 'No rejected owners')}</strong><p>{t(pending ? 'New registrations will appear here.' : 'Applications will appear here after a decision.')}</p></div>;
-  if (!matches.length) return <div className="owner-list-empty" role="status"><strong>{t('No matching owners')}</strong><p>{t('Try another business name or location.')}</p><button type="button" className="btn small" onClick={() => onSearch('')}>{t('Clear search')}</button></div>;
+  if (!owners.length && !query && !filtersActive) return <div className="owner-list-empty" role="status"><strong>{t(pending ? 'No owners awaiting review' : ownerStatus === 'approved' ? 'No approved owners' : 'No rejected owners')}</strong><p>{t(pending ? 'New registrations will appear here.' : 'Applications will appear here after a decision.')}</p></div>;
+  if (!matches.length) return <div className="owner-list-empty" role="status"><strong>{t('No matching owners')}</strong><p>{t('Try another business name or location.')}</p><button type="button" className="btn small" onClick={() => onClear ? onClear() : onSearch('')}>{t('Clear search')}</button></div>;
   return <div className="owner-approval-table" role="table" aria-label={t('Owner approvals')}>
     <div role="rowgroup" className="owner-table-header"><div role="row" className="owner-table-row">
       {['Business', 'Location', 'Business type', 'Documents', 'Status', 'Action'].map(label => <span role="columnheader" key={label}>{t(label)}</span>)}
@@ -51,6 +49,6 @@ export default function OwnerApprovalList({ owners, ownerStatus = 'pending', doc
           aria-label={`${t(pending ? 'Review' : 'View details')} ${owner.business_name || t('Owner')}`} onClick={() => onReview(owner.id)}>{t(pending ? 'Review' : 'View details')}<OwnerListIcon kind="arrow" /></button></div>
       </div>;
     })}</div>
-    <p className="owner-list-count" role="status">{query ? <><span data-no-translate>{matches.length}</span> {t('of')} <span data-no-translate>{owners.length}</span> {t('owners shown')}</> : <><span data-no-translate>{owners.length}</span> {t(pending ? 'owners awaiting review' : ownerStatus === 'approved' ? 'approved owners' : 'rejected owners')}</>}</p>
+    <p className="owner-list-count" role="status">{query ? <><span data-no-translate>{matches.length}</span> {t('of')} <span data-no-translate>{total}</span> {t('owners shown')}</> : <><span data-no-translate>{owners.length}</span> {t(pending ? 'owners awaiting review' : ownerStatus === 'approved' ? 'approved owners' : 'rejected owners')}</>}</p>
   </div>;
 }
