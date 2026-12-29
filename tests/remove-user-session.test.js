@@ -27,7 +27,7 @@ test('JWT rejections are not confused with server key errors or outages and logs
 
 test('removal fails before writes for rejected, unavailable or unauthorized sessions and deletes only an authorized fixture target', async t => {
   Object.assign(process.env,{SUPABASE_URL:'https://removal-session.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-service'});
-  let mode='expired';let writes=[];
+  let mode='expired';let writes=[];const removedChunks=[],listedOffsets=[];
   t.mock.method(globalThis,'fetch',async(input,init={})=>{
     const url=new URL(input);const method=init.method||'GET';
     if(url.pathname==='/auth/v1/user') {
@@ -38,7 +38,12 @@ test('removal fails before writes for rejected, unavailable or unauthorized sess
     if(url.pathname==='/rest/v1/rpc/rigr_session_deadline')return Response.json(mode==='deadline'?'2000-01-01T00:00:00Z':'2099-01-01T00:00:00Z');
     if(url.pathname==='/rest/v1/profiles'&&method==='GET')return Response.json(url.searchParams.get('id')==='eq.'+actor?{id:actor,role:mode==='role'?'admin':'super_admin'}:{id:target,role:'vendor'});
     if(method==='DELETE')writes.push(url.pathname);
-    if(url.pathname.startsWith('/storage/v1/object/list/'))return Response.json([]);
+    if(mode==='cleanup-failure'&&url.pathname==='/rest/v1/messages'&&method==='DELETE')return Response.json({message:'blocked',code:'23503'},{status:409});
+    if(url.pathname.startsWith('/storage/v1/object/list/')){
+      if(mode==='large-storage'&&url.pathname.endsWith('/owner-docs')){const {offset}=JSON.parse(init.body);listedOffsets.push(offset);return Response.json(Array.from({length:offset===0?1000:1},(_,index)=>({id:'file-'+(offset+index),name:(offset+index)+'.png'})));}
+      return Response.json([]);
+    }
+    if(url.pathname==='/storage/v1/object/owner-docs'&&method==='DELETE')removedChunks.push(JSON.parse(init.body).prefixes.length);
     if(url.pathname==='/rest/v1/audit_log')return new Response(null,{status:201});
     return Response.json([]);
   });
@@ -49,4 +54,6 @@ test('removal fails before writes for rejected, unavailable or unauthorized sess
   mode='success';assert.equal((await remove(actor)).status,400);assert.deepEqual(writes,[]);
   assert.equal((await remove()).status,200);
   assert.ok(writes.includes('/rest/v1/profiles'));assert.ok(writes.includes('/auth/v1/admin/users/'+target));
+  writes=[];mode='cleanup-failure';assert.equal((await remove()).status,503);assert.equal(writes.includes('/rest/v1/profiles'),false);assert.equal(writes.includes('/auth/v1/admin/users/'+target),false);
+  writes=[];mode='large-storage';assert.equal((await remove()).status,200);assert.deepEqual(listedOffsets,[0,1000]);assert.deepEqual(removedChunks,[1000,1]);
 });
