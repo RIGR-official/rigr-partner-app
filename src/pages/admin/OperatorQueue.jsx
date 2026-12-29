@@ -1,6 +1,7 @@
+import { useAdminQueueTools } from '../../components/admin/AdminQueueTools.jsx';
+import { useAdminQueueRows } from '../../lib/useAdminQueueRows.js';
 import { useRef, useState } from 'react';
 import { Chip, RequestTimestamp, fmtDate, statusKind } from '../../components/ui.jsx';
-import { useRows } from '../../lib/auth.jsx';
 import { db } from '../../lib/db.js';
 import { t, useLang } from '../../lib/i18n.js';
 import { ACTIVE_OPERATOR_STATUSES, REQUEST_STATUS_LABELS } from '../../../shared/requestStatuses.js';
@@ -15,9 +16,10 @@ export default function OperatorQueue({
   me, highlightedRequest, RequestQueue, useOwners, who, audit, notify, RequestMachinePhotos,
 }) {
   useLang();
-  const { rows, error: loadError, reload } = useRows('operator_requests', { order: ['created_at', false] });
-  const { rows: machines } = useRows('equipment');
+  const { rows, error: loadError, reload, reconcile } = useAdminQueueRows('operator_requests');
+  const { rows: machines } = useAdminQueueRows('equipment', {columns:'id,make_model,type'});
   const owners = useOwners();
+  const tools = useAdminQueueTools({rows:rows||[],fields:[{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'status',label:'Request stage',allLabel:'All stages',missingLabel:'Request stage not recorded',formatLabel:value=>REQUEST_STATUS_LABELS[value]||value},{key:'shift',label:'Shift',allLabel:'All shifts',missingLabel:'Shift not provided'}],getSearch:request=>[who(owners,request.owner_id),owners.get(request.owner_id)?.mobile,owners.get(request.owner_id)?.contact_mobile,machines?.find(machine=>machine.id===request.equipment_id)?.make_model,request.city,request.problem_type,request.details,request.technician_name,request.notes,request.id]});
   const updating = useRef(false);
   const [busy, setBusy] = useState(null);
   const [errors, setErrors] = useState({});
@@ -31,8 +33,8 @@ export default function OperatorQueue({
       const [updated] = await db.from('operator_requests').update({ status }, {
         eq: { id: request.id, status: request.status },
       });
-      await reload();
-      if (!updated) throw new Error(t('The request changed. Check its current status.'));
+      if (!updated) { await reload(); throw new Error(t('The request changed. Check its current status.')); }
+      reconcile(updated); void reload();
 
       await audit(me, `operator_${status}`, request.id);
       notify(request.owner_id, OWNER_UPDATES[status], 'request_operator_' + status, request.id);
@@ -62,7 +64,7 @@ export default function OperatorQueue({
   };
 
   return <RequestQueue title="Operator requests" rows={rows} activeStatuses={ACTIVE_OPERATOR_STATUSES}
-    loadError={loadError} onRetry={reload} renderRequest={(request, readOnly) => {
+    tools={tools} loadError={loadError} onRetry={reload} renderRequest={(request, readOnly) => {
       const machine = machines?.find(item => item.id === request.equipment_id);
       const highlighted = highlightedRequest === request.id;
       const fields = [
