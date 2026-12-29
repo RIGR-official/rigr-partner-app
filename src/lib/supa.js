@@ -1,3 +1,4 @@
+import { createReadCoordinator } from './readCoordinator.js';
 // REAL data layer, used when VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set.
 import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, FN } from './config.js';
@@ -12,12 +13,16 @@ const installedClient = isStandalone();
 const legacyStorageKey = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
 const storageKey = legacyStorageKey + (installedClient ? '-installed' : '-browser');
 const authStorage = typeof window !== 'undefined' ? createSessionStorage({ installed: installedClient, storageKey, legacyStorageKey }) : undefined;
+const readCoordinator = createReadCoordinator();
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey,
     storage: authStorage },
 });
 
+sb.auth.onAuthStateChange(() => { readCoordinator.clear(); });
+
 function clearLocalLogin() {
+  readCoordinator.clear();
   let token = null;
   try { token = JSON.parse(authStorage?.getItem(storageKey) || 'null')?.access_token; } catch { /* Local cleanup still works if storage is unavailable. */ }
   authStorage?.removeItem(storageKey);
@@ -39,6 +44,7 @@ function table(name) {
   };
   return {
     async select(opts = {}) {
+      return readCoordinator.run(name, 'select', opts, async () => {
       let q = filt(sb.from(name).select(opts.columns || '*'), opts);
       if (opts.order) q = q.order(opts.order[0], { ascending: opts.order[1] ?? true });
       if (opts.keyset) {
@@ -55,10 +61,19 @@ function table(name) {
       let rows = unwrap(await q);
       if (opts.filter) rows = rows.filter(opts.filter);
       return rows;
+      });
     },
-    async insert(row) { return unwrap(await sb.from(name).insert(row).select()); },
-    async update(patch, opts = {}) { return unwrap(await filt(sb.from(name).update(patch), opts).select()); },
-    async delete(opts = {}) { return unwrap(await filt(sb.from(name).delete(), opts).select()); },
+    async count(opts = {}) {
+      if (opts.filter) return (await table(name).select(opts)).length;
+      return readCoordinator.run(name, 'count', opts, async () => {
+        const {count,error} = await filt(sb.from(name).select('*', {head:true,count:'exact'}),opts);
+        if (error) throw error;
+        return count ?? 0;
+      });
+    },
+    async insert(row, opts = {}) { readCoordinator.invalidate(name); try { return unwrap(await sb.from(name).insert(row).select(opts.returning || '*')); } finally { readCoordinator.invalidate(name); } },
+    async update(patch, opts = {}) { readCoordinator.invalidate(name); try { return unwrap(await filt(sb.from(name).update(patch), opts).select(opts.returning || '*')); } finally { readCoordinator.invalidate(name); } },
+    async delete(opts = {}) { readCoordinator.invalidate(name); try { return unwrap(await filt(sb.from(name).delete(), opts).select(opts.returning || '*')); } finally { readCoordinator.invalidate(name); } },
   };
 }
 
@@ -97,6 +112,7 @@ async function callFn(name, body) {
       : `Request failed (${res.status})`);
     throw Object.assign(new Error(message), { status: res.status, code: json?.code, documentKind: json?.document_kind, attemptsLeft: json?.attempts_left, retryAfter: json?.retry_after || Number(res.headers.get('retry-after')) || undefined });
   }
+  if (res.ok && !['teaser','doc-url','document-verification-mode'].includes(name)) readCoordinator.clear();
   return json;
 }
 
@@ -120,6 +136,7 @@ function ensureChannel(tableName) {
   if (rtChannels.has(tableName)) return;
   const ch = sb.channel(`rt-shared-${tableName}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: tableName }, () => {
+      readCoordinator.invalidate(tableName);
       rtListeners.get(tableName)?.forEach((fn) => fn(tableName));
     })
     .subscribe();
@@ -282,9 +299,12 @@ export const supa = {
   },
   from: table,
   async rpc(name, args) {
-    const { data, error } = await sb.rpc(name, args);
-    if (error) throw Object.assign(new Error(error.message), { code: error.code });
-    return data;
+    readCoordinator.clear();
+    try {
+      const { data, error } = await sb.rpc(name, args);
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      return data;
+    } finally { readCoordinator.clear(); }
   },
   async upload(bucket, path, blob, { upsert = true, minimumBytes = 10240, contentType } = {}) {
     if (!blob || blob.size < minimumBytes) throw new Error(minimumBytes === 1 ? 'Choose a non-empty file.' : 'File must be at least 10 KB.');
@@ -319,7 +339,7 @@ export const supa = {
       for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
         // Postgres Changes does not support filters on delete events.
         channel.on('postgres_changes', { schema: 'public', table, event, ...(event === 'DELETE' ? {} : { filter }) },
-          (payload) => cb(table, payload));
+          (payload) => { readCoordinator.invalidate(table); cb(table, payload); });
       }
       channel.subscribe((status) => {
         if (status !== 'SUBSCRIBED') return;
