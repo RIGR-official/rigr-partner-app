@@ -62,7 +62,7 @@ export default function Admin() {
       <header className="topbar admin-topbar">
         <div className="admin-topbar-left">
           <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
-            <Brand to={null} />
+            <Brand />
             <span className={isSuperAdmin ? 'chip navbar-super-admin' : 'chip admin-role-chip'}>
               {profile.role === 'super_admin' ? 'Super Admin' : 'Admin'}
             </span>

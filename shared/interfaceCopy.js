@@ -1,6 +1,10 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Go to dashboard": "डैशबोर्ड खोलें",
+  "Checking session…": "लॉगिन की जाँच हो रही है…",
+  "Retry session check": "लॉगिन की जाँच फिर करें",
+  "Open your dashboard to view your account and requests.": "अपना खाता और अनुरोध देखने के लिए डैशबोर्ड खोलें।",
   "Request stage not recorded": "अनुरोध का चरण दर्ज नहीं है",
   "Replies": "जवाब",
   "Posts": "पोस्ट",

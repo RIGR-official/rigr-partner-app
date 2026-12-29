@@ -16,7 +16,7 @@ export default function Status() {
   const suspended = profile.status === 'suspended';
   return (
     <main className="wrap nobar stack center" style={{ paddingTop: '3rem' }}>
-      <Brand to={null} onLight />
+      <Brand onLight />
       <h1 className="feature-heading feature-heading--center"><FeatureIcon name={suspended ? 'person' : 'ownership'} />{suspended ? 'Your Account Is On Hold' : 'Documents Under Review'}</h1>
       <p className="muted">{suspended ? 'Please contact RIGR.' : 'Your application is with the admin team. You can sign in and use the site after it is approved.'}</p>
       {suspended && <a className="btn primary" href="https://wa.me/919266767700">Message RIGR on WhatsApp</a>}
