@@ -15,7 +15,12 @@ const out=process.env.RIGR_SCREENSHOT_DIR||fs.mkdtempSync(path.join(os.tmpdir(),
 const browser=await chromium.launch({channel:'msedge',headless:true});
 try {
  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/*',route=>route.request().isNavigationRequest()?route.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>'}):route.abort());
+ await page.route('**/*',route=>{
+  if(route.request().isNavigationRequest())return route.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>'});
+  const asset=new URL(route.request().url()).pathname;
+  if(/^\/(?:icons\/industrial\/[a-z-]+\.webp|fonts\/[a-z0-9-]+\.woff2)$/.test(asset)&&fs.existsSync('public'+asset))return route.fulfill({body:fs.readFileSync('public'+asset),contentType:asset.endsWith('.webp')?'image/webp':'font/woff2'});
+  return route.abort();
+ });
  for(const mode of ['gst','non-gst']) {
   await page.goto('https://review.fixture.invalid/?case='+mode);await page.addStyleTag({content:fs.readFileSync('src/styles.css','utf8')});await page.addScriptTag({content:result.outputFiles[0].text});await page.evaluate(()=>window.lang('en'));
   assert.equal(await page.locator('.registration-review-uploaded').count(),3);

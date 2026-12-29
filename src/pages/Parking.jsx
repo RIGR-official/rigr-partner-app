@@ -57,19 +57,31 @@ export default function Parking({ requestsOnly = false }) {
   const nav = useNavigate();
   const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
   const highlightedRequest = useNotificationHighlight(requestsOnly ? undefined : null);
-  const hasRequestRef = new URLSearchParams(location.search).has('notification_ref');
+  const params = new URLSearchParams(location.search);
+  const linkedId = params.get('notification_ref');
+  const linkedType = /^request_(parking|operator|technician)_/.exec(params.get('notification_kind') || '')?.[1];
+  const [openedRequest, setOpenedRequest] = useState(() => ({ id: linkedId, type: linkedType }));
+  useEffect(() => { if (linkedId) setOpenedRequest({ id: linkedId, type: linkedType }); }, [linkedId, linkedType]);
+  const { id: targetId, type: requestType } = openedRequest;
   useEffect(() => {
-    if (!requestsOnly && hasRequestRef) nav('/app/parking/requests' + location.search + location.hash, { replace: true });
-  }, [requestsOnly, hasRequestRef, nav, location.search, location.hash]);
+    if (!requestsOnly && linkedId) nav('/app/parking/requests' + location.search + location.hash, { replace: true });
+  }, [requestsOnly, linkedId, nav, location.search, location.hash]);
 
   // Rows for all 3 benefits
   const { rows: locs } = useRows('parking_locations', requestsOnly ? {} : { eq: { active: true } });
   const parkingHistory = usePagedRows('parking_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number), parking_location:location_id(name,map_url)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], requestsOnly && !!profile?.id, 'owner_id');
-  const { rows: parkReqs, reload: reloadParking } = parkingHistory;
-  const operatorHistory = usePagedRows('operator_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], !!profile?.id, 'owner_id');
-  const { rows: opReqs, reload: reloadOperators } = operatorHistory;
-  const technicianHistory = usePagedRows('technician_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], !!profile?.id, 'owner_id');
-  const { rows: techReqs, reload: reloadTechnicians } = technicianHistory;
+  const { reload: reloadParking } = parkingHistory;
+  const operatorHistory = usePagedRows('operator_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], requestsOnly && !!profile?.id, 'owner_id');
+  const { reload: reloadOperators } = operatorHistory;
+  const technicianHistory = usePagedRows('technician_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], requestsOnly && !!profile?.id, 'owner_id');
+  const { reload: reloadTechnicians } = technicianHistory;
+  const targetTable = requestType ? requestType + '_requests' : 'parking_requests';
+  const { rows: targetRows, reload: reloadTarget } = useRows(targetTable, { eq: { id: targetId, owner_id: profile?.id } }, [], Boolean(requestsOnly && profile?.id && targetId && requestType));
+  const target = targetRows?.find(request => request.id === targetId && request.owner_id === profile?.id);
+  const withTarget = (history, type) => target && requestType === type && !history?.some(request => request.id === target.id) ? [target, ...(history || [])] : history;
+  const parkReqs = withTarget(parkingHistory.rows, 'parking');
+  const opReqs = withTarget(operatorHistory.rows, 'operator');
+  const techReqs = withTarget(technicianHistory.rows, 'technician');
   const { rows: machines } = useRows('equipment', { eq: { owner_id: profile?.id } });
 
   const loc = (id) => locs?.find((l) => l.id === id);
@@ -83,7 +95,7 @@ export default function Parking({ requestsOnly = false }) {
     try {
       const cancelled = await db.rpc('cancel_benefit_request', { request_kind: kind, request_id: r.id });
       if (cancelled) sendRequestReceipt(kind, 'cancelled', r.id);
-      await reload();
+      await Promise.all([reload(), r.id === targetId && requestType ? reloadTarget() : undefined]);
       setToast(cancelled ? 'Request cancelled.' : 'This request can no longer be cancelled.');
     } catch (error) {
       setToast(error.code === 'PGRST202'

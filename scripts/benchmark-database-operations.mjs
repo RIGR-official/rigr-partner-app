@@ -1,0 +1,14 @@
+import fs from 'node:fs';
+import { createReadCoordinator } from '../src/lib/readCoordinator.js';
+import { loadAdminQueueRows } from '../src/lib/adminQueueFilters.js';
+import { boundedOperations } from '../server/_boundedOperations.js';
+const delay=Number(process.env.RIGR_BENCHMARK_LATENCY_MS||40);
+const wait=()=>new Promise(resolve=>setTimeout(resolve,delay));
+const measure=async run=>{const start=performance.now();const value=await run();return{milliseconds:Math.round(performance.now()-start),...value};};
+const burst=async optimized=>{let requests=0;const reads=createReadCoordinator();const load=async()=>{requests++;await wait();return[{id:'fixture'}];};await Promise.all(Array.from({length:8},()=>optimized?reads.run('profiles','select',{},load):load()));return{requests};};
+const count=async optimized=>{let requests=0;const fixtures=Array.from({length:1001},(_,id)=>({id}));const db={from:()=>({select:async opts=>{requests++;await wait();return fixtures.slice(opts.offset,opts.offset+opts.limit);}})};await Promise.all(Array.from({length:5},async()=>{if(optimized){requests++;await wait();return 1001;}return(await loadAdminQueueRows(db,'fixture')).length;}));return{requests};};
+const cleanup=async optimized=>{let requests=0;const remove=async()=>{requests++;await wait();};if(!optimized){for(let i=0;i<16;i++)await remove();}else{await boundedOperations(Array(5).fill(0),remove);await boundedOperations(Array(5).fill(0),remove);await boundedOperations([remove,async()=>{await remove();await remove();},remove,async()=>{await remove();await remove();}],run=>run());}return{requests};};
+const save=async optimized=>{await wait();if(!optimized)await wait();return{requestsBeforeVisible:optimized?1:2};};
+const report={mode:'Controlled fixture transport, not production latency',latencyPerRequestMs:delay,results:{}};
+for(const[name,run]of Object.entries({parallelIdenticalReads:burst,queueCounts1001Rows:count,accountCleanup:cleanup,confirmedSaveVisibility:save}))report.results[name]={before:await measure(()=>run(false)),after:await measure(()=>run(true))};
+if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report,null,2));

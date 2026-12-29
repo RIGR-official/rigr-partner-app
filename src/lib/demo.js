@@ -133,6 +133,7 @@ function table(name) {
       if (limit) rows = rows.slice(offset, offset + limit);
       return structuredClone(rows);
     },
+    async count(opts = {}) { const {limit,offset,...filters} = opts; return (await table(name).select(filters)).length; },
     async insert(row) {
       const d = load();
       const rows = (Array.isArray(row) ? row : [row]).map((r) => ({ id: uid(), created_at: nowIso(), ...(DEFAULTS[name] || {}), ...r }));

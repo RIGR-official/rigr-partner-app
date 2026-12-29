@@ -14,7 +14,9 @@
     <link rel="preload" href="/fonts/inter-latin-070f0abd.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
-    <div id="root"></div>
+    <style>html,body{margin:0}#rigr-boot{position:fixed;inset:0;z-index:2147483000;background:#1A2B4A;color:#FFFFFF;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:20px;font:14px sans-serif;text-align:center}#rigr-boot img{width:200px;height:auto}#rigr-boot a{color:#FFFFFF}</style>
+    <div id="root"><div id="rigr-boot" role="status"><img src="/rigr-logo-white.svg" width="200" height="76" alt="RIGR" /><span>Loading your workspace...</span><noscript>Enable JavaScript to open RIGR.</noscript></div></div>
+    <script>window.__rigrBootTimer=setTimeout(function(){var boot=document.getElementById('rigr-boot');if(boot){boot.setAttribute('role','alert');boot.querySelector('span').textContent='Could not load RIGR. Check your connection.';var retry=document.createElement('a');retry.href=location.href;retry.textContent='Try again';boot.appendChild(retry);}},30000);</script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
