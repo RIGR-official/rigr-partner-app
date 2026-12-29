@@ -12568,3 +12568,8 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 .owner-review-card > .owner-decision-summary.is-rejected { border-color: #efc6c3; background: #fff3f1; }
 .owner-review-card:has(> .owner-decision-summary) .owner-review-layout { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 768px) { .owner-status-filters { display: flex; } .admin .owner-status-filters .btn { flex: 0 1 auto; min-width: 128px; padding-inline: 1rem; } }
+
+/* Queue artwork occupies the existing icon slot without moving cards or counters. */
+.admin-overview .admin-request-icon { position: relative; overflow: visible; }
+.admin-overview .admin-request-tile.active .admin-request-icon { background: transparent; }
+.admin-overview .admin-request-icon .admin-queue-icon { position: absolute; top: -6px; inset-inline-start: -2px; display: block; width: 32px; height: 32px; max-width: none; object-fit: contain; }

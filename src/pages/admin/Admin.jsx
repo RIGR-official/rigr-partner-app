@@ -269,21 +269,12 @@ function StaffNotificationsBell({ rows, reload, setTab }) {
   );
 }
 
-const QUEUE_ICONS = {
-  owners: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
-  machines: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
-  tech: 'M12 2a4 4 0 0 1 4 4v2H8V6a4 4 0 0 1 4-4zM5 10h14l-1 10H6L5 10z',
-  operator: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
-  parking: 'M5 3h9a5 5 0 0 1 0 10H5zM5 13v8',
-  chat: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7',
-};
+const QUEUE_ICONS = ['owners', 'machines', 'tech', 'operator', 'parking', 'chat'];
 
 function QueueIcon({ name }) {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={QUEUE_ICONS[name] || QUEUE_ICONS.owners} />
-    </svg>
-  );
+  const icon = QUEUE_ICONS.includes(name) ? name : 'owners';
+  return <img className="admin-queue-icon" src={`/icons/admin-queues/${icon}.webp`}
+    width="128" height="128" alt="" aria-hidden="true" decoding="async" />;
 }
 
 function AdminQueueDashboard({ counts, countsError, reloadCounts, setTab, current, View, me, heldQueue, highlightedRequest }) {
