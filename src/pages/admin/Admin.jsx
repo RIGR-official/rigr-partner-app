@@ -8,7 +8,7 @@ import { DEMO } from '../../lib/config.js';
 import { useAuth, useRows } from '../../lib/auth.jsx';
 import { useOtpCooldown } from '../../lib/useOtpCooldown.js';
 import { usePasswordAttemptLimit } from '../../lib/usePasswordAttemptLimit.js';
-import { Brand, DemoFlag, Spinner, TabBar, useConfirm } from '../../components/ui.jsx';
+import { Brand, DemoFlag, Spinner, TabBar } from '../../components/ui.jsx';
 import { evaluateHealth } from '../../../shared/health.js';
 import { ACTIVE_OPERATOR_STATUSES, ACTIVE_TECHNICIAN_STATUSES } from '../../../shared/requestStatuses.js';
 import { Owners, Machines, Technician, Operator, Parking, Chat, Photos, Expert, Orders, Settings, Users, useHeldCommunityContent } from './Queues.jsx';
@@ -36,11 +36,6 @@ export default function Admin() {
   const [tab, setTab] = useState(() => sp.get('tab'));
   const highlightedRequest = useNotificationHighlight();
   useEffect(() => { const t = sp.get('tab'); setTab(t || null); }, [sp]);
-  const [confirm, confirmEl] = useConfirm();
-  const handleOut = async () => {
-    const ok = await confirm('Log out?', 'Are you sure you want to log out of Admin?', 'Log out');
-    if (ok) db.auth.signOut();
-  };
   const enabled = !!session && !!profile && isStaff && !!mfa?.aal2;
   const canReview = enabled && ['admin', 'super_admin', 'moderator'].includes(profile.role);
   const { rows: staffNotifications, reload: reloadStaffNotifications } = useRows(
@@ -64,7 +59,6 @@ export default function Admin() {
   return (
     <div className="admin">
       <DemoFlag />
-      {confirmEl}
       <header className="topbar admin-topbar">
         <div className="admin-topbar-left">
           <div className="row" style={{ gap: '.5rem', alignItems: 'center' }}>
@@ -78,18 +72,6 @@ export default function Admin() {
           {['admin', 'super_admin'].includes(profile.role) && (
             <StaffNotificationsBell rows={staffNotifications || []} reload={reloadStaffNotifications} setTab={setTab} />
           )}
-          <button
-            type="button"
-            className="admin-logout-btn"
-            onClick={handleOut}
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-            <span>Log out</span>
-          </button>
         </div>
       </header>
       <main className={`admin-content ${!tab ? 'admin-dashboard-content' : ''} ${current[0] === 'users' ? 'admin-staff-content' : ''}`}>
