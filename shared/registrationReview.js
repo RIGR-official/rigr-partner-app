@@ -1,3 +1,5 @@
+import { MAX_REGISTRATION_DOCUMENT_MB } from './registrationDocuments.js';
+
 const legacyPair = 'The applicant name differs from the proprietor’s PAN name. The PAN holder name differs from the GST legal name.';
 const legacyTriple = legacyPair + ' The bank account holder name differs from the PAN holder and business names.';
 
@@ -60,7 +62,7 @@ const applicantFollowups = new Set([
 function applicantCorrectionPoint(source) {
  if (/marked as a sample/i.test(source)) return {key:'sample',text:'Upload an actual document; samples aren’t accepted.'};
  if (/^Upload (?:a personal PAN or masked Aadhaar as the personal ID|the applicant[’']s PAN or masked Aadhaar)\.$/i.test(source)) return {key:'wrong_type',text:'Upload the applicant’s PAN or masked Aadhaar.'};
- if (/exceeds 1 MB/i.test(source)) return {key:'file_size',text:'Choose a file up to 1 MB.'};
+ if (/exceeds (?:1|5) MB/i.test(source)) return {key:'file_size',text:`Choose a file up to ${MAX_REGISTRATION_DOCUMENT_MB} MB.`};
  if (/unsupported file format/i.test(source)) return {key:'format',text:'Use PDF, JPG, PNG or WebP.'};
  if (/missing or unrelated pages/i.test(source)) return {key:'pages',text:'Upload all relevant pages in one file.'};
  if (/covered or cut-off/i.test(source)) return {key:'covered',text:'Keep the whole document and required details visible.'};

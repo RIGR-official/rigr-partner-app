@@ -1,5 +1,6 @@
 import { requiresApplicantIdentity } from './applicantIdentity.js';
-export const MAX_REGISTRATION_DOCUMENT_BYTES = 1024 * 1024;
+export const MAX_REGISTRATION_DOCUMENT_MB = 5;
+export const MAX_REGISTRATION_DOCUMENT_BYTES = MAX_REGISTRATION_DOCUMENT_MB * 1024 * 1024;
 
 // The storage key never contains the user-supplied filename. Detect the actual
 // format so unusual names or missing extensions still preview correctly.

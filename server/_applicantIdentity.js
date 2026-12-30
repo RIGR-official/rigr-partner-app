@@ -1,5 +1,6 @@
 import { comparePerson } from './_vendorKycMatching.js';
 import { requiresApplicantIdentity } from '../shared/applicantIdentity.js';
+import { MAX_REGISTRATION_DOCUMENT_MB } from '../shared/registrationDocuments.js';
 const visual = ['unreadable','missing_or_extra_page','covered_fields','visible_tampering','sample_document'];
 export const applicantSchema = () => ({type:'object',additionalProperties:false,
  required:['document_type','readable','holder_name','uncertain_fields','visual_issues','pan','aadhaar_masked'],
@@ -21,7 +22,7 @@ export function normalizeApplicantExtraction(raw,kind) {
 const samePerson=(a,b)=>['exact','different_order','honorific'].includes(comparePerson(a,b));
 export function applicantDocumentReasons(profile,kind,doc) {
  const label='applicant’s PAN or masked Aadhaar';
- if(doc?.visual_issues?.includes('file_too_large'))return ['The '+label+' exceeds 1 MB. Upload a smaller document.'];
+ if(doc?.visual_issues?.includes('file_too_large'))return [`The ${label} exceeds ${MAX_REGISTRATION_DOCUMENT_MB} MB. Upload a smaller document.`];
  if(doc?.visual_issues?.includes('unsupported_file'))return ['The '+label+' has an unsupported file format. Upload PDF, JPG, PNG or WebP.'];
  if(!doc?.readable)return ['The '+label+' could not be read. Upload a clear complete document.'];
  const reasons=[];

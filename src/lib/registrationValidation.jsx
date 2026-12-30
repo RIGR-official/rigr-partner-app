@@ -7,7 +7,7 @@ export function focusRegistrationField(id) {
 export function useRegistrationValidation(values, prefix, options={}) {
  const [attempted,setAttempted]=useState(false);const [custom,setCustom]=useState({});const [touched,setTouched]=useState({});
  const live=registrationFieldErrors(values,options);const errors={};
- const suffix={business_name:prefix==='register'?'business-name':'business',business_type:'business-type',representative_role:'representative-role',representative_name:'representative-name',pan:'pan',gstin:'gstin',mobile:'mobile',email:'email',code:'otp',consent:'consent'};
+ const suffix={business_name:prefix==='register'?'business-name':'business',business_type:'business-type',service_area_scope:'service-area',service_area_states:'service-area-states',representative_role:'representative-role',representative_name:'representative-name',pan:'pan',gstin:'gstin',mobile:'mobile',email:'email',code:'otp',consent:'consent'};
  const value=key=>key==='code'?options.code:key==='consent'?options.consent:values[key];
  for(const key of Object.keys(suffix)) {const override=custom[key];const message=override&&override.value===value(key)?override.message:(attempted||touched[key])?live[key]:null;if(message)errors[key]=message;}
  const id=key=>prefix+'-'+suffix[key];

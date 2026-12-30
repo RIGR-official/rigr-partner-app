@@ -5,6 +5,8 @@ export function registrationFieldErrors(values, { consentRequired=false, consent
  if(!values.business_name?.trim())errors.business_name='Enter your business name.';
  if(!type)errors.business_type='Select your business type.';
  if(values.representative_role!=='principal')errors.representative_role='Select your role in the business.';
+ if(!['india','states'].includes(values.service_area_scope))errors.service_area_scope='Select where your business operates.';
+ else if(values.service_area_scope==='states'&&!values.service_area_states?.length)errors.service_area_states='Select at least one state or union territory.';
  if(!values.representative_name?.trim())errors.representative_name='Enter the applicant’s full name.';
  else if(values.representative_name.trim().length>150)errors.representative_name='Use 150 characters or fewer.';
  if(!validPan(values.pan?.trim()))errors.pan='Enter a valid 10-character PAN.';
