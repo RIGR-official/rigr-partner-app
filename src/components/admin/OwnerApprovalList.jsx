@@ -2,6 +2,7 @@ import OwnerDecisionSummary from './OwnerDecisionSummary.jsx';
 import { t, useLang } from '../../lib/i18n.js';
 import { requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
 import { requiresRepresentativeProof } from '../../../shared/vendorBusinessKyc.js';
+import { ownerServiceAreas } from '../../lib/ownerApplications.js';
 
 const TYPE_LABELS = { proprietor: 'Proprietorship', partnership: 'Partnership', llp: 'LLP', company: 'Company' };
 export function OwnerListIcon({ kind = 'document' }) {
@@ -32,10 +33,12 @@ export default function OwnerApprovalList({ owners, ownerStatus = 'pending', doc
       const loading = documents === null && !documentsError;
       const status = !pending ? statusLabel : loading ? 'Loading documents…' : unknown ? 'Check documents' : missing ? 'Document missing' : 'Pending review';
       const type = t(TYPE_LABELS[owner.business_type] || 'Business type not provided');
+      const serviceAreas = ownerServiceAreas(owner).map(area => t(area)).join(', ');
       const uploaded = [...kinds].filter(kind => ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].includes(kind)).length;
       return <div role="row" key={owner.id} data-notification-ref={owner.id} className={`owner-table-row${highlightedRequest === owner.id ? ' notification-highlight' : ''}`}>
         <div role="cell" className="owner-row-business"><strong data-no-translate>{owner.business_name || t('Business name not provided')}</strong>
           <OwnerDecisionSummary owner={owner} />
+          {serviceAreas && <span className="owner-row-service-area" title={serviceAreas}>{t('Service areas')} · {serviceAreas}</span>}
           <span className="owner-row-mobile-meta" aria-hidden="true"><span data-no-translate>{owner.city || t('City not provided')}</span><span> · {type}</span></span>
         </div>
         <div role="cell" className="owner-row-location" data-no-translate>{owner.city || t('City not provided')}</div>
