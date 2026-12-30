@@ -16,10 +16,10 @@ class LaunchBoundary extends Component {
   componentDidCatch() { this.props.loader.fail(); }
   render() { return this.state.error ? <main role="alert"><h1>Could not open this page</h1><button onClick={() => window.location.reload()}>Reload</button></main> : this.props.children; }
 }
-export function LoaderProvider({ children, store }) {
+export function LoaderProvider({ children, store, disabled = false }) {
   const [loader] = useState(() => store || createAppLoaderStore());
   const phase = useSyncExternalStore(loader.subscribe, loader.getSnapshot, () => 'loading');
-  const visible = phase !== 'idle', overlay = useRef(null), previousFocus = useRef(null);
+  const visible = !disabled && phase !== 'idle', overlay = useRef(null), previousFocus = useRef(null);
   useLayoutEffect(() => {
     clearTimeout(window.__rigrBootTimer);
     delete window.__rigrBootTimer;
@@ -36,8 +36,8 @@ export function LoaderProvider({ children, store }) {
       if (previousFocus.current?.isConnected) previousFocus.current.focus?.({ preventScroll: true });
     };
   }, [visible]);
-  return <LoaderContext.Provider value={loader}>
-    <div className="rigr-app-content" inert={visible} aria-busy={phase === 'loading'}><LaunchBoundary loader={loader}>{children}</LaunchBoundary></div>
+  return <LoaderContext.Provider value={disabled ? idle : loader}>
+    <div className="rigr-app-content" inert={visible} aria-busy={visible && phase === 'loading'}><LaunchBoundary loader={loader}>{children}</LaunchBoundary></div>
     {visible && <div ref={overlay}><RigrAppLoader phase={phase} /></div>}
   </LoaderContext.Provider>;
 }
