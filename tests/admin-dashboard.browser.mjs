@@ -160,7 +160,7 @@ try{
  }
  await open();await row(0).waitFor();await page.evaluate(()=>{fixture.tables.profiles[0].mobile='919266687051';window.emit();});
  await page.getByRole('searchbox',{name:'Search owners'}).fill('+91 92666 87051');await row(0).waitFor();assert.equal(await page.locator('.owner-table-body > [role=row]').count(),1);
- await review(0);await page.locator('.owner-contact-details summary').click();await page.getByText('+91 92666 87051',{exact:true}).waitFor();
+ await review(0);await page.getByText('+91 92666 87051',{exact:true}).waitFor();
  await queue('Parking Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
  await queue('Technician Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
  await queue('Operator Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
