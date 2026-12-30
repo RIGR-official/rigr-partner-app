@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {build} from 'esbuild';import {chromium} from 'playwright-core';
+import {PDFDocument} from 'pdf-lib';
 const bundle=await build({stdin:{loader:'jsx',resolveDir:process.cwd(),contents:`
 import {createRoot} from 'react-dom/client';import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {AuthContext} from './src/lib/authContext.js';import {db} from './src/lib/db.js';import Register from './src/pages/Register.jsx';import {startTranslator,setLang} from './src/lib/i18n.js';import {gstChecksum} from './src/lib/validate.js';
 import {PDFDocument} from 'pdf-lib';
 const params=new URLSearchParams(location.search),type=params.get('type')||'company',gst=params.get('gst')==='true';
 const pan=type==='company'?'AAACR5055K':type==='proprietor'?'AAAPR5055K':'AAAFR5055K',base='07'+pan+'1Z';
-const profile={id:'10000000-0000-0000-0000-000000000001',role:'vendor',status:'draft',business_name:'Example Services',business_type:type,representative_name:'Test Applicant',representative_role:'principal',pan,gstin:gst?base+gstChecksum(base):'',mobile:'919876543210',email:'',alias_id:'alias'};
+const profile={id:'10000000-0000-0000-0000-000000000001',role:'vendor',status:'draft',business_name:'Example Services',business_type:type,service_area_scope:'india',representative_name:'Test Applicant',representative_role:'principal',pan,gstin:gst?base+gstChecksum(base):'',mobile:'919876543210',email:'',alias_id:'alias'};
 const docs=['pan','cheque',gst?'gst':'address'].map((kind,i)=>({id:'20000000-0000-0000-0000-00000000000'+i,kind,path:profile.id+'/'+kind+'.pdf',owner_id:profile.id,original_name:kind+'.pdf'}));
 window.fixture={calls:[],failUpload:false,failConsent:false,rejectNext:false,gstPages:3};window.lang=setLang;
 db.subscribe=()=>()=>{};db.auth={signOut:async()=>{}};
@@ -30,9 +31,17 @@ try{
   await next();await page.locator('[data-document-kind="personal_id"] .registration-field-error').waitFor();await page.waitForFunction(()=>document.activeElement?.closest('[data-document-kind]')?.dataset.documentKind==='personal_id');assert.equal(await page.locator('[data-document-kind="personal_id"] button.registration-upload-action').evaluate(el=>el===document.activeElement),true);
   await page.getByLabel('Upload Applicant’s PAN or masked Aadhaar',{exact:true}).setInputFiles(file('personal-id.pdf'));await page.locator('[data-document-kind="personal_id"] .registration-upload-state').filter({hasText:'Uploaded'}).waitFor();
   if(type==='company'&&gst){
+   const inlineError=page.locator('[data-document-kind="gst"] .registration-gst-note + .registration-field-error[role="alert"]');
+   const shortPdf=await PDFDocument.create();shortPdf.addPage();
+   await page.getByLabel('Replace GST registration certificate',{exact:true}).setInputFiles({name:'short-gst.pdf',mimeType:'application/pdf',buffer:Buffer.from(await shortPdf.save())});
+   await inlineError.waitFor();
+   assert.equal(await inlineError.textContent(),'Upload a GST certificate PDF with at least 3 pages, or add 3 page photos.');
+   assert.equal(await inlineError.evaluate(el=>getComputedStyle(el).color),'rgb(166, 44, 34)');
+   assert.equal(await page.locator('.alert-error.registration-feedback-target').count(),0);
    await page.evaluate(()=>{fixture.gstPages=1;});await next();
-   await page.getByText('Upload a GST certificate PDF with at least 3 pages, or add 3 page photos.',{exact:true}).nth(1).waitFor();
    await page.waitForFunction(()=>document.activeElement?.closest('[data-document-kind]')?.dataset.documentKind==='gst');
+   assert.equal(await inlineError.isVisible(),true);
+   assert.equal(await page.locator('.alert-error.registration-feedback-target').count(),0);
    await page.evaluate(()=>{fixture.gstPages=3;});
   }
   await next();await page.locator('#registration-identity-error').waitFor();await page.waitForFunction(()=>document.activeElement?.id==='registration-identity-consent');assert.equal(await page.locator('#registration-identity-consent').evaluate(el=>el===document.activeElement),true);
