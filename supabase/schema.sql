@@ -2141,7 +2141,7 @@ create index if not exists reports_author_idx on public.reports (author_id);
 reset lock_timeout;
 reset statement_timeout;
 
--- Technician service tracking (20261229170000).
+-- Technician service tracking (20261230140000).
 -- Technician tracking: database-authorized transitions, private conversations,
 -- vendor-confirmed closure, immutable updates, and scoped private attachments.
 begin;

@@ -27,7 +27,7 @@ export async function technicianTrackingDatabase(){
  await db.query("insert into equipment values($1,$2,'live')",[machine,owner]);
  await db.query("insert into technician_requests(id,owner_id,equipment_id,problem_type) values($1,$2,$3,'Hydraulics')",[request,owner,machine]);
  await db.query("insert into technician_requests(id,owner_id,equipment_id,problem_type,status) values($1,$2,$3,'Other','visited')",[id(11),owner,machine]);
- await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261229170000_technician_tracking.sql',import.meta.url),'utf8'));
+ await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261230140000_technician_tracking.sql',import.meta.url),'utf8'));
 
  return {db,id,owner,other,admin,request,machine};
 }

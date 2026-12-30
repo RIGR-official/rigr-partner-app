@@ -13,7 +13,7 @@ test('unresolved work stays active and attachments are validated', () => {
 test('database enforces tracking, permissions, privacy, feedback, attachments and retries', async () => {
  const {db,id,owner,other,admin,request,machine}=await technicianTrackingDatabase();let version=0,seq=100;
  try {
- await db.exec(fs.readFileSync(new URL('../supabase/migrations/20261229170000_technician_tracking.sql',import.meta.url),'utf8')); // Repeat installation safely.
+ await db.exec(fs.readFileSync(new URL('../supabase/migrations/20261230140000_technician_tracking.sql',import.meta.url),'utf8')); // Repeat installation safely.
  const identity=async(who,aal='aal2')=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false),set_config('test.aal',$2,false)",[who||'',aal]);await db.exec('set role authenticated');};
  const action=async(who,kind,data={},expected=version,command=id(seq++))=>{await identity(who);const {rows}=await db.query('select update_technician_request($1,$2,$3,$4::jsonb,$5) as r',[request,expected,kind,JSON.stringify(data),command]);version=rows[0].r.tracking_version;return rows[0].r;};
  const denied=(who,kind,data,pattern)=>assert.rejects(action(who,kind,data),pattern);

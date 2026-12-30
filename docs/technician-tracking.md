@@ -32,7 +32,7 @@ Admin can reschedule a follow-up from On site. Previous windows and work summari
 ## Deployment
 
 1. Review and back up the target database as for a normal schema release.
-2. Apply `supabase/migrations/20261229170000_technician_tracking.sql` in the intended Supabase project. It adds columns, event table/indexes, RPC, private bucket/RLS, Realtime publication and cancellation compatibility. It is repeatable and does not rewrite historical statuses.
+2. Apply `supabase/migrations/20261230140000_technician_tracking.sql` in the intended Supabase project. It adds columns, event table/indexes, RPC, private bucket/RLS, Realtime publication and cancellation compatibility. It is repeatable and does not rewrite historical statuses.
 3. Deploy the backend (`doc-url`) and frontend together with the migration. The migration deliberately revokes legacy direct technician UPDATE permissions: do not leave the old admin technician UI running during the cutover. Use a coordinated release/short maintenance window for that queue.
 4. Keep the existing notification-outbox worker running for phone notifications. No new environment variable or external extraction/verification API is required.
 5. Verify an approved vendor and an admin with MFA can complete the flow. KYC/moderator accounts must remain unable to open technician requests.

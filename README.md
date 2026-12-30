@@ -160,4 +160,4 @@ Saved notifications (read and unread) expire after **7 days**. Supabase pg_cron 
 
 ### Technician tracking
 
-Admin and vendor tracking, request messages, private staff notes, work updates and optional feedback use the database-enforced workflow in [Technician tracking](docs/technician-tracking.md). Apply `supabase/migrations/20261229170000_technician_tracking.sql` with the coordinated backend/frontend release; old direct technician updates are intentionally disabled.
+Admin and vendor tracking, request messages, private staff notes, work updates and optional feedback use the database-enforced workflow in [Technician tracking](docs/technician-tracking.md). Apply `supabase/migrations/20261230140000_technician_tracking.sql` with the coordinated backend/frontend release; old direct technician updates are intentionally disabled.
