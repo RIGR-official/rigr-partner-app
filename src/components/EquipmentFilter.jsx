@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { t, useLang } from '../lib/i18n.js';
 
-export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange, getOptionLabel = option => option, disabled, errorId, action, children }) {
+export default function EquipmentFilter({ id, label, title, allLabel, searchLabel, emptyLabel, options, value, onChange, getOptionLabel = option => option, disabled, errorId, action, multiple = false, children }) {
   useLang();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [selection, setSelection] = useState([]);
   const dialog = useRef(null);
   const trigger = useRef(null);
   const searchInput = useRef(null);
@@ -15,7 +16,16 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
     return `${label} ${t(label)}`.toLocaleLowerCase().includes(query);
   });
   const close = () => { setOpen(false); setSearch(''); };
-  const choose = option => { onChange(option); close(); };
+  const choose = option => {
+    if (multiple) {
+      setSelection(current => current.includes(option) ? current.filter(item => item !== option) : [...current, option]);
+      return;
+    }
+    onChange(option);
+    close();
+  };
+  const selected = option => multiple ? selection.includes(option) : option === value;
+  const summary = multiple ? value.map(option => t(getOptionLabel(option))).join(', ') : value ? t(getOptionLabel(value)) : '';
 
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -71,8 +81,11 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
     <label htmlFor={id}>{t(label)}</label>
     <button ref={trigger} id={id} className="machine-owner-trigger" type="button" aria-haspopup="dialog"
       aria-expanded={open} aria-controls={`${id}-picker`} aria-invalid={errorId ? true : undefined}
-      aria-describedby={errorId} disabled={disabled} onClick={() => setOpen(true)}>
-      <span>{t(value ? getOptionLabel(value) : allLabel || title)}</span>
+      aria-describedby={errorId} disabled={disabled} onClick={() => {
+        if (multiple) setSelection(value);
+        setOpen(true);
+      }}>
+      <span>{summary || t(allLabel || title)}</span>
       <svg className="machine-owner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
     <dialog ref={dialog} id={`${id}-picker`} className="equipment-filter-dialog" aria-labelledby={titleId}
@@ -93,14 +106,18 @@ export default function EquipmentFilter({ id, label, title, allLabel, searchLabe
         <input ref={searchInput} type="search" aria-label={t(searchLabel)} placeholder={t(searchLabel)}
           value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" />
       </div>
-      <div className="equipment-filter-options" role="listbox" aria-label={t(label)}>
-        {(open ? (allLabel ? ['', ...matches] : matches) : []).map(option => <button key={option} type="button" role="option" aria-selected={option === value}
+      <div className="equipment-filter-options" role="listbox" aria-label={t(label)} aria-multiselectable={multiple || undefined}>
+        {(open ? (allLabel && !multiple ? ['', ...matches] : matches) : []).map(option => <button key={option} type="button" role="option" aria-selected={selected(option)}
           className="equipment-filter-option" onClick={() => choose(option)}>
           <span>{t(option ? getOptionLabel(option) : allLabel)}</span>
-          {option === value && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}
+          {selected(option) && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}
         </button>)}
         {!matches.length && <p className="equipment-filter-empty" role="status">{t(emptyLabel)}</p>}
       </div>
+      {multiple && <button type="button" className="btn primary block equipment-filter-apply" onClick={() => {
+        onChange(options.filter(option => selection.includes(option)));
+        close();
+      }}>{t('Apply ({count})').replace('{count}', selection.length)}</button>}
       {action && <button type="button" className="equipment-filter-action" onClick={() => {
         close();
         action.onClick();
