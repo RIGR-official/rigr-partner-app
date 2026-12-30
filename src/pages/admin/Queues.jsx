@@ -396,7 +396,6 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
   const hasGstin = Boolean(String(p.gstin || '').trim());
   const gstError = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
   const mine = docs || [];
-  const businessType = businessKyc[p.business_type];
   const authorityRequired = requiresRepresentativeProof(p.business_type, p.representative_role);
   const required = requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired, p.business_type);
   const kinds = ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].filter(kind => required.includes(kind) || mine.some(doc => doc.kind === kind) || (kind === 'authority' && authorityRequired));
@@ -417,7 +416,6 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
       {imageId && images.some(image => image.id === imageId) && <MachineMediaViewer items={images} initialId={imageId} gallery bucket="owner-docs" galleryTitle="Uploaded document images" onClose={() => setImageId(null)} />}
       <header className="owner-review-identity">
         <div><h2 data-no-translate>{p.business_name || t('Business name not provided')}</h2>
-          <p className="owner-review-business-kind"><span>{t('Business type')}</span><strong>{t(businessType?.label || p.business_type || 'Business type not provided')}</strong></p>
         </div>
         <span className={`owner-status ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-missing' : 'is-pending'}`}>{t(p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending review')}</span>
       </header>

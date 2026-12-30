@@ -12578,7 +12578,7 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 .owner-decision-summary dd { margin: 0; font-weight: var(--font-semibold); color: var(--navy); }
 .owner-decision-summary .owner-rejection-reason { display: grid; gap: .125rem; }
 .owner-rejection-reason dd { color: #a32823; }
-.owner-review-card > .owner-decision-summary { padding: .75rem; margin: 1rem 0; border: 1px solid #c5e3d2; border-radius: 10px; background: #f0faf4; font-size: var(--text-label); }
+.owner-review-card > .owner-decision-summary { padding: .5rem .75rem; margin: 0; border: 1px solid #c5e3d2; border-radius: 10px; background: #f0faf4; font-size: var(--text-label); }
 .owner-review-card > .owner-decision-summary.is-rejected { border-color: #efc6c3; background: #fff3f1; }
 .owner-review-card:has(> .owner-decision-summary) .owner-review-layout { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 768px) { .owner-status-filters { display: flex; } .admin .owner-status-filters .btn { flex: 0 1 auto; min-width: 128px; padding-inline: 1rem; } }
@@ -12615,33 +12615,30 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 
 .admin-queue-selection { margin: 0; color: var(--admin-muted); font-size: var(--text-caption); overflow-wrap: anywhere; }
 
-/* Vendor applications: business classification and applicant data stay visible. */
-.owner-review-business-kind { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .65rem; }
-.owner-review-business-kind > strong { display:inline-flex; max-width:100%; padding:.3rem .6rem; border-radius:8px; background:#eaf1fb; color:var(--navy); font-weight:var(--font-bold); }
-.owner-application-details { display:grid; gap:.875rem; min-width:0; }
-.owner-profile-section,.owner-registration-history { min-width:0; border:1px solid var(--admin-border); border-radius:var(--admin-radius); background:var(--white); padding:.875rem 1rem; }
-.owner-profile-section h3 { display:flex; align-items:center; gap:.5rem; margin:0 0 .5rem; color:var(--navy); font-size:var(--text-subheading); line-height:var(--leading-heading); }
-.owner-profile-values { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem 1.25rem; margin:0; }
-.owner-profile-values > div { display:grid; align-content:start; gap:.25rem; min-width:0; }
-.owner-profile-values dt { color:var(--admin-muted); font-size:var(--text-label); }
-.owner-profile-values dd { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .5rem; min-width:0; margin:0; color:var(--navy); font-size:var(--text-label); overflow-wrap:anywhere; }
-.owner-profile-values .owner-business-type-label { font-weight:var(--font-bold); }
-.owner-profile-values blockquote { flex-basis:100%; margin:.35rem 0 0; font-size:var(--text-label); line-height:1.55; color:var(--admin-muted); }
+/* Vendor application facts: stable label/value rows across review and Staff. */
+.owner-application-details { display:grid; gap:1rem; min-width:0; }
+.owner-profile-section,.owner-registration-history { min-width:0; border:1px solid var(--admin-border); border-radius:14px; background:var(--white); overflow:hidden; }
+.owner-profile-section h3 { display:flex; align-items:center; gap:.625rem; margin:0; padding:.875rem 1rem; background:#edf3fa; color:var(--navy); font-size:1rem; line-height:1.4; font-weight:var(--font-bold); border-bottom:1px solid var(--admin-border); }
+.owner-profile-section h3 > svg { color:#315b86; }
+.owner-profile-values { display:grid; grid-template-columns:minmax(0,1fr); gap:0; margin:0; padding:0 1rem; }
+.owner-profile-values > div { display:grid; grid-template-columns:minmax(0,.9fr) minmax(0,1.2fr); align-items:baseline; gap:.75rem; min-width:0; padding:.75rem 0; border-bottom:1px solid #e7edf4; }
+.owner-profile-values > div:last-child { border-bottom:0; }
+.owner-profile-values dt { color:var(--admin-muted); font-size:.875rem; line-height:1.5; }
+.owner-profile-values dd { display:flex; align-items:center; flex-wrap:wrap; gap:.375rem .5rem; min-width:0; margin:0; color:var(--navy); font-size:.9375rem; line-height:1.5; font-weight:var(--font-medium); overflow-wrap:anywhere; }
+.owner-profile-values .owner-status { font-size:.75rem; padding:.125rem .5rem; font-weight:var(--font-medium); }
+.owner-profile-values .owner-business-type-label { font-weight:var(--font-semibold); }
+.owner-profile-values blockquote { flex-basis:100%; margin:.375rem 0 0; font-size:.875rem; line-height:1.55; color:var(--admin-muted); font-weight:var(--font-regular); }
 .owner-profile-values .linkbtn { min-height:44px; padding:.25rem; }
-.owner-profile-section .owner-format-warning { margin:.6rem 0 0; }
-.owner-registration-history > summary { display:flex; align-items:center; gap:.5rem; min-height:44px; list-style:none; color:var(--navy); font-size:var(--text-label); font-weight:var(--font-semibold); cursor:pointer; }
+.owner-profile-section .owner-format-warning { margin:0; padding:.625rem 1rem; }
+.owner-registration-history > summary { display:flex; align-items:center; gap:.625rem; min-height:48px; padding:.75rem 1rem; list-style:none; color:var(--navy); font-size:.875rem; font-weight:var(--font-semibold); cursor:pointer; }
 .owner-registration-history > summary::-webkit-details-marker { display:none; }
 .owner-registration-history > summary > svg:last-child { margin-inline-start:auto; }
+.owner-registration-history[open] > summary { border-bottom:1px solid var(--admin-border); }
 .owner-registration-history[open] > summary > svg:last-child { transform:rotate(90deg); }
-.owner-registration-history > .owner-profile-values { margin-top:.75rem; }
 .owner-document-filename { color:var(--admin-muted); font-size:var(--text-caption); overflow-wrap:anywhere; }
-@media(min-width:600px) { .owner-profile-values { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media(min-width:1100px) { .owner-application-details { grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); align-items:start; } .owner-application-details > details { grid-column:1 / -1; } .owner-profile-section:first-child .owner-profile-values,.owner-profile-section:nth-child(2) .owner-profile-values { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-
-/* The shared vendor summary fits the narrower Staff detail column. */
+@media(min-width:1000px) { .owner-application-details { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; } .owner-application-details > details { grid-column:1 / -1; } }
 .staff-detail-panel .owner-application-details { grid-template-columns:minmax(0,1fr); }
-.staff-detail-panel .owner-profile-section .owner-profile-values { grid-template-columns:repeat(2,minmax(0,1fr)); }
-@media(max-width:599px) { .staff-detail-panel .owner-profile-section .owner-profile-values { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:359px) { .owner-profile-values { padding:0 .75rem; } .owner-profile-values > div { grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr); gap:.5rem; } }
 
 .staff-document-description { display:grid; gap:.25rem; min-width:0; overflow-wrap:anywhere; }
 
