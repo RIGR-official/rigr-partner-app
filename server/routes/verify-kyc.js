@@ -1,4 +1,5 @@
 import { publicReviewReasons } from '../../shared/registrationReview.js';
+import { MAX_REGISTRATION_DOCUMENT_MB } from '../../shared/registrationDocuments.js';
 import { authed, fail, json, readJson, sbAdmin, throttle } from '../_lib.js';
 import { recheckPendingAddress, submitVendorVerification } from '../_vendorVerification.js';
 
@@ -36,7 +37,7 @@ export async function POST(req) {
 
     const result = await submitVendorVerification(sbAdmin(), profile, null, requestNameReview === true);
     if (result.mode === 'document_checks_unavailable') return fail(503, result.reason || 'Document checks are temporarily unavailable. Your uploads are saved.');
-    if (result.mode === 'invalid_file_size') return fail(400, 'A saved document is missing or exceeds 1 MB.');
+    if (result.mode === 'invalid_file_size') return fail(400, `A saved document is missing or exceeds ${MAX_REGISTRATION_DOCUMENT_MB} MB.`);
     if (result.mode === 'unchanged') return fail(409, requestNameReview
       ? 'We could not reopen this decision. Check your details or contact support for help.'
       : 'This application has no changes since the rejection. Update the affected details or document before submitting.');

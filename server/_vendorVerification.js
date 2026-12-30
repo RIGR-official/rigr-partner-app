@@ -7,7 +7,7 @@ import { kycExtractionEnabled, kycExtractionVersion } from './_kycExtraction.js'
 import { getOrExtractKycDocument } from './_storedKycExtraction.js';
 import { verifyRegistrationGst } from './_gstVerification.js';
 import { businessNameKey, matchesBankBusiness, matchesBankPerson, comparePerson, inspectBankTitle, compareGstAddress, exactNameKey, matchesProprietorBankTitle } from './_vendorKycMatching.js';
-import { requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
+import { MAX_REGISTRATION_DOCUMENT_MB, requiredRegistrationDocuments } from '../shared/registrationDocuments.js';
 import { requiresMultiPageGst, validateGstCertificate } from '../shared/gstCertificate.js';
 import { isSafeStoragePath } from '../shared/storagePaths.js';
 import { businessKyc, checkBusinessKyc, requiresRepresentativeProof } from '../shared/vendorBusinessKyc.js';
@@ -34,7 +34,7 @@ const visualReasons = {
   unreadable: 'is unreadable', missing_or_extra_page: 'has a missing, duplicate or unrelated page',
   covered_fields: 'has covered or cut-off information', visible_tampering: 'has visible signs of alteration',
   sample_document: 'is marked as a sample',
-  file_too_large: 'exceeds 1 MB', unsupported_file: 'has an unsupported or unreadable file format',
+  file_too_large: `exceeds ${MAX_REGISTRATION_DOCUMENT_MB} MB`, unsupported_file: 'has an unsupported or unreadable file format',
 };
 
 export function registrationSnapshot(profile, documents) {
