@@ -12645,7 +12645,6 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 .image-preview-trigger { display:block; width:100%; height:100%; padding:0; border:0; background:transparent; cursor:zoom-in; border-radius:inherit; }
 .image-preview-trigger > img { width:100%; height:100%; object-fit:inherit; }
 .image-preview-trigger:focus-visible { outline:3px solid #315b91; outline-offset:-3px; }
-.equipment-photo-enlarge { position:absolute; left:.65rem; bottom:.65rem; z-index:2; display:grid; place-items:center; width:44px; height:44px; border:1px solid #d4deea; border-radius:50%; color:#192c4d; background:white; cursor:zoom-in; }
 
 .photo .image-preview-trigger > img { object-fit:cover; }
 .equipment-preview-hero .image-preview-trigger > img { display:block; object-fit:contain; }

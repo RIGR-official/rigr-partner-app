@@ -136,8 +136,14 @@ try {
  await page.waitForFunction(()=>document.querySelector('[data-notification-ref="a"] .equipment-photo-count')===null);
  assert.equal(await card('a').locator('.equipment-photo-arrow').count(),0);
  checks.push('Realtime photo removal clamps the active slide safely; resizing preserves the current photo');
- await card('b').getByRole('button',{name:/View machine/}).click();await page.getByRole('heading',{name:'Machine details'}).waitFor();
- checks.push('Photo tap still opens the machine details');
+ assert.equal(await page.locator('.equipment-photo-enlarge').count(),0);
+ await card('b').getByRole('button',{name:/Enlarge image/}).click();
+ const imageDialog=page.getByRole('dialog',{name:'Image preview'});await imageDialog.waitFor();
+ await imageDialog.getByRole('img',{name:'ACE (2025)',exact:true}).waitFor();
+ await imageDialog.getByRole('button',{name:'Zoom in',exact:true}).click();assert.equal(await imageDialog.getByLabel('Zoom level',{exact:true}).innerText(),'125%');
+ await page.keyboard.press('Escape');await imageDialog.waitFor({state:'hidden'});
+ await card('b').getByText('ACE (2025)',{exact:true}).click();await page.getByRole('heading',{name:'Machine details'}).waitFor();
+ checks.push('Photo tap opens the zoomable gallery without an overlay icon; card details still open the machine page');
  await page.evaluate(() => window.showNavigation());
  const addMachine = page.getByRole('link', { name: 'Add machine', exact: true });
  await addMachine.waitFor();

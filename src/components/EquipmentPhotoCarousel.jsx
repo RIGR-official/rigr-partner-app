@@ -51,14 +51,13 @@ export default function EquipmentPhotoCarousel({ photos, name, renderPhoto, onOp
       go(shown + (event.key === 'ArrowRight' ? 1 : -1));
     }}>
       {count ? photos.map((photo, index) => <button type="button" key={photo.id || photo.path} className="equipment-photo-slide"
-        tabIndex={index === shown ? 0 : -1} aria-label={`${t('View machine')} · ${name} · ${index + 1} / ${count}`}
-        onClick={onOpen}>
+        tabIndex={index === shown ? 0 : -1} aria-label={`${t('Enlarge image')} · ${name} · ${index + 1} / ${count}`}
+        onClick={event => { event.stopPropagation(); setEnlarged(index); }}>
         {Math.abs(index - shown) <= 1 ? renderPhoto(photo) : <div className="ph-img" />}
       </button>) : <button type="button" className="equipment-photo-slide" aria-label={`${t('View machine')} · ${name}`} onClick={onOpen}><div className="ph-img" /></button>}
     </div>
     {children}
-    {count > 0 && <button type="button" className="equipment-photo-enlarge" aria-label={t('Enlarge image')} onClick={event => { event.stopPropagation(); setEnlarged(shown); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M7 10h6M10 7v6"/></svg></button>}
-    {enlarged !== null && <ImageViewer items={photos.map(photo => ({ ...photo, alt: name }))} initialIndex={enlarged} resolveUrl={photo => db.url('machine-photos', photo.path)} onClose={() => setEnlarged(null)} />}
+    {enlarged !== null && count > 0 && <ImageViewer items={photos.map(photo => ({ ...photo, alt: name }))} initialIndex={enlarged} resolveUrl={photo => db.url('machine-photos', photo.path)} onClose={() => setEnlarged(null)} />}
     {count > 1 && <>
       <button type="button" className="equipment-photo-arrow is-previous" aria-label={t('Previous photo')} disabled={shown === 0} onClick={() => go(shown - 1)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
