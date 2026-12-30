@@ -12,6 +12,7 @@ import { initInstall } from './lib/install.js';
 import { startTranslator } from './lib/i18n.js';
 import './styles.css';
 import './lib/appLoader.css';
+import './components/RigrExcavatorLoader.css';
 
 initInstall();
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

@@ -16,6 +16,7 @@ import { prepareRegistrationCameraPhoto } from '../lib/registrationCameraPhoto.j
 import { GST_CERTIFICATE_MIN_PAGES, GST_CERTIFICATE_PAGE_ERROR, requiresMultiPageGst, validateGstCertificate } from '../../shared/gstCertificate.js';
 import FeatureIcon from '../components/FeatureIcon.jsx';
 import RegistrationReview from '../components/RegistrationReview.jsx';
+import RigrExcavatorLoader from '../components/RigrExcavatorLoader.jsx';
 import RegistrationCorrections from '../components/RegistrationCorrections.jsx';
 import { readAddressProofType, saveAddressProofType } from '../lib/registrationAddressType.js';
 import { createRegistrationDocumentUpload, MAX_REGISTRATION_DOCUMENT_BYTES, MAX_REGISTRATION_DOCUMENT_MB, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
@@ -447,17 +448,22 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if(missing.length){setDocumentErrors(missing);setStep(2);requestAnimationFrame(()=>focusMissingDocument(missing[0]));return;}
     if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);setStep(2);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}
     if (!confirmedAlias && !initialProfile?.alias_id) { setError('Confirm your community username before submitting.'); setStep(3); return; }
-    setBusy(true); setError(''); onSubmitting(true);
+    setBusy(true); setError(''); onSubmitting(true); setProgress('Saving your application…');
+    let deadlineTimer;
+    const deadline = new Promise((_, reject) => {
+      deadlineTimer = setTimeout(() => reject(new Error('Verification timed out. Your application may still be processing. Check your registration status before trying again.')), 120000);
+    });
+    const waitFor = operation => Promise.race([operation, deadline]);
     let focusSummary = true;
     try {
-      await saveDetails();
-      if(requiresApplicantIdentity(f.business_type)){const accepted=await db.rpc('accept_registration_identity_declaration',{p_version:APPLICANT_DECLARATION_VERSION,p_expected_context:applicantDeclarationContext(f,savedDocuments)});if(accepted!==true)throw new Error('Could not save your self-declaration. Please retry.');}
+      await waitFor(saveDetails());
+      if(requiresApplicantIdentity(f.business_type)){const accepted=await waitFor(db.rpc('accept_registration_identity_declaration',{p_version:APPLICANT_DECLARATION_VERSION,p_expected_context:applicantDeclarationContext(f,savedDocuments)}));if(accepted!==true)throw new Error('Could not save your self-declaration. Please retry.');}
       if (!correction) {
         setProgress('Checking your documents…');
-        const documents = await db.from('kyc_documents').select({ eq: { owner_id: ownerId } });
+        const documents = await waitFor(db.from('kyc_documents').select({ eq: { owner_id: ownerId } }));
         for (let index = 0; index < documents.length; index += 2) {
           const group = documents.slice(index, index + 2);
-          const results = await Promise.all(group.map(startExtraction));
+          const results = await waitFor(Promise.all(group.map(startExtraction)));
           for (const [i, result] of results.entries()) {
             if (result?.ok === false && (group[i].kind !== 'cheque' || result.error.status === 429)) {
               extractionJobs.current.delete(group[i].path);
@@ -468,7 +474,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         }
       }
       setProgress(correction ? 'Sending your application to staff…' : 'Checking your registration…');
-      const result = await db.callFn('verify-kyc', requestNameReview ? { requestNameReview: true } : {});
+      const result = await waitFor(db.callFn('verify-kyc', requestNameReview ? { requestNameReview: true } : {}));
       setRetry(result.exhausted ? { attempts: 4 } : result.retry ? { attempts: 0 } : null);
       if (result.approved || result.pending) {
         nav('/registration-submitted', { replace: true, state: { approved: !!result.approved, pending: !!result.pending, nameReview: result.nameReview } });
@@ -488,7 +494,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         setError(message);
         if (/community name.*available|username.*available/i.test(message)) setStep(3);
       }
-    } finally { setBusy(false); setProgress(''); onSubmitting(false); if (focusSummary) setAttentionVersion(value => value + 1); }
+    } finally { clearTimeout(deadlineTimer); setBusy(false); setProgress(''); onSubmitting(false); if (focusSummary) setAttentionVersion(value => value + 1); }
   };
   const matchingAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
     .slice(0, ALIAS_DISPLAY_LIMIT);
@@ -539,8 +545,9 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   };
   return (
     <div className="reg-page">
-      <header className="topbar"><Brand /></header>
-      <main className="wrap nobar stack">
+      <RigrExcavatorLoader visible={!!progress} message={progress || 'Getting everything ready...'} fullScreen />
+      <header className="topbar" inert={!!progress}><Brand /></header>
+      <main className="wrap nobar stack" inert={!!progress}>
         {step > 1 && <nav className="registration-back-nav" aria-label="Registration navigation"><BackBtn disabled={busy || Object.values(uploading).some(Boolean)} onClick={() => setStep(step - 1)} /></nav>}
         <RegistrationStepper current={step} />
         {notice && !busy && <>{correction ? <RegistrationCorrections ref={correctionSummaryRef} title={notice.title} items={registrationCorrectionItems(current)} onFix={openCorrection} attention={attentionVersion > 0} /> : <div ref={correctionSummaryRef} tabIndex={-1} className="alert-warn registration-feedback-target" role="status"><strong>{notice.title}</strong><p>{notice.text}</p></div>}</>}

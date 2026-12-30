@@ -19,7 +19,6 @@ export default function RegistrationReview({ values, username, documents, hasGst
   </section>
   <section className="registration-review-documents" aria-labelledby="registration-documents-heading"><div className="registration-review-heading"><h2 id="registration-documents-heading"><FeatureIcon name="ownership" compact />{t('Documents')}</h2><button type="button" className="linkbtn" aria-label={t('Review documents')} disabled={busy} onClick={onDocuments}>{t('Review')}</button></div><ul>{kinds.map(kind=>{const attached=documents.some(doc=>doc.kind===kind);return <li key={kind}><ReviewIcon kind={kind==='cheque'?'bank':'document'} /><span>{t(LABELS[kind]||kind)}</span><span className={attached?'registration-review-uploaded':'registration-review-missing'}>{attached&&<ReviewIcon kind="check" />}{t(attached?'Uploaded':'Missing')}</span></li>;})}</ul></section>
   <p className="registration-review-next"><ReviewIcon kind="info" /><span>{t(correction?'A resubmitted application is reviewed by RIGR staff.':'Submit your application to start verification.')}</span></p>
-  {busy&&<div className="register-submit-progress" role="status"><span className="pull-refresh-spinner" aria-hidden="true" />{progress}</div>}
   <div className="registration-review-actions"><button type="button" className="btn primary registration-final-submit" disabled={busy||!canSubmit} onClick={onSubmit}><span>{t(submitLabel)}</span><ReviewIcon kind="arrow" /></button></div>
  </section>;
 }
