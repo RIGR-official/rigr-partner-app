@@ -8,7 +8,7 @@ import { useRegistrationValidation, RegistrationFieldError, focusRegistrationFie
 import { normMobile, validGstin, validPan } from '../lib/validate.js';
 import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
-import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
+import { BackBtn, Brand } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
 import EquipmentFilter from '../components/EquipmentFilter.jsx';
 import { INDIAN_STATES } from '../../shared/indianStates.js';
@@ -112,7 +112,7 @@ export default function Register() {
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
   }, [profile?.status]);
-  if (loading && !registrationInProgress && !submittingApplication) return <div className="wrap"><Spinner /></div>;
+  if (loading && !registrationInProgress && !submittingApplication) return <div className="wrap" role="status">Checking your session...</div>;
   // Keep the form mounted while OTP creates a session and its details are
   // saved. Auth events must not discard the user's form during that step.
   if (!session || registrationInProgress) return <RegistrationStart
@@ -567,7 +567,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
           <h1 className="feature-heading" aria-label="Choose your community username"><FeatureIcon name="person" compact /><span>Choose your community username <span className="required-mark" aria-hidden="true">*</span></span></h1>
           {confirmedAlias ? <div className="alert-ok" role="status">@{confirmedAlias} is confirmed for your account.</div> : <>
             <p className="muted">Reserved for 24 hours. Your confirmed username cannot be changed.</p>
-            {aliasLoading ? <Spinner /> : <div className="alias-list registration-username-grid" role="radiogroup" aria-required="true" tabIndex={-1} aria-invalid={aliasRequired && !alias ? 'true' : undefined} aria-describedby={aliasRequired && !alias ? 'registration-username-error' : undefined} aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" disabled={busy} role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => { setAlias(item); setAliasRequired(false); setError(''); }}><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8" />{alias === item && <path d="m6 10 3 3 5-6" />}</svg><span className="registration-username-value" data-no-translate>@{item}</span></button>)}</div>}
+            {aliasLoading ? <p role="status">Loading usernames...</p> : <div className="alias-list registration-username-grid" role="radiogroup" aria-required="true" tabIndex={-1} aria-invalid={aliasRequired && !alias ? 'true' : undefined} aria-describedby={aliasRequired && !alias ? 'registration-username-error' : undefined} aria-label="Community usernames">{visibleAliases.map((item) => <button key={item} type="button" disabled={busy} role="radio" aria-checked={alias === item} className={`alias-opt ${alias === item ? 'sel' : ''}`} onClick={() => { setAlias(item); setAliasRequired(false); setError(''); }}><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8" />{alias === item && <path d="m6 10 3 3 5-6" />}</svg><span className="registration-username-value" data-no-translate>@{item}</span></button>)}</div>}
             {aliasRequired && !alias && <p id="registration-username-error" className="registration-field-error" role="alert">Choose one username.</p>}
             {!aliasLoading && matchingAliases.length > visibleAliases.length && <button type="button" className="btn small registration-show-usernames" disabled={busy} onClick={() => setAliasVisibleCount(count => Math.min(ALIAS_DISPLAY_LIMIT, count + ALIAS_VISIBLE_BATCH))}>Show more</button>}
             {!aliasLoading && !visibleAliases.length && <p role="status">{'No usernames are available right now. Please retry shortly.'}</p>}
@@ -598,7 +598,7 @@ function ProvisionEmailSignup({ session, refresh }) {
   useEffect(() => { provision(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="auth-card stack">
     <h1>Finishing registration</h1>
-    {busy ? <Spinner /> : error ? <><div className="field-error" role="alert">{error}</div><button className="btn primary block" onClick={provision}>Try again</button></> : <p className="muted">Your account is ready. Loading the remaining registration steps…</p>}
+    {busy ? <p role="status">Finishing registration...</p> : error ? <><div className="field-error" role="alert">{error}</div><button className="btn primary block" onClick={provision}>Try again</button></> : <p className="muted">Your account is ready. Loading the remaining registration steps…</p>}
   </div></main></div>;
 }
 
@@ -706,7 +706,6 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
     setDetails((current) => ({ ...current, mobile: digits.slice(0, 10) }));
   };
   const validPhone = !!normMobile(details.mobile);
-  if (finishingRegistration) return <div className="auth-page"><header className="topbar"><Brand /></header><main className="auth-main"><div className="register-start-flow"><RegistrationStepper current={2} /><section className="auth-card stack register-transition" role="status" aria-live="polite"><span className="pull-refresh-spinner" aria-hidden="true" /><h1>Preparing your document step…</h1><p className="muted">Your account is being set up. This screen will continue as soon as it’s ready.</p></section></div></main></div>;
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><nav className="registration-back-nav registration-signup-back" aria-label="Registration navigation">{busy ? <BackBtn label="Back to login" disabled onClick={() => {}} /> : <BackBtn to="/login" label="Back to login" />}</nav><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={verify} noValidate>
     <h2 className="feature-heading" style={{ margin: 0 }}><FeatureIcon name="business" compact />Business details</h2>
     <div><label htmlFor="register-business-name">Business name <span className="required-mark" aria-hidden="true">*</span></label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} {...validation.input('business_name')} /><RegistrationFieldError validation={validation} name="business_name" /></div>
@@ -894,7 +893,7 @@ function Alias({ profile, refresh, saveAlias, updateLocalProfile, back, next }) 
       <h1>Pick your community name</h1>
       <p className="muted">Other owners see only this name. It cannot be changed later.</p>
       {offers && offers.length === 0 && <div className="alert-warn" role="alert"><strong>More Names Coming.</strong> Your details are saved. Please come back soon.</div>}
-      {!offers ? <Spinner /> : (
+      {!offers ? <p role="status">Loading usernames...</p> : (
         <div className="alias-list" role="radiogroup" aria-label="Community names">
           {offers.slice(0, ALIAS_DISPLAY_LIMIT).map((o, i) => (
             <button key={o.id} type="button" role="radio" aria-checked={sel === o.id} className={`alias-opt ${sel === o.id ? 'sel' : ''} ${i < fresh ? 'new' : ''}`} onClick={() => setSel(o.id)}>

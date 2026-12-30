@@ -4,7 +4,7 @@ if (import.meta.env.DEV) {
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, useLocation } from 'react-router-dom';
 import App from './App.jsx';
 import { LoaderProvider } from './lib/AppLoader.jsx';
 import { AuthProvider } from './lib/auth.jsx';
@@ -18,12 +18,16 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 
+function AuthenticatedApp() {
+  const { pathname } = useLocation();
+  const authPage = /^\/(?:login|register)\/?$/.test(pathname);
+  return <LoaderProvider disabled={authPage}><AuthProvider><App /></AuthProvider></LoaderProvider>;
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <LoaderProvider><AuthProvider>
-        <App />
-      </AuthProvider></LoaderProvider>
+      <AuthenticatedApp />
     </BrowserRouter>
   </StrictMode>,
 );
