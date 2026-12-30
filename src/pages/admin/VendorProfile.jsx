@@ -150,7 +150,7 @@ function ProfileContents({ vendorId, onClose }) {
   const [media, setMedia] = useState(null);
   const owner = request.data?.owner;
   return <div className="vendor-profile-page">
-    <header className="vendor-profile-topbar"><Brand /><button type="button" className="linkbtn" onClick={onClose}>← {t('Back to conversation')}</button></header>
+    <header className="vendor-profile-topbar"><Brand onLight /><button type="button" className="linkbtn" onClick={onClose}>← {t('Back to conversation')}</button></header>
     <main className="vendor-profile-main">
       {request.error ? <RequestError message={request.error} onRetry={request.reload} /> : !owner ? <p role="status">{t('Loading vendor profile…')}</p> : <>
         <header className="vendor-profile-identity"><div className="vendor-profile-monogram" aria-hidden="true">{(owner.business_name || 'V').slice(0, 1).toUpperCase()}</div>
