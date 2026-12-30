@@ -10,13 +10,15 @@ import { useOtpCooldown } from '../lib/useOtpCooldown.js';
 import { t, useLang } from '../lib/i18n.js';
 import { BackBtn, Brand, Spinner } from '../components/ui.jsx';
 import RegistrationDocuments from '../components/RegistrationDocuments.jsx';
+import EquipmentFilter from '../components/EquipmentFilter.jsx';
+import { INDIAN_STATES } from '../../shared/indianStates.js';
 import { prepareRegistrationCameraPhoto } from '../lib/registrationCameraPhoto.js';
 import { GST_CERTIFICATE_MIN_PAGES, GST_CERTIFICATE_PAGE_ERROR, requiresMultiPageGst, validateGstCertificate } from '../../shared/gstCertificate.js';
 import FeatureIcon from '../components/FeatureIcon.jsx';
 import RegistrationReview from '../components/RegistrationReview.jsx';
 import RegistrationCorrections from '../components/RegistrationCorrections.jsx';
 import { readAddressProofType, saveAddressProofType } from '../lib/registrationAddressType.js';
-import { createRegistrationDocumentUpload, MAX_REGISTRATION_DOCUMENT_BYTES, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
+import { createRegistrationDocumentUpload, MAX_REGISTRATION_DOCUMENT_BYTES, MAX_REGISTRATION_DOCUMENT_MB, requiredRegistrationDocuments } from '../../shared/registrationDocuments.js';
 import { businessKyc, checkRegistrationApplicant, requiresRepresentativeProof } from '../../shared/vendorBusinessKyc.js';
 
 import { canRequestNameReview, registrationNotice, registrationCorrectionItems } from '../../shared/registrationReview.js';
@@ -27,7 +29,14 @@ const DOCS = [
 const ALIAS_DISPLAY_LIMIT = 9;
 const ALIAS_VISIBLE_BATCH = 3;
 
-function BusinessKycFields({ values, update, prefix, validation }) {
+function serviceAreaFields({ service_area_scope, service_area_states }) {
+  return {
+    service_area_scope,
+    service_area_states: service_area_scope === 'states' ? service_area_states : [],
+  };
+}
+
+function BusinessKycFields({ values, update, updateServiceAreaStates, prefix, validation }) {
   const type = businessKyc[values.business_type];
   return <>
     <div><label htmlFor={`${prefix}-business-type`}>Business type <span className="required-mark" aria-hidden="true">*</span></label>
@@ -37,22 +46,36 @@ function BusinessKycFields({ values, update, prefix, validation }) {
       </select>
         {validation && <RegistrationFieldError validation={validation} name="business_type" />}
     </div>
-    {type && <>
-      <div><label htmlFor={`${prefix}-representative-role`}>Your role in the business <span className="required-mark" aria-hidden="true">*</span></label>
-        <select id={`${prefix}-representative-role`} {...validation?.input('representative_role')} value={values.representative_role} onChange={update('representative_role')} required>
-          <option value="">Select your role</option>
-          <option value="principal">{type.role}</option>
-        </select>
-        {validation && <RegistrationFieldError validation={validation} name="representative_role" />}
-      </div>
-      <div><label htmlFor={`${prefix}-representative-name`}>Applicant’s full name <span className="required-mark" aria-hidden="true">*</span></label>
+    {type && <div><label htmlFor={`${prefix}-representative-role`}>Your role in the business <span className="required-mark" aria-hidden="true">*</span></label>
+      <select id={`${prefix}-representative-role`} {...validation?.input('representative_role')} value={values.representative_role} onChange={update('representative_role')} required>
+        <option value="">Select your role</option>
+        <option value="principal">{type.role}</option>
+      </select>
+      {validation && <RegistrationFieldError validation={validation} name="representative_role" />}
+    </div>}
+    <div className="registration-service-area">
+      <label htmlFor={validation.id('service_area_scope')}>{t('Where do you operate?')} <span className="required-mark" aria-hidden="true">*</span></label>
+      <select id={validation.id('service_area_scope')} {...validation.input('service_area_scope')} value={values.service_area_scope} onChange={update('service_area_scope')}>
+        <option value="" disabled>{t('Select service area')}</option>
+        <option value="india">{t('Across India')}</option>
+        <option value="states">{t('Selected states and union territories')}</option>
+      </select>
+      <RegistrationFieldError validation={validation} name="service_area_scope" />
+      {values.service_area_scope === 'states' && <div className="registration-service-area-picker">
+        <EquipmentFilter id={validation.id('service_area_states')} label="States and union territories" title="Select states and union territories"
+          searchLabel="Search states" emptyLabel="No matching states or union territories." options={INDIAN_STATES}
+          value={values.service_area_states} onChange={updateServiceAreaStates} multiple
+          errorId={validation.errors.service_area_states ? validation.id('service_area_states') + '-error' : undefined} />
+        <RegistrationFieldError validation={validation} name="service_area_states" />
+      </div>}
+    </div>
+    {type && <div><label htmlFor={`${prefix}-representative-name`}>Applicant’s full name <span className="required-mark" aria-hidden="true">*</span></label>
         <input id={`${prefix}-representative-name`} {...validation?.input('representative_name')} autoComplete="name" maxLength={150} value={values.representative_name} onChange={update('representative_name')} required />
         {validation && <RegistrationFieldError validation={validation} name="representative_name" />}
         <p className="hint">{values.business_type === 'proprietor' && values.representative_role === 'principal'
           ? 'Enter your full name as printed on your PAN card.'
-          : 'Enter your own name. Provide the ' + type.panLabel + ' for this business.'}</p>
-      </div>
-    </>}
+          : 'Enter your own name.'}</p>
+      </div>}
   </>;
 }
 
@@ -154,6 +177,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [f, setF] = useState(() => ({
     business_name: initialProfile?.business_name || '', pan: initialProfile?.pan || '', gstin: initialProfile?.gstin || '',
     business_type: initialProfile?.business_type || '', representative_name: initialProfile?.representative_name || '',
+    service_area_scope: initialProfile?.service_area_scope || '', service_area_states: initialProfile?.service_area_states || [],
     representative_role: initialProfile?.representative_role === 'principal' ? 'principal' : '',
     mobile: normMobile(initialProfile?.contact_mobile || initialProfile?.mobile)?.slice(2) || '',
     email: initialProfile?.email || '',
@@ -171,7 +195,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const [addressProofType, setAddressProofType] = useState(() => readAddressProofType(addressOwnerId));
   useEffect(() => { setAddressProofType(readAddressProofType(addressOwnerId)); }, [addressOwnerId]);
   const changeAddressProofType = value => { saveAddressProofType(addressOwnerId, value); setAddressProofType(value); };
-  const [wantsGstCertificate, setWantsGstCertificate] = useState(false);
+  const [wantsGstCertificate, setWantsGstCertificate] = useState(null);
+  const [gstError, setGstError] = useState('');
   const [uploading, setUploading] = useState({});
   const uploadsInProgress = useRef(new Set());
   const checkedGstPaths = useRef(new Set());
@@ -218,7 +243,13 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if (!ownerId) return;
     let active = true;
     db.from('kyc_documents').select({ eq: { owner_id: ownerId }, order: ['created_at', false] })
-      .then(docs => { if (active) setSavedDocuments(docs); })
+      .then(docs => {
+        if (!active) return;
+        setSavedDocuments(docs);
+        if (docs.some(doc => doc.kind === 'address') && !docs.some(doc => doc.kind === 'gst')) {
+          setWantsGstCertificate(current => current ?? false);
+        }
+      })
       .catch(() => { if (active) setError('Could not load your saved documents. Refresh before replacing them.'); });
     return () => { active = false; };
   }, [ownerId]);
@@ -302,6 +333,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   const saveDetails = () => updateProfileChecked(ownerId, {
     business_name: f.business_name.trim(), pan: f.pan.trim().toUpperCase(), gstin: f.gstin.replace(/\s/g, '').toUpperCase(),
     business_type: f.business_type, representative_name: f.representative_name.trim(), representative_role: f.representative_role,
+    ...serviceAreaFields(f),
     email: f.email.trim().toLowerCase() || null, mobile: normMobile(f.mobile), contact_mobile: normMobile(f.mobile), digest_opt_in: f.digest_opt_in,
   });
   const startExtraction = doc => {
@@ -321,10 +353,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
   };
   const uploadDocuments = async (kind, selected, fromCamera, { combineGstPhotos = false } = {}) => {
     if (!ownerId || uploadsInProgress.current.has(kind)) return;
+    const multiPageGst = kind === 'gst' && requiresMultiPageGst(f.business_type);
+    if (multiPageGst) setGstError('');
     uploadsInProgress.current.add(kind);
     setUploading(current => ({ ...current, [kind]: true }));
     try {
-      const multiPageGst = kind === 'gst' && requiresMultiPageGst(f.business_type);
       if (multiPageGst && combineGstPhotos) {
         if (selected.length !== GST_CERTIFICATE_MIN_PAGES) throw new Error(GST_CERTIFICATE_PAGE_ERROR);
         const { combineGstCertificatePhotos } = await import('../lib/gstCertificatePhotos.js');
@@ -334,7 +367,9 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       const existing = await db.from('kyc_documents').select({ eq: { owner_id: ownerId, kind }, order: ['created_at', false] });
       for (const [index, original] of selected.entries()) {
         const file = fromCamera ? await prepareRegistrationCameraPhoto(original, MAX_REGISTRATION_DOCUMENT_BYTES) : original;
-        if (file.size > MAX_REGISTRATION_DOCUMENT_BYTES) throw new Error('File size must be between 1 byte and 1 MB.');
+        if (!file.size || file.size > MAX_REGISTRATION_DOCUMENT_BYTES) {
+          throw new Error(`File size must be between 1 byte and ${MAX_REGISTRATION_DOCUMENT_MB} MB.`);
+        }
         if (multiPageGst) await validateGstCertificate(file);
         const upload = await createRegistrationDocumentUpload(ownerId, kind, file);
         const path = await db.upload('owner-docs', upload.path, file, { upsert: false, minimumBytes: 1, contentType: upload.contentType });
@@ -351,7 +386,11 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       await Promise.all(obsolete.map(doc => db.from('kyc_documents').delete({ eq: { id: doc.id, owner_id: ownerId } })));
       if (obsolete.length) setSavedDocuments(current => current.filter(doc => !obsolete.some(old => old.id === doc.id)));
       return true;
-    } catch (err) { setError(t(err.message || 'Could not save the document upload.')); }
+    } catch (err) {
+      const message = t(err.message || 'Could not save the document upload.');
+      if (multiPageGst) setGstError(message);
+      else setError(message);
+    }
     finally {
       uploadsInProgress.current.delete(kind);
       setUploading(current => ({ ...current, [kind]: false }));
@@ -364,6 +403,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     try {
       await db.from('kyc_documents').delete({ eq: { owner_id: ownerId, kind: 'gst' } });
       setSavedDocuments(current => current.filter(doc => doc.kind !== 'gst'));
+      setGstError('');
       setWantsGstCertificate(false);
     } catch (err) { setError(err.message || 'Could not remove the GST certificate.'); }
     finally {
@@ -389,6 +429,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     setBusy(true);
     try {
       await saveDetails();
+      setGstError('');
       setStep(2);
     } catch (err) { setError(err.message || 'Could not save your business details.'); }
     finally { setBusy(false); }
@@ -401,6 +442,7 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
     if(requiresApplicantIdentity(f.business_type)&&!identityAccepted){setIdentityError(true);setStep(2);requestAnimationFrame(()=>focusRegistrationField('registration-identity-consent'));return;}
     if (!confirmedAlias && !initialProfile?.alias_id) { setError('Confirm your community username before submitting.'); setStep(3); return; }
     setBusy(true); setError(''); onSubmitting(true);
+    let focusSummary = true;
     try {
       await saveDetails();
       if(requiresApplicantIdentity(f.business_type)){const accepted=await db.rpc('accept_registration_identity_declaration',{p_version:APPLICANT_DECLARATION_VERSION,p_expected_context:applicantDeclarationContext(f,savedDocuments)});if(accepted!==true)throw new Error('Could not save your self-declaration. Please retry.');}
@@ -431,24 +473,28 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
       }
     } catch (err) {
       const message = err.message || 'Could not submit your application. Please try again.';
-      setError(message);
-      if (/community name.*available|username.*available/i.test(message)) setStep(3);
       if (err.code === 'GST_CERTIFICATE_PAGES' || message === GST_CERTIFICATE_PAGE_ERROR) {
+        focusSummary = false;
+        setGstError(t(message));
         setStep(2);
         requestAnimationFrame(() => focusMissingDocument('gst'));
+      } else {
+        setError(message);
+        if (/community name.*available|username.*available/i.test(message)) setStep(3);
       }
-    } finally { setBusy(false); setProgress(''); onSubmitting(false); setAttentionVersion(value => value + 1); }
+    } finally { setBusy(false); setProgress(''); onSubmitting(false); if (focusSummary) setAttentionVersion(value => value + 1); }
   };
   const matchingAliases = (confirmedAlias ? [confirmedAlias] : aliasOffers.map((item) => item.alias))
     .slice(0, ALIAS_DISPLAY_LIMIT);
   const visibleAliases = matchingAliases.slice(0, aliasVisibleCount);
   const hasFile = kind => savedDocuments.some(doc => doc.kind === kind);
-  const hasGst = Boolean(f.gstin.trim() || hasFile('gst') || wantsGstCertificate);
+  const hasGst = Boolean(f.gstin.trim() || hasFile('gst') || (wantsGstCertificate ?? true));
   const toggleGst = () => {
     setError('');
     if (f.gstin.trim()) { setError('To continue without GST, clear the GSTIN in Business details.'); return; }
     if (hasFile('gst')) { setError('To continue without GST, remove the uploaded GST certificate.'); return; }
-    setWantsGstCertificate(current => !current);
+    setGstError('');
+    setWantsGstCertificate(!hasGst);
   };
   const businessType = businessKyc[f.business_type];
   const authorityRequired = requiresRepresentativeProof(f.business_type, f.representative_role);
@@ -471,11 +517,12 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         await validateGstCertificate(await response.blob());
         checkedGstPaths.current.add(certificate.path);
       } catch (error) {
-        setError(t(error.message));
+        setGstError(t(error.message));
         requestAnimationFrame(() => focusMissingDocument('gst'));
         return;
       } finally { setBusy(false); }
     }
+    setGstError('');
     if (requiresApplicantIdentity(f.business_type) && !identityAccepted) {
       setIdentityError(true);
       requestAnimationFrame(() => focusRegistrationField('registration-identity-consent'));
@@ -495,7 +542,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 1 && <form className="reg-card stack page-slide" onSubmit={nextFromBusiness} noValidate>
           <h1 className="feature-heading"><FeatureIcon name="business" compact />Business and account details</h1>
           <div><label htmlFor="local-reg-business">Business name <span className="required-mark" aria-hidden="true">*</span></label><input id="local-reg-business" autoComplete="organization" value={f.business_name} onChange={setField('business_name')} {...validation.input('business_name')} /><RegistrationFieldError validation={validation} name="business_name" /></div>
-          <BusinessKycFields values={f} update={setField} prefix="local-reg" validation={validation} />
+          <BusinessKycFields values={f} update={setField} prefix="local-reg" validation={validation}
+            updateServiceAreaStates={states => setF(current => ({ ...current, service_area_states: states }))} />
           <div className="grid2"><div><label htmlFor="local-reg-pan">{businessType?.panLabel || 'PAN'} <span className="required-mark" aria-hidden="true">*</span></label><input id="local-reg-pan" autoCapitalize="characters" maxLength={10} value={f.pan} onChange={setField('pan')} {...validation.input('pan')} /><RegistrationFieldError validation={validation} name="pan" /></div><div><label htmlFor="local-reg-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="local-reg-gstin" autoCapitalize="characters" maxLength={15} value={f.gstin} onChange={setField('gstin')} {...validation.input('gstin')} /><RegistrationFieldError validation={validation} name="gstin" /></div></div>
           <div className="registration-contact-field"><label htmlFor="local-reg-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input {...validation.input('mobile')} id="local-reg-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98XXXXXXXX" value={f.mobile} onChange={setField('mobile')} required /></div><RegistrationFieldError validation={validation} name="mobile" /></div>
           <div className="registration-contact-field"><label htmlFor="local-reg-email">Email address <span className="muted small">(optional)</span></label><input id="local-reg-email" type="email" autoComplete="email" value={f.email} onChange={setField('email')} {...validation.input('email')} /><RegistrationFieldError validation={validation} name="email" /></div>
@@ -506,7 +554,8 @@ function LocalVendorRegistration({ initialSession, initialProfile, initialAlias,
         {step === 2 && (
           <section className="reg-card stack page-slide">
             <h1 className="feature-heading"><FeatureIcon name="ownership" compact />Business Documents</h1>
-            <RegistrationDocuments highlightedKind={highlightedDocument} businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} onError={setError}
+            <RegistrationDocuments highlightedKind={highlightedDocument} businessType={f.business_type} identityAccepted={identityAccepted} onIdentityAcceptedChange={setIdentityAccepted} identityError={identityError} missingKinds={documentErrors.filter(kind=>!hasFile(kind))} addressType={addressProofType} onAddressTypeChange={changeAddressProofType} checks={checks} savedDocuments={savedDocuments} hasGst={hasGst} onToggleGst={toggleGst} gstError={gstError}
+              onError={setError} onGstError={setGstError}
               authorityProof={authorityRequired ? businessType?.proof : undefined}
               onRemoveGst={!f.gstin.trim() ? removeGstCertificate : undefined}
               onChoose={uploadDocuments} uploading={uploading} maximumBytes={MAX_REGISTRATION_DOCUMENT_BYTES} />
@@ -555,7 +604,7 @@ function ProvisionEmailSignup({ session, refresh }) {
 
 function RegistrationStart({ refresh, onFinishing, onComplete }) {
   const [details, setDetails] = useState({ business_name: '', pan: '', gstin: '', mobile: '', email: '',
-    business_type: '', representative_name: '', representative_role: '' });
+    business_type: '', representative_name: '', representative_role: '', service_area_scope: '', service_area_states: [] });
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [verifiedId, setVerifiedId] = useState('');
@@ -607,6 +656,7 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
       const savedProfile = await updateProfileChecked(id, {
         business_name: details.business_name.trim(), pan: details.pan.trim().toUpperCase(),
         business_type: details.business_type, representative_role: details.representative_role, representative_name: details.representative_name.trim(),
+        ...serviceAreaFields(details),
         gstin: details.gstin.trim().toUpperCase(), email: email || null, digest_opt_in: true,
         registration_consent_at: new Date().toISOString(),
       }, { eq: { id } });
@@ -660,7 +710,8 @@ function RegistrationStart({ refresh, onFinishing, onComplete }) {
   return <div className="auth-page"><header className="topbar"><Brand /></header><section className="auth-banner"><div className="auth-banner-inner"><h1>Vendor registration</h1><span className="auth-wa-pill">Business details and account setup</span></div></section><main className="auth-main"><div className="register-start-flow"><nav className="registration-back-nav registration-signup-back" aria-label="Registration navigation">{busy ? <BackBtn label="Back to login" disabled onClick={() => {}} /> : <BackBtn to="/login" label="Back to login" />}</nav><RegistrationStepper current={1} /><form className="auth-card stack register-start-card" onSubmit={verify} noValidate>
     <h2 className="feature-heading" style={{ margin: 0 }}><FeatureIcon name="business" compact />Business details</h2>
     <div><label htmlFor="register-business-name">Business name <span className="required-mark" aria-hidden="true">*</span></label><input id="register-business-name" autoComplete="organization" required value={details.business_name} onChange={updateDetail('business_name')} {...validation.input('business_name')} /><RegistrationFieldError validation={validation} name="business_name" /></div>
-    <BusinessKycFields values={details} update={updateDetail} prefix="register" validation={validation} />
+    <BusinessKycFields values={details} update={updateDetail} prefix="register" validation={validation}
+      updateServiceAreaStates={states => setDetails(current => ({ ...current, service_area_states: states }))} />
     <div className="grid2"><div><label htmlFor="register-pan">{businessKyc[details.business_type]?.panLabel || 'PAN'} <span className="required-mark" aria-hidden="true">*</span></label><input id="register-pan" autoCapitalize="characters" maxLength={10} value={details.pan} onChange={updateDetail('pan')} {...validation.input('pan')} /><RegistrationFieldError validation={validation} name="pan" /></div><div><label htmlFor="register-gstin">GSTIN <span className="muted small">(optional)</span></label><input id="register-gstin" autoCapitalize="characters" maxLength={15} value={details.gstin} onChange={updateDetail('gstin')} {...validation.input('gstin')} /><RegistrationFieldError validation={validation} name="gstin" /></div></div>
     <div><label htmlFor="register-mobile">Mobile number <span className="required-mark">*</span></label><div className="auth-phone-wrap"><span className="auth-cc">+91</span><input {...validation.input('mobile')} id="register-mobile" type="tel" inputMode="numeric" autoComplete="tel" placeholder="98XXXXXXXX" value={details.mobile} readOnly={!!verifiedId} onChange={updateMobile} required /><button type="button" className="register-send-otp" disabled={busy || !!verifiedId || wait > 0} onClick={send}>{verifiedId ? 'Verified' : wait > 0 ? `Wait ${wait}s` : sent ? 'Resend OTP' : 'Send OTP'}</button></div><RegistrationFieldError validation={validation} name="mobile" /><p className="hint">Required. Verify with WhatsApp OTP.</p></div>
     {sent && <div><label htmlFor="register-otp">WhatsApp OTP <span className="required-mark" aria-hidden="true">*</span></label><div className="registration-otp-row"><input {...validation.input('code')} id="register-otp" className="auth-otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={code} disabled={busy || !!verifiedId} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} /><button type="button" className={`btn primary ${verifiedId ? 'registration-otp-verified' : ''}`} disabled={busy || !!verifiedId} onClick={verifyMobile}>{verifiedId ? '✓ Verified' : busy ? 'Verifying…' : 'Verify OTP'}</button></div><RegistrationFieldError validation={validation} name="code" /></div>}
