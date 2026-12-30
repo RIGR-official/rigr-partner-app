@@ -51,7 +51,7 @@ const bundle = await build({
     createRoot(document.getElementById('root')).render(<AuthContext.Provider value={{
       session:{user:{id:actor}},profile:{id:actor,role,status:'approved',alias_id:actor},loading:false,isStaff:true,
       isAdmin:role==='admin'||role==='super_admin',isSuperAdmin:role==='super_admin',mfa:{aal2:true},refresh:async()=>{}
-    }}><MemoryRouter initialEntries={['/app/community/delhi-ncr/t/thread']}><App/></MemoryRouter></AuthContext.Provider>);
+    }}><MemoryRouter initialEntries={[new URLSearchParams(location.search).get('path')||'/app/community/delhi-ncr/t/thread']}><App/></MemoryRouter></AuthContext.Provider>);
     startTranslator();
   ` },
   bundle: true, write: false, format: 'iife', jsx: 'automatic',
@@ -74,12 +74,13 @@ try {
     }
     return route.abort();
   });
-  const open = async (role = 'admin') => {
-    await page.goto('https://profile.fixture.invalid/?role=' + role);
+  const open = async (role = 'admin', direct = false) => {
+    await page.goto('https://profile.fixture.invalid/?' + new URLSearchParams({ role, ...(direct ? { path: '/admin/vendors/00000000-0000-4000-8000-000000000002' } : {}) }));
     await page.addStyleTag({ path: 'src/styles.css' });
     await page.addStyleTag({ path: 'src/components/admin/VendorProfile.css' });
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
-    try { await page.getByText('Machine loses pressure after an hour.', { exact: true }).waitFor({timeout:8000}); } catch(error) { console.log(JSON.stringify({body:await page.locator('body').innerText(),errors}));throw error; }
+    if (direct) await page.getByRole('heading', { name: 'Sharma Earthmoving', exact: true }).waitFor();
+    else try { await page.getByText('Machine loses pressure after an hour.', { exact: true }).waitFor({timeout:8000}); } catch(error) { console.log(JSON.stringify({body:await page.locator('body').innerText(),errors}));throw error; }
   };
   await open();
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Draft reply preserved');
@@ -88,6 +89,9 @@ try {
   await dialog.getByRole('heading', { name: 'Sharma Earthmoving', exact: true }).waitFor();
   assert.equal(await dialog.getByRole('link', { name: 'Call', exact: true }).getAttribute('href'), 'tel:+919876543211');
   assert.match(await dialog.getByRole('link', { name: 'WhatsApp', exact: true }).getAttribute('href'), /^https:\/\/wa.me\/919876543211\?text=/);
+  await dialog.getByRole('combobox', { name: 'Contact number', exact: true }).selectOption('919876543210');
+  assert.equal(await dialog.getByRole('link', { name: 'Call', exact: true }).getAttribute('href'), 'tel:+919876543210');
+  await dialog.getByRole('combobox', { name: 'Contact number', exact: true }).selectOption('919876543211');
   for (const width of [320, 390, 768, 1440]) for (const language of ['en', 'hi']) {
     await page.setViewportSize({ width, height: 1000 });
     await page.evaluate(value => lang(value), language);
@@ -123,6 +127,9 @@ try {
   await open('vendor');
   assert.equal(await page.getByRole('link', { name: /View vendor profile/ }).count(), 0);
   assert.equal(await page.evaluate(() => fixture.calls.some(call => call.name === 'admin-vendor-profile')), false);
+  await open('super_admin', true);
+  assert.equal(await page.locator('.vendor-profile-dialog').count(), 0);
+  assert.equal(await page.getByRole('link', { name: 'Call', exact: true }).getAttribute('href'), 'tel:+919876543211');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ passed: true, screenshots, coverage: ['Actual Community author-to-profile route', 'Call and WhatsApp numbers', 'Draft retained on return', 'Inventory pagination and state filters', 'Scoped machine details and registration uploads', 'Partial failure retains contacts', 'English/Hindi at four widths', 'Vendors see no private profile links'] }));
 } finally { await browser.close(); }
