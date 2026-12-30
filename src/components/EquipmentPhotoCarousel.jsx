@@ -1,9 +1,12 @@
+import ImageViewer from './ImageViewer.jsx';
+import { db } from '../lib/db.js';
 import { useEffect, useRef, useState } from 'react';
 import { t, useLang } from '../lib/i18n.js';
 
 export default function EquipmentPhotoCarousel({ photos, name, renderPhoto, onOpen, children }) {
   useLang();
   const [active, setActive] = useState(0);
+  const [enlarged, setEnlarged] = useState(null);
   const track = useRef(null);
   const activeIndex = useRef(0);
   const activePath = useRef(null);
@@ -54,6 +57,8 @@ export default function EquipmentPhotoCarousel({ photos, name, renderPhoto, onOp
       </button>) : <button type="button" className="equipment-photo-slide" aria-label={`${t('View machine')} · ${name}`} onClick={onOpen}><div className="ph-img" /></button>}
     </div>
     {children}
+    {count > 0 && <button type="button" className="equipment-photo-enlarge" aria-label={t('Enlarge image')} onClick={event => { event.stopPropagation(); setEnlarged(shown); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M7 10h6M10 7v6"/></svg></button>}
+    {enlarged !== null && <ImageViewer items={photos.map(photo => ({ ...photo, alt: name }))} initialIndex={enlarged} resolveUrl={photo => db.url('machine-photos', photo.path)} onClose={() => setEnlarged(null)} />}
     {count > 1 && <>
       <button type="button" className="equipment-photo-arrow is-previous" aria-label={t('Previous photo')} disabled={shown === 0} onClick={() => go(shown - 1)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>

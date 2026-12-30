@@ -1,3 +1,4 @@
+import { ImagePreview } from '../components/ImageViewer.jsx';
 import { formatPhoneNumber } from '../lib/phoneDisplay.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -75,7 +76,11 @@ function useUrl(bucket, path) {
   useEffect(() => { let on = true; if (path) db.url(bucket, path).then((x) => on && setU(x)).catch(() => {}); return () => { on = false; }; }, [bucket, path]);
   return u;
 }
-function Thumb({ path, alt = '' }) { const u = useUrl('machine-photos', path); return u ? <img src={u} alt={alt} loading="lazy" /> : <div className="ph-img" />; }
+function Thumb({ path, alt = '', zoom = true }) {
+  const u = useUrl('machine-photos', path);
+  const image = u ? <img src={u} alt={alt} loading="lazy" /> : <div className="ph-img" />;
+  return u && zoom ? <ImagePreview src={u} alt={alt}>{image}</ImagePreview> : image;
+}
 
 function MachineOwnerDetails({ ownerId }) {
   const { rows, error } = useRows('profiles', {
@@ -291,7 +296,7 @@ export default function EquipmentList() {
                       onClick={() => setFullPhoto(p.path)}
                       style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
                     >
-                      <Thumb path={p.path} alt={preview.make_model} />
+                      <Thumb path={p.path} alt={preview.make_model} zoom={false} />
                     </button>
                   );
                 })}
@@ -460,7 +465,7 @@ export default function EquipmentList() {
                       onClick={() => setFullPhoto(p.path)}
                       style={{ width: 76, height: 58, flexShrink: 0, borderRadius: 10, overflow: 'hidden', border: active ? '2px solid #f97316' : '1px solid #e2e8f0', padding: 0, cursor: 'pointer', background: '#f8fafc' }}
                     >
-                      <Thumb path={p.path} alt={preview.make_model} />
+                      <Thumb path={p.path} alt={preview.make_model} zoom={false} />
                     </button>
                   );
                 })}
@@ -526,7 +531,7 @@ export default function EquipmentList() {
             {highlightedMachine === m.id && <span className="notification-highlight-label">New update</span>}
             <div className="eq-card-photo">
               <EquipmentPhotoCarousel photos={ph} name={m.make_model || m.type || t('Machine')}
-                renderPhoto={photo => <Thumb path={photo.path} alt={m.make_model} />}
+                renderPhoto={photo => <Thumb path={photo.path} alt={m.make_model} zoom={false} />}
                 onOpen={() => nav(`/app/equipment/${m.id}`)}>
                 <span className="eq-thumb-status">
                   <Chip kind={m.disabled_by_admin ? 'bad' : !isAvail ? 'bad' : live ? 'ok' : m.status === 'pending' ? 'warn' : ''}>
