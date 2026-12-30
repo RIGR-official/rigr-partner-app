@@ -1,0 +1,14 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
+const bundle=await build({entryPoints:['server/routes/doc-url.js'],bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'isolated-auth',setup(b){b.onResolve({filter:/_lib\.js$/},()=>({path:'test-auth',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const authed=async()=>globalThis.techDoc.ctx;export const isStaffRole=(ctx,roles)=>!!ctx&&roles.includes(ctx.profile.role)&&ctx.aal==='aal2';export const readJson=req=>req.json();export const throttle=()=>true;export const audit=async(...args)=>{globalThis.techDoc.audit.push(args)};export const sbAdmin=()=>globalThis.techDoc.client;export const json=data=>Response.json(data);export const fail=(status,error)=>Response.json({error},{status});`}));}}]});
+const {POST}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+test('technician attachments require authorized staff, a referenced file, short-lived signing and an audit',async()=>{
+ const path='10000000-0000-0000-0000-000000000010/10000000-0000-0000-0000-000000000003/photo.jpg';
+ let found=true;globalThis.techDoc={ctx:null,audit:[],signed:[],queries:[],client:{from:table=>({select:()=>({eq:(column,value)=>({contains:(column2,value2)=>({limit:async()=>{techDoc.queries.push({table,column,value,column2,value2});return{data:found?[{id:'event'}]:[]};}})})})}),storage:{from:bucket=>({createSignedUrl:async(file,ttl)=>{techDoc.signed.push({bucket,file,ttl});return{data:{signedUrl:'https://fixture.invalid/private-image'}};}})}}};
+ const call=(bucket='technician-request-files',file=path)=>POST(new Request('https://fixture.invalid/doc-url',{method:'POST',body:JSON.stringify({bucket,path:file})}));
+ for(const ctx of [null,{user:{id:'vendor'},profile:{role:'vendor'},aal:'aal1'},{user:{id:'admin'},profile:{role:'admin'},aal:'aal1'},{user:{id:'kyc'},profile:{role:'kyc'},aal:'aal2'}]){techDoc.ctx=ctx;assert.equal((await call()).status,403);}
+ techDoc.ctx={user:{id:'admin'},profile:{role:'super_admin'},aal:'aal2'};found=false;assert.equal((await call()).status,404);assert.equal(techDoc.signed.length,0);
+ found=true;assert.equal((await call()).status,200);assert.deepEqual(techDoc.signed,[{bucket:'technician-request-files',file:path,ttl:60}]);assert.equal(techDoc.audit.length,1);assert.equal(techDoc.audit[0][1],'view_document');
+ assert.equal(techDoc.queries.at(-1).value,path.split('/')[0]);assert.deepEqual(techDoc.queries.at(-1).value2,[{path}]);
+ assert.equal((await call('technician-request-files','../other/file.jpg')).status,400);assert.equal(techDoc.signed.length,1);
+ techDoc.ctx={user:{id:'kyc'},profile:{role:'kyc'},aal:'aal2'};assert.equal((await call('owner-docs','owner/pan.pdf')).status,200,'Existing KYC document permission remains');delete globalThis.techDoc;
+});
