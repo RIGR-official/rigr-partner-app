@@ -1,4 +1,5 @@
-export const ACTIVE_TECHNICIAN_STATUSES = ['requested', 'assigned'];
+import { ACTIVE_TECHNICIAN_STAGES } from './technicianTracking.js';
+export const ACTIVE_TECHNICIAN_STATUSES = ACTIVE_TECHNICIAN_STAGES;
 export const ACTIVE_OPERATOR_STATUSES = ['requested', 'matching'];
 
 export const REQUEST_STATUS_LABELS = {
