@@ -9,6 +9,7 @@ import { t, useLang } from '../../lib/i18n.js';
 import { Brand } from '../../components/ui.jsx';
 import { businessKyc } from '../../../shared/vendorBusinessKyc.js';
 import { ownerServiceAreas } from '../../lib/ownerApplications.js';
+import { ownerApplicationDetails } from '../../lib/ownerApplicationDetails.js';
 import OwnerApplicationDetails from '../../components/admin/OwnerApplicationDetails.jsx';
 import MachineMediaViewer from '../../components/admin/MachineMediaViewer.jsx';
 
@@ -166,7 +167,7 @@ function ProfileContents({ vendorId, onClose }) {
         </nav>
         {tab === 'overview' && <section className="vendor-profile-overview">
           <h2>{t('Business overview')}</h2><dl className="vendor-profile-facts">{[
-            ['Applicant', owner.representative_name], ['Role in business', owner.representative_role === 'principal' ? businessKyc[owner.business_type]?.role : owner.representative_role],
+            ['Applicant', owner.representative_name], ['Role in business', t(ownerApplicationDetails(owner).applicantRole)],
             ['City', owner.city], ['Service areas', ownerServiceAreas(owner).map(area => t(area)).join(', ')],
             ['Registered mobile', formatPhoneNumber(owner.mobile)], ['Business contact', formatPhoneNumber(owner.contact_mobile)],
             ['Email address', owner.email], ['Account created', owner.created_at ? new Date(owner.created_at).toLocaleDateString('en-IN') : ''],
