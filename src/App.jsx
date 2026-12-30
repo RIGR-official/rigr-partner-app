@@ -13,6 +13,7 @@ import Register from './pages/Register.jsx';
 import RegistrationSubmitted from './pages/RegistrationSubmitted.jsx';
 import { ForgotVendorPassword, ResetVendorPassword } from './pages/VendorPasswordRecovery.jsx';
 import Status from './pages/Status.jsx';
+import { communityProfileOrigin } from './components/admin/VendorAuthorLink.jsx';
 import { Privacy, Terms } from './pages/Legal.jsx';
 
 // Heavier screens load only when opened, to keep the first load small.
@@ -28,6 +29,7 @@ const Parking = lazy(() => import('./pages/Parking.jsx'));
 const Me = lazy(() => import('./pages/Me.jsx'));
 const ChooseUsername = lazy(() => import('./pages/ChooseUsername.jsx'));
 const Admin = lazy(() => import('./pages/admin/Admin.jsx'));
+const VendorProfile = lazy(() => import('./pages/admin/VendorProfile.jsx'));
 
 class PageBoundary extends Component {
   constructor(props) { super(props); this.state = { err: null, retry: 0 }; }
@@ -243,7 +245,7 @@ export default function App() {
   return (
     <div key={loc.pathname.startsWith('/app') || loc.pathname.startsWith('/admin') ? 'app' : loc.pathname} className="page-slide">
       {reloading && <div className={`pull-refresh-status is-${reloading}`} role="status" aria-label="Refreshing"><span className="pull-refresh-spinner" aria-hidden="true" /></div>}
-      <Routes location={loc}>
+      <Routes location={loc.state?.vendorProfileBackground && communityProfileOrigin(loc.state.vendorProfileBackground) ? loc.state.vendorProfileBackground : loc}>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/forgot-password" element={<ForgotVendorPassword />} />
@@ -270,9 +272,13 @@ export default function App() {
         <Route path="me/terms" element={<Terms backTo="/app/me" />} />
         <Route path="choose-username" element={<ChooseUsername />} />
       </Route>
+      <Route path="/admin/vendors/:vendorId" element={<><NoIndex /><Suspense fallback={<Spinner />}><VendorProfile /></Suspense></>} />
       <Route path="/admin/*" element={<><NoIndex /><Suspense fallback={<div className="wrap"><InitialRoutePending /><Spinner /></div>}><Admin /></Suspense></>} />
       <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {loc.state?.vendorProfileBackground && communityProfileOrigin(loc.state.vendorProfileBackground) && <Routes location={loc}>
+        <Route path="/admin/vendors/:vendorId" element={<><NoIndex /><Suspense fallback={<Spinner />}><VendorProfile modal /></Suspense></>} />
+      </Routes>}
     </div>
   );
 }
