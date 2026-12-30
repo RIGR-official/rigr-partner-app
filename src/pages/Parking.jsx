@@ -1,3 +1,5 @@
+import TechnicianRequestDetail from '../components/technician/TechnicianRequestDetail.jsx';
+import { TECHNICIAN_LABELS } from '../../shared/technicianTracking.js';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
@@ -58,8 +60,8 @@ export default function Parking({ requestsOnly = false }) {
   const [sheet, setSheet] = useState(null); // { type: 'parking'|'operator'|'expert', data: any }
   const highlightedRequest = useNotificationHighlight(requestsOnly ? undefined : null);
   const params = new URLSearchParams(location.search);
-  const linkedId = params.get('notification_ref');
-  const linkedType = /^request_(parking|operator|technician)_/.exec(params.get('notification_kind') || '')?.[1];
+  const linkedId = params.get('notification_ref') || params.get('technician_id');
+  const linkedType = params.has('technician_id') ? 'technician' : /^request_(parking|operator|technician)_/.exec(params.get('notification_kind') || '')?.[1];
   const [openedRequest, setOpenedRequest] = useState(() => ({ id: linkedId, type: linkedType }));
   useEffect(() => { if (linkedId) setOpenedRequest({ id: linkedId, type: linkedType }); }, [linkedId, linkedType]);
   const { id: targetId, type: requestType } = openedRequest;
@@ -76,7 +78,7 @@ export default function Parking({ requestsOnly = false }) {
   const technicianHistory = usePagedRows('technician_requests', { columns: '*, equipment:equipment_id(id,make_model,reg_number)', eq: { owner_id: profile?.id }, order: ['created_at', false] }, 25, [profile?.id], requestsOnly && !!profile?.id, 'owner_id');
   const { reload: reloadTechnicians } = technicianHistory;
   const targetTable = requestType ? requestType + '_requests' : 'parking_requests';
-  const { rows: targetRows, reload: reloadTarget } = useRows(targetTable, { eq: { id: targetId, owner_id: profile?.id } }, [], Boolean(requestsOnly && profile?.id && targetId && requestType));
+  const { rows: targetRows, error: targetError, reload: reloadTarget } = useRows(targetTable, { eq: { id: targetId, owner_id: profile?.id } }, [], Boolean(requestsOnly && profile?.id && targetId && requestType));
   const target = targetRows?.find(request => request.id === targetId && request.owner_id === profile?.id);
   const withTarget = (history, type) => target && requestType === type && !history?.some(request => request.id === target.id) ? [target, ...(history || [])] : history;
   const parkReqs = withTarget(parkingHistory.rows, 'parking');
@@ -110,6 +112,11 @@ export default function Parking({ requestsOnly = false }) {
 
 
 
+  if (requestsOnly && targetId && requestType === 'technician') {
+    const selected = techReqs?.find(request => request.id === targetId);
+    const close = () => { setOpenedRequest({ id: null, type: null }); nav('/app/parking/requests', { replace: true }); };
+    return <div className="mp-page mp-reference-page stack">{toast}{selected ? <TechnicianRequestDetail key={selected.id} request={selected} actor={profile} machine={selected.equipment || machines?.find(machine => machine.id === selected.equipment_id)} onClose={close} onUpdated={() => { void reloadTechnicians(); void reloadTarget(); }} /> : <><button className="btn small" onClick={close}>{t('Your requests')}</button>{targetRows === null && !targetError ? <Spinner /> : <p role="alert">{t(targetError ? 'Could not load this request.' : 'Request unavailable.')}{targetError && <button type="button" className="btn small" onClick={reloadTarget}>{t('Retry')}</button>}</p>}</>}</div>;
+  }
   return (
     <div className="mp-page mp-reference-page stack">
       {toast}
@@ -189,10 +196,11 @@ export default function Parking({ requestsOnly = false }) {
           <h2 id="expert-history-heading">Expert service</h2>
           {(techReqs || []).map((r) => (
             <div key={r.id} data-notification-ref={r.id} className={`mp-req-card ${highlightedRequest === r.id ? 'notification-highlight' : ''}`}>
-              <div className="benefit-request-head"><RequestEquipment machine={r.equipment || machines?.find(machine => machine.id === r.equipment_id)} /><StatusCorner status={r.status} label={TECH_LABEL[r.status] || r.status} /></div>
+              <div className="benefit-request-head"><RequestEquipment machine={r.equipment || machines?.find(machine => machine.id === r.equipment_id)} /><span className={'tech-stage is-'+r.status}>{t(TECHNICIAN_LABELS[r.status] || r.status)}</span></div>
               <div className="request-problem">{r.problem_type || 'General Service'}</div>
+              <button type="button" className="btn primary small" onClick={() => nav('/app/parking/requests?technician_id=' + encodeURIComponent(r.id))}>{t('Track request')}</button>
               <div className="small muted">Urgency: {r.urgency || 'Planned'}{r.preferred_time ? ` · Preferred: ${r.preferred_time}` : ''}</div>
-              {r.status === 'requested' && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
+              {['requested','assigned','scheduled'].includes(r.status) && <button type="button" className="btn small danger" style={{ alignSelf: 'flex-start' }} disabled={!!cancelling} onClick={() => cancelRequest(r, 'technician', reloadTechnicians)}>{cancelling === r.id ? 'Cancelling…' : t('Cancel')}</button>}
               <RequestTimestamp value={r.created_at} />
             </div>
           ))}
