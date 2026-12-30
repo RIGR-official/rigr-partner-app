@@ -2,13 +2,17 @@ import { matchesPhoneSearch } from './phoneDisplay.js';
 
 export const MISSING_QUEUE_VALUE = '__not_provided__';
 export const queueFieldValue = value => String(value ?? '').trim() || MISSING_QUEUE_VALUE;
+export function queueFieldValues(value) {
+  if (!Array.isArray(value)) return [queueFieldValue(value)];
+  return value.length ? value.map(queueFieldValue) : [MISSING_QUEUE_VALUE];
+}
 const dayNumber = value => Math.floor((value + 330 * 60000) / 86400000);
 
 export function filterAdminQueue(rows, { search = '', values = {}, period = 'all', sort = 'newest', getSearch = row => Object.values(row), getDate = row => row.created_at, getValue = (row, key) => row[key], now = Date.now() } = {}) {
   const query = search.trim().toLocaleLowerCase();
   const result = rows.filter(row => {
     if (query && !getSearch(row).some(value => String(value ?? '').toLocaleLowerCase().includes(query) || matchesPhoneSearch(value, query))) return false;
-    if (Object.entries(values).some(([key, value]) => value && queueFieldValue(getValue(row, key)) !== value)) return false;
+    if (Object.entries(values).some(([key, value]) => value && !queueFieldValues(getValue(row, key)).includes(value))) return false;
     if (period !== 'all') {
       const timestamp = Date.parse(getDate(row));
       if (!Number.isFinite(timestamp)) return period === 'undated';

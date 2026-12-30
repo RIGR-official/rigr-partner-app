@@ -1,3 +1,4 @@
+import OwnerApplicationDetails from '../../components/admin/OwnerApplicationDetails.jsx';
 import AdminQueueTools, { useAdminQueueTools } from '../../components/admin/AdminQueueTools.jsx';
 import { useAdminQueueRows } from '../../lib/useAdminQueueRows.js';
 import { loadAdminQueueRows } from '../../lib/adminQueueFilters.js';
@@ -12,7 +13,7 @@ import TechnicianQueue from './TechnicianQueue.jsx';
 import OperatorQueue from './OperatorQueue.jsx';
 import ParkingQueue from './ParkingQueue.jsx';
 import { useOwnerApplications } from '../../lib/useOwnerApplications.js';
-import { OWNER_APPLICATION_STATUSES, OWNER_REVIEW_ROLES } from '../../lib/ownerApplications.js';
+import { OWNER_APPLICATION_STATUSES, OWNER_OPERATING_AREA_OPTIONS, OWNER_REVIEW_ROLES, ownerOperatingAreas, ownerServiceAreas } from '../../lib/ownerApplications.js';
 import OwnerDecisionSummary from '../../components/admin/OwnerDecisionSummary.jsx';
 import OwnerApprovalList, { OwnerListIcon } from '../../components/admin/OwnerApprovalList.jsx';
 import OwnerDocumentChecks, { OWNER_DOCUMENT_LABELS, OwnerReviewIcon } from '../../components/admin/OwnerDocumentChecks.jsx';
@@ -67,6 +68,10 @@ function useDocumentPreview({ openDirectly = false } = {}) {
   const busy = useRef(false);
   const open = async (bucket, path) => {
     if (busy.current) return;
+    if (openDirectly && /\.(jpe?g|png|webp|gif|avif|heic|heif)(?:[?#]|$)/i.test(path)) {
+      setPreview({ image: { id: path, path, original_name: path }, bucket });
+      return;
+    }
     busy.current = true;
     let tab;
     try {
@@ -90,7 +95,7 @@ function useDocumentPreview({ openDirectly = false } = {}) {
       busy.current = false;
     }
   };
-  const dialog = verifyDialog || (preview && <Sheet title="Uploaded document"
+  const dialog = verifyDialog || (preview?.image ? <MachineMediaViewer items={[preview.image]} initialId={preview.image.id} bucket={preview.bucket} onClose={() => setPreview(null)} /> : preview && <Sheet title="Uploaded document"
     closeDisabled={preview.loading} onClose={() => setPreview(null)}>
     {preview.loading && <p role="status">Preparing document…</p>}
     {preview.error && <div className="field-error" role="alert">{preview.error}</div>}
@@ -120,7 +125,17 @@ export function Owners({ me, registrationOnly = false, onRegistrationClose, high
   const statusOwners = rows?.filter(owner => owner.status === ownerStatus) || [];
   const { rows: docs, error: documentsError, reload: reloadDocuments } = useRows('kyc_documents', { limit: 1000 });
   const { rows: alias, error: aliasError, reload: reloadAliases } = useRows('alias_pool', registrationOnly ? { eq: { status: 'free' } } : undefined);
-  const ownerTools = useAdminQueueTools({ rows: rows || [], fields: [{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'business_type',label:'Business type',allLabel:'All business types',missingLabel:'Business type not provided',formatLabel:value=>businessKyc[value]?.label||value}], getSearch:owner=>[owner.business_name,owner.city,owner.mobile,owner.contact_mobile,owner.email,businessKyc[owner.business_type]?.label], getDate:owner=>owner.status==='pending'?owner.created_at:owner.reviewed_at });
+  const ownerTools = useAdminQueueTools({
+    rows: rows || [],
+    fields: [
+      { key: 'operating_area', label: 'Operating state or territory', allLabel: 'All operating areas', missingLabel: 'Service areas not provided', options: OWNER_OPERATING_AREA_OPTIONS },
+      { key: 'city', label: 'City', allLabel: 'All cities', missingLabel: 'City not provided' },
+      { key: 'business_type', label: 'Business type', allLabel: 'All business types', missingLabel: 'Business type not provided', formatLabel: value => businessKyc[value]?.label || value },
+    ],
+    getValue: (owner, key) => key === 'operating_area' ? ownerOperatingAreas(owner) : owner[key],
+    getSearch: owner => [owner.business_name, owner.city, owner.mobile, owner.contact_mobile, owner.email, businessKyc[owner.business_type]?.label, ...ownerServiceAreas(owner)],
+    getDate: owner => owner.status === 'pending' ? owner.created_at : owner.reviewed_at,
+  });
   const {search,setSearch} = ownerTools;
   const visibleOwners = ownerTools.apply(statusOwners);
   const [reviewId, setReviewId] = useState(null);
@@ -401,25 +416,12 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
       {imageId && images.some(image => image.id === imageId) && <MachineMediaViewer items={images} initialId={imageId} gallery bucket="owner-docs" galleryTitle="Uploaded document images" onClose={() => setImageId(null)} />}
       <header className="owner-review-identity">
         <div><h2 data-no-translate>{p.business_name || t('Business name not provided')}</h2>
-          <p><span data-no-translate>{p.city || t('City not provided')}</span><> · {t(businessType?.label || 'Business type not provided')}</></p>
+          <p className="owner-review-business-kind"><span>{t('Business type')}</span><strong>{t(businessType?.label || p.business_type || 'Business type not provided')}</strong></p>
         </div>
         <span className={`owner-status ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-missing' : 'is-pending'}`}>{t(p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending review')}</span>
       </header>
       <OwnerDecisionSummary owner={p} />
-      <dl className="owner-identity-values">
-        <div><dt>{t('Applicant')}</dt><dd data-no-translate>{p.representative_name || t('Applicant name not provided')}</dd></div>
-        <div><dt>{t('PAN')}</dt><dd><span data-no-translate>{p.pan || t('PAN not provided')}</span><span className={`owner-status ${pan ? 'is-neutral' : 'is-missing'}`}>{t(pan ? 'Format valid' : 'Check PAN format')}</span></dd></div>
-        <div><dt>{t('GST')}</dt><dd><span data-no-translate>{p.gstin || t(mine.some(doc => doc.kind === 'gst') ? 'GSTIN not provided' : 'Not registered')}</span>{hasGstin && <span className={`owner-status ${gstError ? 'is-missing' : 'is-neutral'}`}>{t(gstError ? 'Check GST details' : 'Format valid')}</span>}</dd></div>
-      </dl>
-      {gstError && <p className="owner-format-warning" role="status">{gstError}</p>}
-      <details className="owner-contact-details"><summary>{t('Contact and applicant details')}<OwnerReviewIcon kind="chevron" /></summary>
-        <dl className="owner-read-values">
-          <div><dt>{t('Phone')}</dt><dd data-no-translate>{formatPhoneNumber(p.mobile || p.contact_mobile) || t('Phone number not provided')}</dd></div>
-          <div><dt>{t('Community name')}</dt><dd data-no-translate>{assignedAlias || t(p.alias_id ? 'Community name unavailable' : 'Community name not assigned')}</dd></div>
-          {p.email && <div><dt>{t('Email')}</dt><dd data-no-translate>{p.email}</dd></div>}
-          {businessType && <div><dt>{t('Applicant role')}</dt><dd>{t(p.representative_role === 'principal' ? businessType.role : 'Authorized representative')}</dd></div>}
-        </dl>
-      </details>
+      <OwnerApplicationDetails owner={p} assignedAlias={assignedAlias} panValid={pan} gstError={gstError} hasGstDocument={mine.some(doc => doc.kind === 'gst')} />
       {docsError && <div className="field-error" role="alert">{t('Could not load owner documents.')} <button type="button" className="btn small" onClick={reloadDocs}>{t('Retry')}</button></div>}
       {!docs && !docsError && <p className="small" role="status">{t('Loading documents…')}</p>}
       <div className="owner-review-layout">
@@ -1449,6 +1451,7 @@ export function Users({ me }) {
     }
     const label = p.business_name || formatPhoneNumber(p.mobile || p.contact_mobile) || p.email || 'User';
     const userDocs = (docs || []).filter((d) => d.owner_id === p.id);
+    const isVendor = ['owner', 'vendor'].includes(p.role);
     const registrationAttempts = Number(p.registration_attempts || 0) || (['pending', 'approved', 'rejected'].includes(p.status) && ['owner', 'vendor'].includes(p.role) && !p.created_by ? 1 : 0);
     return (
       <aside className="staff-detail-panel" aria-label={`Details for ${label}`}>
@@ -1466,7 +1469,9 @@ export function Users({ me }) {
           <button type="button" className="staff-detail-close" onClick={() => setMobileDetailOpen(false)} aria-label="Back to staff list">×</button>
         </div>
 
-        <dl className="staff-meta-grid">
+        {isVendor && <OwnerApplicationDetails key={p.id} owner={p} panValid={validPan(p.pan)} gstError={p.gstin?.trim() ? validGstin(p.gstin, p.pan || '') : ''} hasGstDocument={userDocs.some(doc => doc.kind === 'gst')} />}
+        {(!isVendor || p.created_by || p.reviewed_by) && <dl className="staff-meta-grid">
+          {!isVendor && <>
           <div><dt>Mobile</dt><dd className="tabular">{formatPhoneNumber(p.mobile || p.contact_mobile) || '—'}</dd></div>
           <div><dt>City</dt><dd>{p.city || '—'}</dd></div>
           <div className="is-full"><dt>Email</dt><dd>{p.email ? String(p.email).toLowerCase() : '—'}</dd></div>
@@ -1474,6 +1479,7 @@ export function Users({ me }) {
           <div><dt>GST</dt><dd className="tabular">{p.gstin || '—'}</dd></div>
           <div><dt>Joined</dt><dd className="tabular">{fmtDate(p.created_at)}</dd></div>
           <div><dt>Attempts</dt><dd className="tabular">{registrationAttempts}</dd></div>
+          </>}
           {p.created_by && (
             <div className="is-full">
               <dt>Added by RIGR</dt>
@@ -1486,7 +1492,7 @@ export function Users({ me }) {
               <dd>{profileById.get(p.reviewed_by)?.business_name || profileById.get(p.reviewed_by)?.email || 'Staff member'}{profileById.get(p.reviewed_by)?.mobile ? ` · ${formatPhoneNumber(profileById.get(p.reviewed_by).mobile)}` : ''}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</dd>
             </div>
           )}
-        </dl>
+        </dl>}
 
         {p.status === 'rejected' && (
           <div className="staff-detail-rejection" role="note">
@@ -1502,7 +1508,7 @@ export function Users({ me }) {
               const doc = userDocs.find((item) => item.kind === kind);
               return (
                 <div key={kind} className="staff-document-row">
-                  <span>{docLabel}</span>
+                  <span className="staff-document-description"><span>{docLabel}</span>{doc?.original_name && <span className="owner-document-filename" data-no-translate>{doc.original_name}</span>}</span>
                   {doc ? (
                     <button type="button" className="btn small staff-doc-view-btn" onClick={() => openDoc('owner-docs', doc.path)}>View</button>
                   ) : (

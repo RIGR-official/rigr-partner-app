@@ -5,6 +5,8 @@ import { t, useLang } from '../../lib/i18n.js';
 export const OWNER_DOCUMENT_LABELS = { personal_id: 'Applicant’s PAN or masked Aadhaar', declaration: 'Legacy signed declaration', pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof', authority: 'Signing authority proof' };
 export function OwnerReviewIcon({ kind = 'document' }) {
   const paths = {
+    business: 'M3 21h18M5 21V6l9-3v18M14 10h5v11M8 8h2M8 12h2M8 16h2M17 13v.01M17 16v.01',
+    person: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 8 0 0 1 16 0v2',
     document: 'M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h6',
     bank: 'm3 9 9-6 9 6H3zm2 3v6m5-6v6m4-6v6m5-6v6M3 21h18',
     chevron: 'm9 5 7 7-7 7', open: 'M14 3h7v7m0-7L10 14M10 4H4v16h16v-6',
@@ -54,7 +56,7 @@ function ReviewDocument({ kind, doc, result, loaded, busy, disabled, documentsLo
     <div className="owner-document-row-heading">
       <button type="button" className="owner-document-toggle" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
         <OwnerReviewIcon kind={kind === 'cheque' ? 'bank' : 'document'} />
-        <span className="owner-document-heading-copy"><strong>{t(OWNER_DOCUMENT_LABELS[kind] || kind)}</strong><span className={`owner-status ${tone}`}>{t(status)}</span></span>
+        <span className="owner-document-heading-copy"><strong>{t(OWNER_DOCUMENT_LABELS[kind] || kind)}</strong><span className={`owner-status ${tone}`}>{t(status)}</span>{doc?.original_name && <span className="owner-document-filename" data-no-translate>{doc.original_name}</span>}</span>
         <OwnerReviewIcon kind="chevron" />
       </button>
       <button type="button" className="btn owner-open-document" aria-label={`${t('Open')} ${t(OWNER_DOCUMENT_LABELS[kind] || kind)}`}

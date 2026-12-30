@@ -153,3 +153,7 @@ node --test tests/india-places.test.js tests/community-send.test.js tests/modera
 ```
 
 Review the new counts in `server/data/india-places.json` and ship both generated files together. Counts include variant spellings and duplicates across source records. See [source credits](public/location-sources.html). The original directory is the 16 December 2026 export. It includes the 8 December LGD snapshot, older Census, street and postal datasets. Newer boundaries, informal names and some scripts may be missing. Avoid adding fuzzy matches across the entire index. A small curated list handles typos while new place names match whole words and phrases.
+
+### Notification retention
+
+Saved notifications (read and unread) expire after **7 days**. Supabase pg_cron checks every minute. Apply `supabase/migrations/20261229160000_notification_retention_seven_days.sql` to existing databases; it replaces the previous 48-hour cleanup job. Users can still clear notifications earlier. Already deleted notifications cannot be recovered by extending retention.

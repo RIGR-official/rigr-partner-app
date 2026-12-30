@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { t, useLang } from '../../lib/i18n.js';
-import { filterAdminQueue, queueFieldValue, MISSING_QUEUE_VALUE } from '../../lib/adminQueueFilters.js';
+import { filterAdminQueue, queueFieldValues, MISSING_QUEUE_VALUE } from '../../lib/adminQueueFilters.js';
 
 export function useAdminQueueTools({ rows = [], fields = [], getSearch, getDate, getValue } = {}) {
   const [search,setSearch] = useState(''), [values,setValues] = useState({}), [period,setPeriod] = useState('all'), [sort,setSort] = useState('newest');
@@ -8,7 +8,7 @@ export function useAdminQueueTools({ rows = [], fields = [], getSearch, getDate,
   const reset = () => { setSearch(''); setValues({}); setPeriod('all'); setSort('newest'); };
   const activeCount = Number(!!search.trim()) + Object.values(values).filter(Boolean).length + Number(period!=='all') + Number(sort!=='newest');
   return { search,setSearch,values,setValues,period,setPeriod,sort,setSort,reset,activeCount,apply,
-    fields:fields.map(field=>({...field,options:[...new Set(rows.map(row=>queueFieldValue(getValue?getValue(row,field.key):row[field.key])))].sort((a,b)=>a.localeCompare(b))})) };
+    fields:fields.map(field=>({...field,options:field.options ?? [...new Set(rows.flatMap(row=>queueFieldValues(getValue?getValue(row,field.key):row[field.key])))].sort((a,b)=>a.localeCompare(b))})) };
 }
 
 export default function AdminQueueTools({ tools, searchLabel, hideSearch = false, shown, total, unavailable = false, loading = false }) {
@@ -19,7 +19,7 @@ export default function AdminQueueTools({ tools, searchLabel, hideSearch = false
   return <div className="admin-queue-tools">
     <div className="admin-queue-tools-bar">
       {!hideSearch && <label className="admin-queue-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label={t(searchLabel)} placeholder={t(searchLabel)} value={tools.search} onChange={event=>tools.setSearch(event.target.value)} /></label>}
-      <button type="button" className="btn small admin-queue-filter-toggle" aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(value=>!value)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 6h18M6 12h12M9 18h6"/></svg>{t('Filters')}{tools.activeCount>0&&<span data-no-translate>{tools.activeCount}</span>}</button>
+      <button type="button" className="btn small admin-queue-filter-toggle" aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(value=>!value)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d={expanded ? "m6 6 12 12M18 6 6 18" : "M3 6h18M6 12h12M9 18h6"}/></svg>{t('Filters')}{tools.activeCount>0&&<span data-no-translate>{tools.activeCount}</span>}</button>
       {tools.activeCount>0&&<button type="button" className="linkbtn admin-queue-clear" onClick={tools.reset}>{t('Clear filters')}</button>}
       <p className="admin-queue-results" role="status">{loading?t('Loading results…'):unavailable?t('Results unavailable'):<><span data-no-translate>{shown}</span> {t('of')} <span data-no-translate>{total}</span> {t('shown')}</>}</p>
     </div>
