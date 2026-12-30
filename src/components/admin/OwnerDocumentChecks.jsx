@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { db } from '../../lib/db.js';
 import { t, useLang } from '../../lib/i18n.js';
+import { ownerVerificationResults } from '../../lib/ownerVerificationResults.js';
+import { publicReviewReasons } from '../../../shared/registrationReview.js';
 
 export const OWNER_DOCUMENT_LABELS = { personal_id: 'Applicant’s PAN or masked Aadhaar', declaration: 'Legacy signed declaration', pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof', authority: 'Signing authority proof' };
 export function OwnerReviewIcon({ kind = 'document' }) {
@@ -79,21 +81,16 @@ function ReviewDocument({ kind, doc, result, loaded, busy, disabled, documentsLo
 }
 
 function RegistrationChecks({ report }) {
-  const warnings = Array.isArray(report.reasonCodes) ? report.reasonCodes : [];
-  const values = [...Object.entries(report.comparisons || {}), ...Object.entries(report.checks || {})];
-  const attention = warnings.length > 0 || report.previous_issue || report.current_issue || values.some(([, value]) => /review|mismatch|uncertain|conflict|fail/i.test(String(value)));
-  return <details className="owner-registration-checks" open={!!attention}>
-    <summary><span>{t(report.flow === 'gst' ? 'GST application' : 'Non-GST application')}</span><span>{t('Registration checks')}</span><OwnerReviewIcon kind="chevron" /></summary>
-    <div>
-      {warnings.map(code => <p className="owner-registration-flag" key={code}><OwnerReviewIcon kind="warning" />{t(readableCode(code))}</p>)}
-      {report.previous_issue && <p><strong>{t('Previous correction')}</strong><br /><span data-no-translate>{report.previous_issue}</span></p>}
-      {report.current_issue && <p><strong>{t('Current review issue')}</strong><br /><span data-no-translate>{report.current_issue}</span></p>}
-      <dl className="owner-read-values">
-        {report.panRead && <div><dt>{t('Additional PAN read')}</dt><dd>{t(readableCode(report.panRead))}</dd></div>}
-        {values.map(([key, value], index) => <div key={`${key}-${index}`}><dt>{t(readableCode(key))}</dt><dd>{t(readableCode(value))}</dd></div>)}
-      </dl>
-    </div>
-  </details>;
+  const values = ownerVerificationResults(report);
+  const warnings = Array.isArray(report.reasonCodes) && report.reasonCodes.length ? publicReviewReasons(report) : [];
+  return <section className="owner-registration-checks owner-verification-results" aria-label={t('Verification results')}>
+    <header><h4>{t('Verification results')}</h4><span>{t(report.flow === 'gst' ? 'GST application' : 'Non-GST application')}</span></header>
+    {warnings.map(message => <p className="owner-registration-flag" key={message}><OwnerReviewIcon kind="warning" />{t(message)}</p>)}
+    {report.previous_issue && <p><strong>{t('Previous correction')}</strong><br /><span data-no-translate>{report.previous_issue}</span></p>}
+    {report.current_issue && <p><strong>{t('Current review issue')}</strong><br /><span data-no-translate>{report.current_issue}</span></p>}
+    <dl>{values.map(row => <div key={row.id}><dt>{t(row.label)}</dt><dd><span className={'owner-verification-outcome is-' + row.tone}>{t(row.text)}</span></dd></div>)}</dl>
+    {!values.length && <p>{t('No saved check results. Review the original documents.')}</p>}
+  </section>;
 }
 
 export default function OwnerDocumentChecks({ ownerId, documents, kinds, onChecked, onViewed, onOpen, disabled, documentsLoading, documentsError }) {
@@ -149,14 +146,6 @@ export default function OwnerDocumentChecks({ ownerId, documents, kinds, onCheck
     } catch { if (request === generation.current) setError('Could not load verification evidence. Retry before deciding.'); }
     finally { if (request === generation.current) setBusy(false); }
   };
-  const technical = {
-    registration: verification && Object.fromEntries(['flow', 'reasonCodes', 'panRead', 'comparisons', 'previous_issue', 'current_issue', 'checks'].filter(key => key in verification).map(key => [key, verification[key]])),
-    documents: documents.filter(doc => doc.kind !== 'authority').map(doc => {
-      const row = results?.find(result => result.document_id === doc.id && result.source_path === doc.path);
-      return { kind: doc.kind, model: row?.model || null, cache_hit: row?.cache_hit ?? null, document_type: row?.extracted?.document_type || null,
-        readable: row?.extracted?.readable ?? null, uncertain_fields: row?.extracted?.uncertain_fields || [], visual_issues: row?.extracted?.visual_issues || [], checks: row?.checks || null };
-    }),
-  };
   return <section className="owner-documents-panel" aria-labelledby={`documents-heading-${ownerId}`}>
     <header className="owner-documents-panel-heading"><h3 id={`documents-heading-${ownerId}`}>{t('Documents')}</h3>
       <button type="button" className="btn owner-checks-refresh" disabled={busy || disabled || documentsLoading || !!documentsError} onClick={load}>
@@ -172,10 +161,6 @@ export default function OwnerDocumentChecks({ ownerId, documents, kinds, onCheck
       return <ReviewDocument key={`${kind}-${doc?.id || 'missing'}-${doc?.path || ''}`} kind={kind} doc={doc} result={result} loaded={results !== null} busy={busy} disabled={disabled}
         documentsLoading={documentsLoading} documentsError={documentsError} checksError={!!error} onOpen={onOpen} />;
     })}</div>
-    <details className="owner-technical-details"><summary><OwnerReviewIcon kind="info" /><span>{t('Technical details')}</span><OwnerReviewIcon kind="chevron" /></summary>
-      <div><p>{t('Extracted text is advisory. It does not verify identity or document authenticity. PAN-holder and trade names may differ.')}</p>
-        {results ? <pre data-no-translate tabIndex={0} aria-label={t('Saved extraction metadata')}>{JSON.stringify(technical, null, 2)}</pre> : <p>{t('Load verification checks to view technical details.')}</p>}
-      </div>
-    </details>
+
   </section>;
 }

@@ -12659,3 +12659,18 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 
 .photo .image-preview-trigger > img { object-fit:cover; }
 .equipment-preview-hero .image-preview-trigger > img { display:block; object-fit:contain; }
+
+/* Saved verification outcomes, without exposing diagnostic payloads. */
+.owner-verification-results { padding:.875rem 1rem; }
+.owner-verification-results > header { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.375rem .75rem; }
+.owner-verification-results h4 { margin:0; font-size:1rem; color:var(--navy); }
+.owner-verification-results > header > span { color:var(--admin-muted); font-size:.8125rem; }
+.owner-verification-results > dl { margin:.5rem 0 0; }
+.owner-verification-results > dl > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.75rem; padding:.625rem 0; border-bottom:1px solid var(--admin-border); }
+.owner-verification-results > dl > div:last-child { border:0; }
+.owner-verification-results dt,.owner-verification-results dd { margin:0; font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; }
+.owner-verification-results dt { color:var(--admin-muted); }
+.owner-verification-outcome { font-weight:var(--font-semibold); }
+.owner-verification-outcome.is-good { color:#146246; }
+.owner-verification-outcome.is-attention { color:#915300; }
+.owner-verification-outcome.is-neutral { color:var(--navy); }
