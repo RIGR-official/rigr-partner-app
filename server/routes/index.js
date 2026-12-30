@@ -1,4 +1,5 @@
 import * as createAdmin from './create-admin.js';
+import * as adminVendorProfile from './admin-vendor-profile.js';
 import * as authEmail from './auth-email.js';
 import * as createVendor from './create-vendor.js';
 import * as digest from './digest.js';
@@ -24,6 +25,7 @@ import * as updateVendor from './update-vendor.js';
 import * as whatsappWebhook from './whatsapp-webhook.js';
 
 export default {
+  'admin-vendor-profile': adminVendorProfile,
   'auth-email': authEmail,
   'create-admin': createAdmin, 'create-vendor': createVendor, digest, 'doc-url': docUrl, 'edit-message': editMessage,
   'health-alert': healthAlert, moderate, notify, 'notification-worker': notificationWorker,
