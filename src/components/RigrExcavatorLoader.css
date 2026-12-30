@@ -1,0 +1,33 @@
+.rigr-excavator-loader {
+  box-sizing:border-box;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  min-width:0;
+  padding:1.25rem;
+  background:#F8F9FB;
+  color:#737982;
+  font-family:system-ui,-apple-system,sans-serif;
+  text-align:center;
+  opacity:1;
+  transition:opacity 300ms ease;
+}
+.rigr-excavator-loader.is-fullscreen {
+  position:fixed;
+  inset:0;
+  z-index:2000;
+  height:100dvh;
+  overflow-y:auto;
+}
+.rigr-excavator-loader.is-leaving { opacity:0; pointer-events:none; }
+.rigr-excavator-art { display:block; width:min(100%,var(--excavator-size,340px)); height:auto; flex-shrink:0; }
+.rigr-excavator-message { max-width:28rem; margin:.5rem 0 0; font-size:.875rem; font-weight:400; line-height:1.5; letter-spacing:.2px; overflow-wrap:anywhere; }
+.rigr-excavator-track { flex-shrink:0; width:112px; height:4px; margin-top:22px; border-radius:8px; background:#E4E6E9; overflow:hidden; }
+.rigr-excavator-track > span { display:block; width:40%; height:100%; border-radius:8px; background:#F5B400; animation:excavator-progress 1.8s ease-in-out infinite; }
+@keyframes excavator-progress { from { transform:translateX(-100%); } to { transform:translateX(350%); } }
+@media(prefers-reduced-motion:reduce) {
+  .rigr-excavator-loader { transition:none; }
+  .rigr-excavator-track > span { animation:none; }
+}
