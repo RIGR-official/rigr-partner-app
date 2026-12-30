@@ -19,7 +19,7 @@ test('A27–A32 applicant recovery, retry status, staff inspection, and normal a
       const entityType = ['company','llp','partnership'].includes(kind) ? kind : 'proprietor';
       const profile = {
         id: 'applicant', status: rejected ? 'rejected' : kind === 'staff' ? 'pending' : 'draft',
-        mobile: '919876543210', business_type: entityType, business_name: 'Example Services',
+        mobile: '919876543210', business_type: entityType, service_area_scope: 'india', business_name: 'Example Services',
         representative_name: 'Test Owner', representative_role: 'principal', pan: entityType === 'company' ? 'AAACR5055K' : entityType === 'proprietor' ? 'AAAPR5055K' : 'AAAFR5055K',
         alias_id: 'alias', rejection_source: 'ai', reviewed_at: '2026-12-21T12:00:00Z',
         reject_reason: 'The applicant name differs from the proprietor’s PAN name. The PAN holder name differs from the GST legal name.'

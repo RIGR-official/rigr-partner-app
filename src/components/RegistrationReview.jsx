@@ -8,8 +8,10 @@ export default function RegistrationReview({ values, username, documents, hasGst
  useLang();
  const type=businessKyc[values.business_type];
  const required=requiredRegistrationDocuments(hasGst,authorityRequired,values.business_type);
+ const serviceArea=values.service_area_scope==='india'?t('Across India'):values.service_area_states?.map(state=>t(state)).join(', ');
  const kinds=[...new Set([...required,...documents.map(doc=>doc.kind).filter(kind=>kind!=='declaration' && (kind!=='authority'||authorityRequired))])];
  const details=[['Applicant',values.representative_name],['Role',values.representative_role==='principal'?type?.role:'Authorized representative'],['Username',username?'@'+username:'—'],[type?.panLabel||'PAN','••••'+values.pan.slice(-4)],...(values.gstin?[['GSTIN','••••'+values.gstin.slice(-4)]]:[]),...(values.email?[['Email address',values.email]]:[])];
+ if(serviceArea)details.push(['Service areas',serviceArea]);
  return <section className="reg-card registration-final-review" aria-labelledby="registration-final-heading">
   <header><h1 id="registration-final-heading">{t('Review and submit')}</h1><p>{t('Check your details before submitting.')}</p></header>
   <section className="registration-review-business" aria-labelledby="registration-business-heading"><div className="registration-review-heading"><h2 id="registration-business-heading"><FeatureIcon name="business" compact />{t('Business details')}</h2><button type="button" className="linkbtn" aria-label={t('Edit details')} disabled={busy} onClick={onEdit}>{t('Edit')}</button></div>

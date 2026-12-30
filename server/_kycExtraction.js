@@ -3,7 +3,7 @@ import { isApplicantDocument } from '../shared/applicantIdentity.js';
 import { createHash } from 'node:crypto';
 import { env } from './_lib.js';
 import { prepareKycDocument, KYC_PREPROCESSING_VERSION } from './_kycPreprocessing.js';
-import { MAX_REGISTRATION_DOCUMENT_BYTES } from '../shared/registrationDocuments.js';
+import { MAX_REGISTRATION_DOCUMENT_BYTES, MAX_REGISTRATION_DOCUMENT_MB } from '../shared/registrationDocuments.js';
 
 const fields = ['pan', 'gstin', 'holder_name', 'business_name', 'account_number', 'ifsc', 'address', 'pincode', 'date_of_birth'];
 const types = ['pan', 'gst', 'bank', 'rent_agreement', 'electricity_bill', 'msme', 'authorization', 'other', 'unreadable'];
@@ -214,7 +214,7 @@ export async function readPanName(bytes) {
 export async function extractKycDocument(bytes, kind) {
   const key = env('OPENAI_API_KEY');
   if (!key) throw fail('Document extraction is not configured. Please contact RIGR support.');
-  if (!bytes.length || bytes.length > MAX_REGISTRATION_DOCUMENT_BYTES) throw Object.assign(new Error('Documents must be between 1 byte and 1 MB.'), { status: 400 });
+  if (!bytes.length || bytes.length > MAX_REGISTRATION_DOCUMENT_BYTES) throw Object.assign(new Error(`Documents must be between 1 byte and ${MAX_REGISTRATION_DOCUMENT_MB} MB.`), { status: 400 });
   const { content, preprocessing } = await prepareExtractionContent(bytes);
   if (isApplicantDocument(kind)) {
     try {
