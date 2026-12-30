@@ -38,9 +38,15 @@ function serviceAreaFields({ service_area_scope, service_area_states }) {
 
 function BusinessKycFields({ values, update, updateServiceAreaStates, prefix, validation }) {
   const type = businessKyc[values.business_type];
+  const selectBusinessType = event => {
+    update('business_type')(event);
+    update('representative_role')({
+      target: { value: Object.hasOwn(businessKyc, event.target.value) ? 'principal' : '' },
+    });
+  };
   return <>
     <div><label htmlFor={`${prefix}-business-type`}>Business type <span className="required-mark" aria-hidden="true">*</span></label>
-      <select id={`${prefix}-business-type`} {...validation?.input('business_type')} value={values.business_type} onChange={update('business_type')} required>
+      <select id={`${prefix}-business-type`} {...validation?.input('business_type')} value={values.business_type} onChange={selectBusinessType} required>
         <option value="">Select business type</option>
         {Object.entries(businessKyc).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
       </select>
