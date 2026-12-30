@@ -479,6 +479,10 @@ export async function submitVendorVerification(sb, profile, retryJob, requestNam
     p_reasons: verification.reasons || [], p_gstin: verification.gstin ?? null,
   });
   if (error || !result) throw Object.assign(new Error('Could not submit your application. Please try again.'), { status: 503, code: error?.code });
+  // Full diagnostics remain in access-controlled review/extraction records. Log
+  // their reference rather than duplicating identity or bank data in stdout.
+  console.info('vendor_verification_saved', { ownerId: profile.id, mode: result.mode,
+    diagnosticsTable: 'vendor_review_attempts', extractionTable: 'kyc_document_extractions' });
   if (result.mode === 'rejected' && result.notification_id) {
     const template = env('WHATSAPP_REGISTRATION_CORRECTION_TEMPLATE').trim();
     const mobile = normMobile(profile.mobile);

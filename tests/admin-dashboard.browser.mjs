@@ -286,16 +286,15 @@ try{
  await open();await review(0);await page.getByRole('button',{name:'Verification checks',exact:true}).click();await page.getByText('Check document type',{exact:true}).waitFor();
  const documentRow=kind=>page.locator('[data-review-document="'+kind+'"]');
  assert.equal(await documentRow('address').getByRole('button',{expanded:true}).count(),1);
- assert.equal(await page.locator('.owner-technical-details pre').isVisible(),false);
+ assert.equal(await page.locator('.owner-technical-details').count(),0);
  await documentRow('pan').locator('.owner-document-toggle').click();await documentRow('pan').getByText('Additional Sample Applicant',{exact:true}).waitFor();
  await documentRow('cheque').locator('.owner-document-toggle').click();await documentRow('cheque').getByText('HDFC0000341',{exact:true}).waitFor();await documentRow('cheque').getByText('3456',{exact:true}).waitFor();
  assert.equal((await page.locator('.owner-review-card').textContent()).includes('1234567890123456'),false,'Full account numbers stay out of the rendered and technical content');
- await page.locator('.owner-technical-details > summary').focus();await page.keyboard.press('Enter');assert.equal(await page.locator('.owner-technical-details pre').isVisible(),true);
- const metadata=JSON.parse(await page.locator('.owner-technical-details pre').textContent());assert.equal(metadata.documents[0].model,'gpt-5.4-mini:upright-pages-v1:registration-v3');assert.equal(metadata.documents[0].cache_hit,true);assert.deepEqual(metadata.documents.find(d=>d.kind==='address').checks.issues,['document_type_mismatch']);
- await page.keyboard.press('Enter');assert.equal(await page.locator('.owner-technical-details pre').isVisible(),false);
+ assert.equal(await page.getByRole('region',{name:'Verification results'}).count(),1);
+ assert.equal(await page.locator('.owner-review-card pre').count(),0);
  await documentRow('pan').locator('.owner-document-toggle').click();assert.equal(await documentRow('pan').locator('.owner-document-toggle').getAttribute('aria-expanded'),'false');
  const originalPopup=page.waitForEvent('popup');await documentRow('pan').getByRole('button',{name:'Open PAN',exact:true}).click();const openedOriginal=await originalPopup;await openedOriginal.waitForURL('**/sample.pdf');await openedOriginal.close();assert.equal(await documentRow('pan').locator('.owner-document-toggle').getAttribute('aria-expanded'),'false');
- checks.push('Document warnings auto-expand; PAN second reading, IFSC, masked account ending, technical metadata and separate original-file controls are preserved');
+ checks.push('Document warnings auto-expand; PAN second reading, IFSC, masked account ending, plain-language results and separate original-file controls are preserved');
 
  await open();await page.evaluate(()=>{const row=fixture.tables.kyc_document_extractions.find(r=>r.document_id==='owner-0-address');row.checks.issues=['uncertain_extraction','ifsc_missing_or_invalid','unfamiliar_future_flag'];row.extracted.uncertain_fields=['holder_name'];Object.assign(fixture.tables.vendor_review_attempts[0].verification_report,{reasonCodes:['PAN_NAME_CONFLICT'],previous_issue:'Previous correction details',current_issue:'Current review details',comparisons:{bank_title:'mismatch'}});});await review(0);await page.getByRole('button',{name:'Verification checks',exact:true}).click();await page.getByText('Check uncertain text',{exact:true}).waitFor();await page.getByText('Check IFSC reading',{exact:true}).waitFor();await page.getByText('unfamiliar future flag',{exact:true}).waitFor();await page.getByText('Previous correction details',{exact:true}).waitFor();await page.getByText('Current review details',{exact:true}).waitFor();
  checks.push('Known and future warning codes, registration comparisons and previous/current correction context remain readable without asserting document authenticity');
