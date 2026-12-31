@@ -49,8 +49,17 @@ await context.route('**/*',async route=>{
 const staff=await context.newPage(),vendor=await context.newPage();contextPages=[staff,vendor];for(const page of[staff,vendor]){page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));}
 const open=async(page,role)=>{await page.goto('https://tracking.fixture.invalid/?actor='+role);await page.addStyleTag({path:'src/styles.css'});await page.addScriptTag({content:bundle.outputFiles[0].text});};
 const refresh=async()=>{await Promise.all([staff,vendor].map(page=>page.evaluate(()=>window.emit())));};
-await open(staff,'admin');await staff.getByRole('button',{name:'Open request',exact:true}).first().click();await staff.locator('.tech-request-detail').waitFor();assert.equal(await staff.locator('.admin-request-grid').isVisible(),false,'Focused request matches the approved detail screen');
+await open(staff,'admin');await staff.getByRole('button',{name:'Open request',exact:true}).first().click();try{await staff.locator('.tech-request-detail').waitFor();}catch(error){console.log(JSON.stringify({startupErrors:errors,body:await staff.locator('body').innerText()}));throw error;}assert.equal(await staff.locator('.admin-request-grid').isVisible(),false,'Focused request matches the approved detail screen');
 const header=await staff.locator('.admin-topbar-left').innerHTML(),nav=await staff.locator('.tabbar').innerHTML();
+for(const summary of await staff.locator('.tech-admin-actions > details > summary').all()) {
+ assert.equal(await summary.evaluate(node=>getComputedStyle(node).borderTopWidth),'1px','Action disclosures have a visible button boundary');
+ assert.equal(await summary.evaluate(node=>getComputedStyle(node,'::after').content),'""','Action disclosures show a chevron');
+}
+await staff.locator('.tech-decline > summary').click();await staff.getByLabel('Reason for declining',{exact:false}).waitFor();await staff.locator('.tech-decline > summary').click();
+await staff.locator('.tech-machine-evidence > summary').click();assert.equal(await staff.locator('.tech-machine-evidence h4').count(),0,'Machine photo heading appears only once');
+for(const width of [482,1440]){await staff.setViewportSize({width,height:1000});await staff.screenshot({path:out+'/action-controls-'+width+'.png',fullPage:true});}
+await staff.setViewportSize({width:390,height:900});
+
 await staff.getByLabel('Technician name',{exact:false}).fill('Rajesh Kumar');await staff.getByLabel('Technician phone (optional)',{exact:true}).fill('9876543210');
 await staff.evaluate(()=>window.failNext='rpc');await staff.getByRole('button',{name:'Assign technician',exact:true}).click();await staff.getByRole('alert').filter({hasText:'Temporary test network failure'}).waitFor();assert.equal(await staff.getByLabel('Technician name',{exact:false}).inputValue(),'Rajesh Kumar');
 await staff.getByRole('button',{name:'Retry update',exact:true}).click();await staff.locator('.tech-stage.is-assigned').waitFor();

@@ -744,11 +744,11 @@ function RequestQueue({ title, rows, activeStatuses, renderRequest, loadError, o
   </section>;
 }
 
-function RequestMachinePhotos({ equipmentId }) {
-  return equipmentId ? <MachinePhotoEvidence key={equipmentId} equipmentId={equipmentId} /> : null;
+function RequestMachinePhotos({ equipmentId, showHeading = true }) {
+  return equipmentId ? <MachinePhotoEvidence key={equipmentId} equipmentId={equipmentId} showHeading={showHeading} /> : null;
 }
 
-function MachinePhotoEvidence({ equipmentId }) {
+function MachinePhotoEvidence({ equipmentId, showHeading = true }) {
   const [visible, setVisible] = useState(false);
   const [initialId, setInitialId] = useState(null);
   const sectionRef = useRef(null);
@@ -764,7 +764,7 @@ function MachinePhotoEvidence({ equipmentId }) {
   const { rows, error, reload } = useRows('equipment_photos', { eq: { equipment_id: equipmentId } }, [], visible);
   const images = rows?.filter(photo => photo.equipment_id === equipmentId && !photo.is_draft && photo.path) || [];
   return <section className="admin-service-media" aria-label={t('Machine photos')} ref={sectionRef}>
-    <h4>{t('Machine photos')}</h4>
+    {showHeading && <h4>{t('Machine photos')}</h4>}
     {error ? <p role="alert">{t('Could not load photos.')} <button type="button" className="btn small" onClick={reload}>{t('Retry')}</button></p> : !rows ? <p className="small muted" role="status">{t('Loading photos…')}</p> : images.length ?
       <div className="machine-review-photos" ref={thumbnailRoot}>
         {images.map((photo, index) => <button key={photo.id} data-photo-path={photo.path} type="button" aria-label={t('Open photo') + ' ' + (index + 1)} onClick={() => setInitialId(photo.id)}><Img path={photo.path} /></button>)}

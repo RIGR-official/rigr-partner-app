@@ -12844,3 +12844,20 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 .tech-progress-panel.is-collapsible>summary { display:list-item; min-height:44px; padding:.6rem 0; color:#244f80; font-weight:var(--font-semibold); cursor:pointer; }
 .tech-progress-panel.is-collapsible .tech-progress>h3 { display:none; }
 @media(max-width:999px) { .tech-progress-panel { order:3; } }
+
+/* Technician controls keep a visible affordance in both expanded and closed states. */
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)>summary {
+ display:flex; align-items:center; justify-content:space-between; gap:.75rem; min-height:48px; padding:.75rem 1rem; margin:0; border:1px solid #acbdd2; border-radius:10px; background:#f2f6fb; color:#192c4d; font-size:var(--text-label); font-weight:var(--font-semibold); line-height:1.4; list-style:none; cursor:pointer;
+}
+.tech-request-detail details>summary::-webkit-details-marker { display:none; }
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)>summary::after {
+ content:''; flex:0 0 .5rem; width:.5rem; height:.5rem; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg); margin-inline:.25rem; align-self:center;
+}
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)[open]>summary::after { transform:rotate(225deg); }
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)>summary:hover { background:#e5edf7; border-color:#617e9e; }
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)[open]>summary { margin-bottom:.75rem; }
+.tech-request-detail .tech-admin-actions .tech-decline>summary,.tech-request-detail .tech-cancel-panel>summary { border-color:#d9a7a2; background:#fff4f2; color:#a32823; }
+.tech-request-detail .tech-admin-actions .tech-decline>summary:hover,.tech-request-detail .tech-cancel-panel>summary:hover { background:#fce7e4; border-color:#a32823; }
+.tech-request-detail .tech-section :is(input:not([type=file]):not([type=radio]):not([type=checkbox]),select,textarea) { border:1px solid #acbdd2; border-radius:9px; background:#fff; color:#192c4d; padding:.625rem .75rem; min-height:44px; font:inherit; }
+.tech-request-detail .tech-section input[type=datetime-local] { appearance:auto; }
+.tech-request-detail .tech-admin-actions>details+details { padding-top:.75rem; }
