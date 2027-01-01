@@ -31,6 +31,7 @@ export default function OwnerApplicationDetails({ owner, assignedAlias, panValid
     <section className="owner-profile-section" aria-labelledby={prefix + '-business'}>
       <h3 id={prefix + '-business'}><OwnerReviewIcon kind="business" />{t('Business details')}</h3>
       <dl className="owner-profile-values">
+        <Field label="Business name" literal><strong>{owner.business_name || t('Business name not provided')}</strong></Field>
         <Field label="Business type"><strong className="owner-business-type-label">{details.businessType ? t(details.businessType) : t('Business type not provided')}</strong></Field>
         <Field label={details.panLabel}><span data-no-translate>{details.pan || t('PAN not provided')}</span><span className={`owner-status ${panValid ? 'is-neutral' : 'is-missing'}`}>{t(panValid ? 'Format valid' : 'Check PAN format')}</span></Field>
         <Field label="GSTIN"><span data-no-translate>{details.gstin || t(hasGstDocument ? 'GSTIN not provided' : 'No GSTIN submitted')}</span>{details.gstin && <span className={`owner-status ${gstError ? 'is-missing' : 'is-neutral'}`}>{t(gstError ? 'Check GST details' : 'Format valid')}</span>}</Field>

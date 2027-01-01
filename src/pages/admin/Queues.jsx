@@ -1,4 +1,5 @@
 import OwnerApplicationDetails from '../../components/admin/OwnerApplicationDetails.jsx';
+import VendorAuthorLink from '../../components/admin/VendorAuthorLink.jsx';
 import AdminQueueTools, { useAdminQueueTools } from '../../components/admin/AdminQueueTools.jsx';
 import { useAdminQueueRows } from '../../lib/useAdminQueueRows.js';
 import { loadAdminQueueRows } from '../../lib/adminQueueFilters.js';
@@ -395,7 +396,6 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
   const hasGstin = Boolean(String(p.gstin || '').trim());
   const gstError = hasGstin ? validGstin(p.gstin, p.pan || '') : '';
   const mine = docs || [];
-  const businessType = businessKyc[p.business_type];
   const authorityRequired = requiresRepresentativeProof(p.business_type, p.representative_role);
   const required = requiredRegistrationDocuments(hasGstin || mine.some(doc => doc.kind === 'gst'), authorityRequired, p.business_type);
   const kinds = ['pan', 'gst', 'cheque', 'address', 'personal_id', 'authority', 'declaration'].filter(kind => required.includes(kind) || mine.some(doc => doc.kind === kind) || (kind === 'authority' && authorityRequired));
@@ -416,7 +416,6 @@ function OwnerReviewCard({ p, alias, me, rej, setRej, setInspected, finish, open
       {imageId && images.some(image => image.id === imageId) && <MachineMediaViewer items={images} initialId={imageId} gallery bucket="owner-docs" galleryTitle="Uploaded document images" onClose={() => setImageId(null)} />}
       <header className="owner-review-identity">
         <div><h2 data-no-translate>{p.business_name || t('Business name not provided')}</h2>
-          <p className="owner-review-business-kind"><span>{t('Business type')}</span><strong>{t(businessType?.label || p.business_type || 'Business type not provided')}</strong></p>
         </div>
         <span className={`owner-status ${p.status === 'approved' ? 'is-approved' : p.status === 'rejected' ? 'is-missing' : 'is-pending'}`}>{t(p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending review')}</span>
       </header>
@@ -972,7 +971,7 @@ export function Chat({ me, heldQueue }) {
         : allMsgs?.find(item => item.id === report.message_id);
       return <article key={report.id} className="admin-service-card admin-moderation-card">
         <header className="admin-service-heading">
-          <div><h2 data-no-translate>{who(owners, message?.author_id || report.author_id)}</h2><RequestTimestamp value={report.created_at} label="Reported" /></div>
+          <div><h2 data-no-translate><VendorAuthorLink authorId={message?.author_id || report.author_id}>{who(owners, message?.author_id || report.author_id)}</VendorAuthorLink></h2><RequestTimestamp value={report.created_at} label="Reported" /></div>
           <Chip kind="warn">{t(report.reason === 'blocked_word_feedback' ? 'Blocked word' : 'Reported')}</Chip>
         </header>
         <div className="admin-service-body">
@@ -990,8 +989,8 @@ export function Chat({ me, heldQueue }) {
       </article>;
     })}
     {view === 'held' && filteredChat.map(item => <article key={item.table + ':' + item.id} className="admin-service-card admin-moderation-card">
-      <header className="admin-service-heading"><div><h2 data-no-translate>{item.title || who(owners, item.author_id)}</h2>
-        {item.title && <p className="muted" data-no-translate>{who(owners, item.author_id)}</p>}
+      <header className="admin-service-heading"><div><h2 data-no-translate>{item.title || <VendorAuthorLink authorId={item.author_id}>{who(owners, item.author_id)}</VendorAuthorLink>}</h2>
+        {item.title && <p className="muted" data-no-translate><VendorAuthorLink authorId={item.author_id}>{who(owners, item.author_id)}</VendorAuthorLink></p>}
         <RequestTimestamp value={item.created_at} label="Posted" /></div><Chip kind="warn">{t('Held for review')}</Chip></header>
       <div className="admin-service-body"><p className="admin-moderation-message" data-no-translate>{item.body}</p></div>
       <footer className="admin-service-actions">
@@ -1000,7 +999,7 @@ export function Chat({ me, heldQueue }) {
       </footer>
     </article>)}
     {view === 'blocked' && filteredChat.map(event => <article key={event.id} className="admin-service-card admin-moderation-card">
-      <header className="admin-service-heading"><div><h2 data-no-translate>{who(owners, event.author_id)}</h2><RequestTimestamp value={event.created_at} label="Blocked" /></div>
+      <header className="admin-service-heading"><div><h2 data-no-translate><VendorAuthorLink authorId={event.author_id}>{who(owners, event.author_id)}</VendorAuthorLink></h2><RequestTimestamp value={event.created_at} label="Blocked" /></div>
         <Chip kind="bad">{t('Blocked')}</Chip></header>
       <div className="admin-service-body">
         <div className="admin-service-badges">

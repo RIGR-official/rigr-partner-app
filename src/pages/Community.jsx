@@ -11,6 +11,7 @@ import { useNotificationHighlight } from '../lib/useNotificationHighlight.js';
 import { buildReplyTree, loadReplyParents } from '../../shared/communityReplies.js';
 import { BackBtn, Chip, PolicyFooter, Sheet, Spinner, fmtDate, useConfirm, useToast } from '../components/ui.jsx';
 import FeatureIcon from '../components/FeatureIcon.jsx';
+import VendorAuthorLink from '../components/admin/VendorAuthorLink.jsx';
 
 const MAX = 500;
 const INITIAL_MESSAGE_PAGE_SIZE = 3;
@@ -485,11 +486,11 @@ export function Room() {
           {!threads ? <Spinner /> : sorted.length === 0 ? <p className="muted center">No posts yet. Start the conversation.</p> : sorted.map((th) => {
             const a = authors.byId.get(th.author_id);
             return (
-              <Link key={th.id} to={`/app/community/${roomId}/t/${th.id}`} className="card thread">
+              <article key={th.id} className="card thread community-profile-thread">
                 <div className="row wrap-r">{th.pinned && <Chip kind="orange">Pinned</Chip>}{th.kind === 'expert' && <Chip kind="ok">Ask an expert</Chip>}</div>
-                <strong><span data-no-translate>{th.title}</span> {newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong>
-                <span className="small muted"><span data-no-translate>{a?.alias || 'RIGR'}</span> · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
-              </Link>
+                <Link className="community-thread-open" to={`/app/community/${roomId}/t/${th.id}`}><strong><span data-no-translate>{th.title}</span> {newThreadIds.has(th.id) && <span className="community-new-badge">New</span>}</strong></Link>
+                <span className="small muted"><VendorAuthorLink authorId={a?.is_staff ? null : th.author_id}><span data-no-translate>{a?.alias || 'RIGR'}</span></VendorAuthorLink> · {ago(th.created_at)} · {th.reply_count || 0} {th.reply_count === 1 ? 'reply' : 'replies'}</span>
+              </article>
             );
           })}
           {threads && hasMoreThreads && <div ref={loadMoreRef} className="small muted center" style={{ minHeight: 24, padding: '.35rem' }}>{threadsLoading ? 'Loading more posts…' : ''}</div>}
@@ -987,11 +988,11 @@ function Thread() {
         <div data-notification-ref={m.id} className={`tw-row ${highlightedMessage === m.id ? 'notification-highlight' : ''}`}>
           {highlightedMessage === m.id && <span className="notification-highlight-label">New chat update</span>}
           <div className="tw-gutter">
-            <div className={`tw-avatar ${a?.is_expert && !maskedSelf ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</div>
+            <VendorAuthorLink authorId={maskedSelf ? null : m.author_id} name={a?.alias || 'Member'}><span className={`tw-avatar ${a?.is_expert && !maskedSelf ? 'expert' : ''}`}>{initials(a?.alias || 'Member')}</span></VendorAuthorLink>
           </div>
           <div className="tw-content">
             <div className="tw-head">
-              <b data-no-translate={a?.alias ? '' : undefined}>{a?.alias || 'Member'}</b>
+              <VendorAuthorLink authorId={maskedSelf ? null : m.author_id} name={a?.alias || 'Member'}><b data-no-translate={a?.alias ? '' : undefined}>{a?.alias || 'Member'}</b></VendorAuthorLink>
               {a?.is_expert && !maskedSelf && <Chip kind="ok">RIGR Expert</Chip>}
               {m.solved && <Chip kind="ok">Fix</Chip>}
               <span className="muted">· {ago(m.created_at)}</span>
@@ -1064,6 +1065,7 @@ function Thread() {
       </div>
       {channelKey && <ChannelHeading channel={channelKey} />}
       {showThreadCard && <ChannelHeading title={thread.title} message={thread.body} />}
+      <div className="community-thread-author small muted">{t('Posted by')} <VendorAuthorLink authorId={maskedRoot ? null : thread.author_id}><span data-no-translate>{a0?.alias || 'Member'}</span></VendorAuthorLink></div>
       {location.state?.messageHeld && !msgs && <p className="small" role="status">Message saved for review.</p>}
       <div className="row wrap-r between" style={{ gap: '.5rem', alignItems: 'center' }}>
         <label className="row small muted" style={{ margin: 0, gap: '.35rem', fontWeight: 'var(--font-semibold)' }}>
