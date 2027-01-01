@@ -12655,10 +12655,321 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 .image-preview-trigger { display:block; width:100%; height:100%; padding:0; border:0; background:transparent; cursor:zoom-in; border-radius:inherit; }
 .image-preview-trigger > img { width:100%; height:100%; object-fit:inherit; }
 .image-preview-trigger:focus-visible { outline:3px solid #315b91; outline-offset:-3px; }
-.equipment-photo-enlarge { position:absolute; left:.65rem; bottom:.65rem; z-index:2; display:grid; place-items:center; width:44px; height:44px; border:1px solid #d4deea; border-radius:50%; color:#192c4d; background:white; cursor:zoom-in; }
 
 .photo .image-preview-trigger > img { object-fit:cover; }
 .equipment-preview-hero .image-preview-trigger > img { display:block; object-fit:contain; }
+/* Technician requests: one shared tracking surface for staff and vendors. */
+.tech-request-detail { display:grid; gap:1rem; min-width:0; padding-bottom:1rem; }
+.tech-back { justify-self:start; min-height:44px; }
+.tech-detail-header { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:.75rem; }
+.tech-detail-header h2 { margin:0; font-size:var(--text-page); color:var(--navy); }
+.tech-detail-header p { margin:.35rem 0 0; overflow-wrap:anywhere; }
+.tech-stage { display:inline-flex; padding:.35rem .65rem; border-radius:8px; background:#e8eff8; color:#204875; font-size:var(--text-label); font-weight:var(--font-semibold); max-width:100%; overflow-wrap:anywhere; }
+.tech-stage.is-awaiting_confirmation { background:#fff1c9; color:#755000; }
+.tech-stage.is-closed { background:#e2f2e9; color:#126044; }
+.tech-stage.is-cancelled,.tech-stage.is-declined,.tech-urgent { background:#fce9e6; color:#9b241d; }
+.tech-problem { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; margin:0; }
+.tech-urgent { padding:.2rem .5rem; border-radius:6px; font-size:var(--text-caption); }
+.tech-problem-description { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.tech-detail-grid,.tech-detail-main,.tech-detail-conversation { display:grid; align-content:start; gap:1rem; min-width:0; }
+.tech-section { padding:1rem; border:1px solid var(--line); border-radius:12px; background:#fff; min-width:0; }
+.tech-section h3 { display:flex; align-items:center; gap:.5rem; margin:0 0 .75rem; font-size:var(--text-subheading); }
+.tech-section h3 svg { width:20px; height:20px; flex:none; }
+.tech-section p { overflow-wrap:anywhere; }
+.tech-section form,.tech-confirmation { display:grid; gap:.65rem; }
+.tech-section form { margin-top:.75rem; }
+.tech-section input,.tech-section select,.tech-section textarea { width:100%; min-width:0; max-width:100%; }
+.tech-section .btn { min-height:44px; }
+.tech-section form .btn,.tech-confirmation>.btn { min-height:48px; }
+.tech-section summary { cursor:pointer; min-height:44px; padding:.55rem 0; font-weight:var(--font-semibold); }
+.tech-section details+details { border-top:1px solid var(--line); margin-top:.65rem; }
+.tech-section dl { display:grid; gap:.75rem; margin:0; }
+.tech-section dt { font-size:var(--text-label); color:var(--muted); margin-bottom:.25rem; }
+.tech-section dd { margin:0; font-weight:var(--font-semibold); overflow-wrap:anywhere; }
+.tech-notice { background:#fff4d9; color:#654700; border:1px solid #ecd19a; border-radius:8px; padding:.65rem; font-size:var(--text-label); }
+.tech-progress ol { padding:0; margin:0; list-style:none; }
+.tech-progress li { display:flex; gap:.75rem; position:relative; padding-bottom:1.1rem; }
+.tech-progress li:not(:last-child):before { content:''; position:absolute; left:11px; top:24px; bottom:0; width:2px; background:#d5dce5; }
+.tech-step-icon { display:grid; place-items:center; width:24px; height:24px; flex:0 0 24px; border:2px solid #8b97a7; border-radius:50%; color:#fff; background:#fff; }
+.tech-progress .is-done .tech-step-icon { background:#17664a; border-color:#17664a; }
+.tech-progress .is-current .tech-step-icon { border:6px solid #315b91; box-shadow:inset 0 0 0 2px #fff; background:#315b91; }
+.tech-progress .is-current strong { color:#214e87; }
+.tech-progress li strong { font-size:var(--text-label); }
+.tech-progress li small { display:block; color:var(--muted); margin-top:.2rem; }
+.tech-next-action { margin:0; padding-top:.75rem; border-top:1px solid var(--line); }
+.tech-message { margin:.75rem 0; padding:.75rem; border-radius:10px; background:#eef3f9; }
+.tech-message.is-vendor { background:#f6f7f9; border:1px solid #dfe4eb; }
+.tech-message>div:first-child { display:flex; flex-wrap:wrap; gap:.3rem .75rem; justify-content:space-between; }
+.tech-message p,.tech-event p { margin:.5rem 0 0; white-space:pre-wrap; }
+.tech-message time,.tech-event time { color:var(--muted); font-size:var(--text-caption); }
+.tech-event { padding:.75rem 0; border-bottom:1px solid var(--line); }
+.tech-event>time { display:block; margin-top:.25rem; }
+.tech-attachments { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.5rem; }
+.tech-attachments .btn { display:flex; align-items:center; gap:.4rem; max-width:100%; white-space:normal; text-align:start; overflow-wrap:anywhere; }
+.tech-attachments svg { flex:none; }
+.tech-file-picker { display:grid; gap:.5rem; font-size:var(--text-label); }
+.tech-file-picker label>span { display:block; }
+.tech-file-picker input { font-size:var(--text-caption); }
+.tech-selected-file { display:flex; align-items:center; justify-content:space-between; gap:.5rem; overflow-wrap:anywhere; }
+.tech-selected-file span { min-width:0; }
+.tech-rating { margin:0; padding:0; border:0; }
+.tech-rating>div { display:flex; flex-wrap:wrap; gap:.25rem; }
+.tech-rating label { position:relative; display:grid; place-items:center; width:44px; height:44px; cursor:pointer; color:#53627a; }
+.tech-rating input { position:absolute; inset:0; opacity:0; cursor:pointer; margin:0; }
+.tech-rating svg { width:28px; height:28px; pointer-events:none; }
+.tech-rating label.is-selected { color:#9a5200; }
+.tech-rating label.is-selected svg { fill:#ffd980; }
+.tech-rating label:focus-within { outline:3px solid #315b91; outline-offset:1px; border-radius:6px; }
+.tech-internal-notes { background:#f5f7fa; }
+.tech-request-detail :is(button,a,input,textarea,select,summary):focus-visible { outline:3px solid #315b91; outline-offset:2px; }
+.tech-request-row { display:grid; gap:.7rem; padding:1rem; border:1px solid var(--line); border-radius:12px; background:#fff; }
+.tech-request-row h3 { margin:0; }
+.tech-request-row p { margin:0; overflow-wrap:anywhere; }
+.tech-request-row .btn { min-height:44px; justify-self:start; }
+@media(min-width:1000px) { .tech-detail-grid { grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr); } }
+
+.tech-section-links { display:flex; flex-wrap:wrap; gap:.5rem 1rem; font-size:var(--text-label); }
+.tech-section-links a { min-height:44px; display:inline-flex; align-items:center; color:#244f80; text-underline-offset:3px; }
+.tech-progress,.tech-messages { scroll-margin-top:5rem; }
+.tech-file-picker input[type=file] { padding:0; border:0; border-radius:0; min-height:44px; background:transparent; }
+.tech-file-picker input::file-selector-button { min-height:44px; margin-right:.5rem; padding:.5rem .75rem; border:1px solid #9baec6; border-radius:8px; color:#192c4d; background:#fff; font:inherit; cursor:pointer; }
+
+.tech-detail-header>div { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.tech-request-detail .btn { white-space:normal; max-width:100%; overflow-wrap:anywhere; }
+/* Match the approved tracking composition: prominent visit time, open timeline,
+   compact conversation, with visit editing revealed only when needed. */
+.tech-request-detail { gap:.9rem; }
+.tech-back { display:inline-flex; align-items:center; gap:.45rem; min-height:44px; padding:0; border:0; background:transparent; color:#244f80; font-weight:var(--font-semibold); font-size:var(--text-label); cursor:pointer; }
+.tech-back svg { flex:none; width:20px; height:20px; }
+.tech-detail-header { display:grid; justify-items:start; gap:.45rem; }
+.tech-detail-header h2 { font-size:var(--text-title); line-height:1.2; }
+.tech-detail-header .tech-request-reference { margin:0; color:#263955; font-size:var(--text-label); }
+.tech-stage { border-radius:7px; }
+.tech-request-context { display:flex; gap:.75rem; align-items:center; }
+.tech-request-context>svg { flex:none; width:32px; height:32px; }
+.tech-request-context>div { min-width:0; }
+.tech-owner-name { margin:0 0 .3rem; font-weight:var(--font-semibold); overflow-wrap:anywhere; }
+.tech-problem { font-size:var(--text-label); gap:.3rem .7rem; }
+.tech-problem-fold { color:var(--muted); font-size:var(--text-label); }
+.tech-problem-fold summary { cursor:pointer; padding:.35rem 0; }
+.tech-problem-fold p { white-space:pre-wrap; overflow-wrap:anywhere; margin:.4rem 0 0; }
+.tech-visit-card { border:1px solid #becfe4; background:#fff; border-radius:11px; overflow:hidden; min-width:0; }
+.tech-visit-time { display:flex; align-items:flex-start; gap:.65rem; padding:.8rem 1rem; background:#dceafb; color:#192c4d; font-size:var(--text-subheading); }
+.tech-visit-time svg { flex:0 0 23px; width:23px; height:23px; margin-top:.1rem; }
+.tech-visit-contact { display:flex; align-items:center; gap:.65rem; padding:.75rem 1rem .4rem; font-size:var(--text-label); }
+.tech-visit-contact svg { flex:none; }
+.tech-visit-links { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; padding:.25rem 1rem .75rem; }
+.tech-visit-links:empty { display:none; }
+.tech-visit-links .tech-call { display:inline-flex; align-items:center; gap:.45rem; min-width:88px; justify-content:center; }
+.tech-visit-links .linkbtn { min-height:44px; padding:.35rem 0; color:#24568e; font-weight:var(--font-semibold); }
+.tech-arrival-note { padding:.65rem 1rem; margin:0; border-top:1px solid #d9e2ee; font-size:var(--text-caption); color:var(--muted); }
+.tech-progress,.tech-messages { padding:.3rem 0 .75rem; border:0; border-radius:0; background:transparent; }
+.tech-progress { border-bottom:1px solid #cdd8e5; }
+.tech-progress h3,.tech-messages h3 { font-size:var(--text-subheading); margin-bottom:.85rem; }
+.tech-progress li { padding-bottom:.9rem; }
+.tech-progress li:last-child { padding-bottom:.25rem; }
+.tech-progress li:not(.is-done):not(.is-current) strong { font-weight:var(--font-medium); }
+.tech-progress .is-done:not(:last-child):before { background:#68a17c; }
+.tech-progress .is-current strong { display:inline; padding:.15rem .4rem; border-radius:6px; background:#deebfb; color:#214f89; }
+.tech-next-action { margin-top:.75rem; padding-top:.65rem; font-size:var(--text-caption); color:var(--muted); }
+.tech-message-count { display:inline-flex; align-items:center; justify-content:center; min-width:25px; min-height:25px; border-radius:12px; padding:.1rem .4rem; background:#dceafb; color:#214e86; font-size:var(--text-label); }
+.tech-message-privacy { margin:-.25rem 0 .75rem; font-size:var(--text-caption); }
+.tech-message { display:grid; grid-template-columns:24px minmax(0,1fr); gap:.65rem; padding:.75rem; margin:.7rem 0; background:#edf2f8; border:0; }
+.tech-message.is-vendor { border:0; background:#edf1f6; }
+.tech-message>.tech-message-icon { display:block; padding-top:.1rem; }
+.tech-message-icon svg { width:23px; height:23px; }
+.tech-message-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:.25rem .6rem; font-size:var(--text-label); }
+.tech-message p { font-size:var(--text-label); line-height:1.5; }
+.tech-message-copy { min-width:0; }
+.tech-message-form { gap:.5rem; }
+.tech-composer-row { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:.45rem; align-items:end; }
+.tech-composer-row .btn { width:44px; min-width:44px; height:46px; min-height:46px; padding:.5rem; display:grid; place-items:center; }
+.tech-composer-row textarea { margin:0; height:46px; min-height:46px; max-height:144px; padding:.65rem .7rem; border:1px solid #b5c1d3; border-radius:9px; resize:none; font-size:var(--text-label); line-height:1.4; }
+.tech-composer-row .tech-send { background:#f77917; border-color:#f77917; color:#fff; }
+.tech-composer-row .tech-send svg { width:22px; height:22px; }
+.tech-attach-toggle { position:relative; }
+.tech-attach-toggle span { position:absolute; top:-5px; right:-5px; min-width:18px; height:18px; border-radius:9px; background:#192c4d; color:#fff; font-size:11px; }
+.tech-message-form>div[hidden] { display:none; }
+.tech-actions-panel { padding:.25rem .9rem; }
+.tech-actions-panel>summary { min-height:48px; display:flex; align-items:center; justify-content:center; padding:.65rem; margin:.45rem 0; border-radius:9px; background:#f77917; color:#fff; font-weight:var(--font-semibold); list-style:none; }
+.tech-actions-panel>summary::-webkit-details-marker { display:none; }
+.tech-actions-panel[open]>summary { justify-content:flex-start; background:transparent; color:#192c4d; padding:.35rem 0; }
+.tech-actions-panel>.tech-admin-actions { padding:0 0 .75rem; border:0; border-radius:0; background:transparent; }
+.tech-actions-panel .tech-admin-actions>h3 { display:none; }
+.tech-internal-notes { padding:.15rem .8rem; background:transparent; border-color:#b8c7d9; }
+.tech-internal-notes>summary { font-size:var(--text-label); }
+.tech-confirmation { gap:.65rem; }
+.tech-confirmation>h3 { margin:0; }
+.tech-confirmation>p { margin:0 0 .2rem; color:var(--muted); font-size:var(--text-label); }
+.tech-feedback-fields { display:grid; gap:.65rem; border-top:1px solid #d8e0ea; padding-top:.9rem; margin-top:.25rem; }
+.tech-feedback-fields textarea { border:1px solid #b5c1d3; border-radius:9px; }
+.tech-rating legend { font-size:var(--text-label); font-weight:var(--font-semibold); }
+.tech-rating>div { justify-content:flex-start; gap:.15rem; }
+.tech-request-detail .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+@media(max-width:999px) {
+  .tech-detail-grid { display:flex; flex-direction:column; gap:1rem; }
+  .tech-detail-main,.tech-detail-conversation { display:contents; }
+  .tech-visit-card { order:1; }
+  .tech-work-summary,.tech-decision-reason { order:2; }
+  .tech-progress { order:3; }
+  .tech-confirmation { order:4; }
+  .tech-saved-feedback { order:5; }
+  .tech-messages { order:6; }
+  .tech-internal-notes { order:7; }
+  .tech-actions-panel,.tech-admin-actions { order:8; }
+  .tech-cancel-panel { order:9; }
+  .tech-machine-evidence { order:10; }
+  .tech-history-evidence { order:11; }
+}
+
+.tech-context-symptom { margin:0; color:var(--muted); font-size:var(--text-label); overflow-wrap:anywhere; }
+.tech-message-form .tech-composer-row .btn { min-height:46px; }
+.admin-queue-dashboard:has(.tech-request-detail)>.admin-dashboard-heading,
+.admin-queue-dashboard:has(.tech-request-detail)>.admin-request-grid { display:none; }
+.tech-request-detail { scroll-margin-top:calc(var(--topbar-height) + .8rem); }
+.tech-composer-row .tech-send { background:#c45100; border-color:#c45100; }
+.tech-actions-panel>summary { background:#c45100; }
+.tech-completed-visit { padding:1rem; border-color:var(--line); }
+.tech-completed-visit h3 { margin:0 0 .7rem; font-size:var(--text-subheading); }
+.tech-completed-visit dl { margin:0; display:grid; gap:.65rem; }
+.tech-completed-visit dl>div { display:grid; grid-template-columns:minmax(90px,.8fr) minmax(0,1.4fr); gap:.6rem; padding-bottom:.6rem; border-bottom:1px solid #dde4ed; }
+.tech-completed-visit dl>div:last-child { border:0; padding-bottom:0; }
+.tech-completed-visit dt { color:#53627a; font-size:var(--text-label); }
+.tech-completed-visit dd { margin:0; min-width:0; overflow-wrap:anywhere; font-size:var(--text-label); }
+.tech-progress-panel { min-width:0; }
+.tech-progress-panel>summary { display:none; }
+.tech-progress-panel.is-collapsible>summary { display:list-item; min-height:44px; padding:.6rem 0; color:#244f80; font-weight:var(--font-semibold); cursor:pointer; }
+.tech-progress-panel.is-collapsible .tech-progress>h3 { display:none; }
+@media(max-width:999px) { .tech-progress-panel { order:3; } }
+
+/* Technician controls keep a visible affordance in both expanded and closed states. */
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)>summary {
+ display:flex; align-items:center; justify-content:space-between; gap:.75rem; min-height:48px; padding:.75rem 1rem; margin:0; border:1px solid #acbdd2; border-radius:10px; background:#f2f6fb; color:#192c4d; font-size:var(--text-label); font-weight:var(--font-semibold); line-height:1.4; list-style:none; cursor:pointer;
+}
+.tech-request-detail details>summary::-webkit-details-marker { display:none; }
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)>summary::after {
+ content:''; flex:0 0 .5rem; width:.5rem; height:.5rem; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg); margin-inline:.25rem; align-self:center;
+}
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)[open]>summary::after { transform:rotate(225deg); }
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)>summary:hover { background:#e5edf7; border-color:#617e9e; }
+.tech-request-detail :is(.tech-section,.tech-admin-actions>details,.tech-problem-fold,.tech-progress-panel.is-collapsible)[open]>summary { margin-bottom:.75rem; }
+.tech-request-detail .tech-admin-actions .tech-decline>summary,.tech-request-detail .tech-cancel-panel>summary { border-color:#d9a7a2; background:#fff4f2; color:#a32823; }
+.tech-request-detail .tech-admin-actions .tech-decline>summary:hover,.tech-request-detail .tech-cancel-panel>summary:hover { background:#fce7e4; border-color:#a32823; }
+.tech-request-detail .tech-section :is(input:not([type=file]):not([type=radio]):not([type=checkbox]),select,textarea) { border:1px solid #acbdd2; border-radius:9px; background:#fff; color:#192c4d; padding:.625rem .75rem; min-height:44px; font:inherit; }
+.tech-request-detail .tech-section input[type=datetime-local] { appearance:auto; }
+.tech-request-detail .tech-admin-actions>details+details { padding-top:.75rem; }
+/* Technician queue: compact field hierarchy and restrained RIGR surfaces. */
+.technician-request-card {
+  --request-secondary: #526077;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgb(13 27 46 / 4%);
+}
+.request-card-heading { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.request-equipment-icon { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 8px; background: #edf1f6; color: var(--navy); }
+.request-card-identity { flex: 1; min-width: 0; }
+.technician-request-card .request-card-identity h3 { font-size: var(--text-body); line-height: 1.5; font-weight: 700; overflow-wrap: anywhere; color: var(--dark); }
+.technician-request-card .request-card-identity p { font-size: var(--text-label); line-height: 1.5; color: var(--request-secondary); }
+.request-call { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; margin-top: -4px; padding: 8px; color: var(--navy); border-radius: 8px; text-decoration: none; font-size: var(--text-label); font-weight: 600; }
+.request-call:hover { background: #edf1f6; }
+.request-card-statuses { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.request-status-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 8px; border-radius: 8px; font-size: var(--text-caption); line-height: 1.5; font-weight: 600; color: #244975; background: #eaf0f8; overflow-wrap: anywhere; }
+.request-status-chip svg { flex: 0 0 auto; }
+.request-status-chip.is-warning { color: #91410d; background: #fff1e6; }
+.request-status-chip.is-danger { color: var(--error); background: var(--error-bg); }
+.request-status-chip.is-success { color: var(--ok); background: var(--ok-bg); }
+.request-status-chip.is-neutral { color: #526077; background: #edf1f6; }
+.request-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.request-card-fields > div { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.request-card-fields dt { display: flex; align-items: center; gap: 8px; color: var(--request-secondary); font-size: var(--text-caption); line-height: 1.5; }
+.request-card-fields dt svg { flex: 0 0 auto; }
+.request-card-fields dd { margin: 0; font-size: var(--text-label); line-height: 1.5; font-weight: 500; color: var(--navy); overflow-wrap: anywhere; }
+.request-card-schedule { grid-column: 1 / -1; }
+.request-next-action { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid #e4e8ee; }
+.request-next-action > span { font-size: var(--text-caption); color: var(--request-secondary); font-weight: 600; }
+.request-next-action p { font-size: var(--text-label); line-height: 1.5; color: var(--navy); }
+#root .technician-request-card .request-open { display: flex; justify-self: stretch; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 8px 16px; border-radius: 8px; background: var(--navy); color: var(--white); border: 1px solid var(--navy); box-shadow: none; font-size: var(--text-label); }
+#root .technician-request-card .request-open:hover { background: var(--dark); }
+.technician-request-card :is(a,button):focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
+/* Approved technician detail layout. Scoped to staff request details only. */
+#root .tech-admin-detail { gap: 16px; color: var(--navy); }
+#root .tech-admin-detail .tech-back { color: var(--navy); }
+.tech-detail-summary { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); min-width: 0; }
+.tech-detail-summary :is(h2,h3,p,dl) { margin: 0; }
+.tech-detail-summary h2 { font-size: var(--text-subheading); line-height: 1.4; color: var(--dark); overflow-wrap: anywhere; }
+.tech-detail-summary .request-card-identity { display: grid; gap: 8px; }
+.tech-detail-summary .request-card-identity p { font-size: var(--text-label); color: #526077; line-height: 1.5; overflow-wrap: anywhere; }
+.tech-detail-summary .request-card-identity .tech-request-reference { font-size: var(--text-caption); }
+.tech-detail-summary .tech-stage { justify-self: start; padding: 4px 8px; font-size: var(--text-caption); }
+.tech-summary-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; padding-top: 16px; }
+.tech-summary-fields > div { min-width: 0; }
+.tech-summary-fields dt,.tech-summary-problem h3 { font-size: var(--text-caption); color: #526077; font-weight: 600; }
+.tech-summary-fields dd { margin: 8px 0 0; font-size: var(--text-label); font-weight: 600; overflow-wrap: anywhere; }
+.tech-summary-problem { margin-top: 16px; padding-top: 16px; border-top: 1px solid #e1e6ed; }
+.tech-summary-problem p { margin-top: 8px; font-size: var(--text-label); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tech-owner-contact { margin-top: 8px; font-size: var(--text-caption); }
+.tech-owner-contact summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: #526077; }
+.tech-owner-contact a { display: inline-flex; align-items: center; min-height: 44px; color: var(--navy); }
+#root .tech-admin-detail .tech-detail-grid { display: flex; flex-direction: column; gap: 0; }
+#root .tech-admin-detail :is(.tech-detail-main,.tech-detail-conversation) { display: contents; }
+#root .tech-admin-detail :is(.tech-visit-card,.tech-saved-feedback) { padding: 16px; border: 1px solid var(--line); background: var(--white); border-radius: 12px; margin: 0 0 16px; }
+#root .tech-admin-detail .tech-admin-visit h3 { margin: 0 0 16px; font-size: var(--text-subheading); }
+.tech-admin-contact { display: flex; gap: 16px; align-items: center; min-width: 0; }
+.tech-admin-contact > div { flex: 1; min-width: 0; display: grid; gap: 8px; font-size: var(--text-label); overflow-wrap: anywhere; }
+.tech-admin-contact small { color: #526077; font-size: var(--text-caption); }
+.tech-admin-contact > svg,.tech-admin-schedule > svg { flex: 0 0 20px; }
+.tech-admin-schedule { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #e1e6ed; font-size: var(--text-label); }
+.tech-admin-schedule > strong { font-size: var(--text-label); width: 100%; padding-left: 28px; }
+#root .tech-admin-detail .tech-change-visit { min-height: 44px; margin-top: 8px; color: var(--navy); font-size: var(--text-label); }
+#root .tech-admin-detail .tech-detail-next { order: 2; padding: 16px; background: #eef2f7; border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: var(--text-label); }
+.tech-detail-next > span { color: #526077; font-size: var(--text-caption); }
+.tech-detail-next p { margin: 0; }
+#root .tech-admin-detail .tech-actions-panel { order: 3; padding: 8px; margin: 0 0 16px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; background: var(--white); }
+#root .tech-admin-detail .tech-actions-panel > summary { display: flex; min-height: 48px; padding: 8px 16px; justify-content: space-between; background: var(--navy); color: var(--white); border: 0; border-radius: 8px; margin: 0; }
+#root .tech-admin-detail .tech-actions-panel > summary::after { display: none; }
+#root .tech-admin-detail .tech-actions-panel > summary:hover { background: var(--dark); }
+#root .tech-admin-detail .tech-actions-panel[open] > summary { margin-bottom: 16px; }
+#root .tech-admin-detail .tech-admin-actions { order: 3; box-shadow: none; }
+#root .tech-admin-detail .tech-progress-panel { order: 4; margin-bottom: 16px; }
+#root .tech-admin-detail :is(.tech-machine-evidence,.tech-history-evidence,.tech-messages,.tech-internal-notes) { padding: 0; border: 1px solid var(--line); border-radius: 0; background: var(--white); margin: 0; }
+#root .tech-admin-detail .tech-machine-evidence { order: 6; border-radius: 12px 12px 0 0; }
+#root .tech-admin-detail .tech-history-evidence { order: 7; border-top: 0; }
+#root .tech-admin-detail .tech-messages { order: 8; border-top: 0; }
+#root .tech-admin-detail .tech-internal-notes { order: 9; border-top: 0; border-radius: 0 0 12px 12px; }
+#root .tech-admin-detail .tech-saved-feedback { order: 5; }
+#root .tech-admin-detail .tech-decision-reason { order: 1; }
+#root .tech-admin-detail .tech-progress-panel > summary,#root .tech-admin-detail :is(.tech-machine-evidence,.tech-history-evidence,.tech-messages,.tech-internal-notes) > summary { display: flex; justify-content: flex-start; align-items: center; gap: 16px; min-height: 56px; padding: 16px; margin: 0; border: 0; border-radius: inherit; background: var(--white); color: var(--navy); font-size: var(--text-label); font-weight: 600; list-style: none; cursor: pointer; }
+#root .tech-admin-detail .tech-progress-panel > summary { border: 1px solid var(--line); border-radius: 12px; }
+#root .tech-admin-detail :is(.tech-progress-panel,.tech-machine-evidence,.tech-history-evidence,.tech-messages,.tech-internal-notes) > summary::after { content: ''; flex: 0 0 7px; width: 7px; height: 7px; margin-left: auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+#root .tech-admin-detail :is(.tech-progress-panel,.tech-machine-evidence,.tech-history-evidence,.tech-messages,.tech-internal-notes)[open] > summary::after { transform: rotate(45deg); }
+#root .tech-admin-detail summary > svg { flex: 0 0 20px; }
+#root .tech-admin-detail :is(.tech-machine-evidence,.tech-history-evidence,.tech-messages,.tech-internal-notes)[open] { padding-bottom: 16px; }
+#root .tech-admin-detail :is(.tech-machine-evidence,.tech-history-evidence,.tech-messages,.tech-internal-notes) > :not(summary) { margin-inline: 16px; }
+#root .tech-admin-detail .tech-progress { padding: 16px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; background: var(--white); }
+#root .tech-admin-detail .tech-progress h3 { display: none; }
+#root .tech-admin-detail .tech-message-privacy { margin-top: 8px; }
+#root .tech-admin-detail .tech-admin-actions .tech-decline > summary { border: 0; border-radius: 0; background: transparent; color: var(--error); }
+#root .tech-admin-detail :is(button,a,summary):focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+#root .tech-admin-detail .btn.primary { background: var(--navy); border-color: var(--navy); color: var(--white); }
+@media (min-width: 1000px) { #root .tech-admin-detail { max-width: 800px; margin-inline: auto; } }
+#root .tech-admin-detail > .tech-detail-grid > .tech-decline { order: 10; margin-top: 16px; }
+#root .tech-admin-detail > .tech-detail-grid > .tech-decline > summary { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 8px 16px; color: var(--error); background: transparent; border: 0; list-style: none; cursor: pointer; font-size: var(--text-label); font-weight: 600; }
+#root .tech-admin-detail > .tech-detail-grid > .tech-decline > summary::after { content: ''; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#root .tech-admin-detail > .tech-detail-grid > .tech-decline form { display: grid; gap: 8px; padding: 16px; background: var(--white); border: 1px solid var(--line); border-radius: 12px; }
+/* Keep expanded visit controls aligned with the detail screen's flat rows. */
+#root .tech-admin-detail .tech-actions-panel { padding: 16px; }
+#root .tech-admin-detail .tech-actions-panel > .tech-admin-actions { display: grid; gap: 0; padding: 0; border: 0; border-radius: 0; background: var(--white); }
+#root .tech-admin-detail .tech-actions-panel .tech-admin-actions > details { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+#root .tech-admin-detail .tech-actions-panel .tech-admin-actions > details > summary { min-height: 56px; padding: 16px; margin: 0; border: 0; border-top: 1px solid #e1e6ed; border-radius: 0; background: var(--white); color: var(--navy); font-size: var(--text-label); font-weight: 600; }
+#root .tech-admin-detail .tech-actions-panel .tech-admin-actions > details > summary:hover { background: #f7f9fc; }
+#root .tech-admin-detail .tech-actions-panel .tech-admin-actions > details > summary::after { width: 7px; height: 7px; flex-basis: 7px; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+#root .tech-admin-detail .tech-actions-panel .tech-admin-actions > details[open] > summary::after { transform: rotate(45deg); }
+#root .tech-admin-detail .tech-actions-panel .tech-admin-actions > details > form { margin: 0; padding: 0 16px 16px; }
+/* Update visit is a disclosure: its chevron follows the expanded state. */
+#root .tech-admin-detail .tech-actions-panel > summary .tech-update-chevron { width: 20px; height: 20px; flex: 0 0 20px; margin-left: auto; transform: rotate(0deg); }
+#root .tech-admin-detail .tech-actions-panel[open] > summary .tech-update-chevron { transform: rotate(90deg); }
 
 /* Saved verification outcomes, without exposing diagnostic payloads. */
 .owner-verification-results { padding:.875rem 1rem; }

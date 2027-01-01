@@ -183,7 +183,7 @@ export function useRows(tableName, opts, deps = [], enabled = true, scopeColumn,
 
 // Scoped subscriptions merge individual changes and reconcile on reconnect.
 // Unscoped lists refresh the first page when a table changes.
-export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], enabled = true, scopeColumn, nextPageSize = pageSize) {
+export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], enabled = true, scopeColumn, nextPageSize = pageSize, launchCritical = true) {
   const [rows, setRows] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -294,6 +294,6 @@ export function usePagedRows(tableName, opts = {}, pageSize = 25, deps = [], ena
     if (loadingRef.current) changesDuringFetch.current.push(apply);
     setRows(apply);
   }, [listKey]);
-  useInitialPageLoading(enabled && rows === null && !error);
+  useInitialPageLoading(launchCritical && enabled && rows === null && !error);
   return { rows, loadMore, reload, mergeRows, hasMore, loading, error };
 }

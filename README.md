@@ -157,3 +157,7 @@ Review the new counts in `server/data/india-places.json` and ship both generated
 ### Notification retention
 
 Saved notifications (read and unread) expire after **7 days**. Supabase pg_cron checks every minute. Apply `supabase/migrations/20261229160000_notification_retention_seven_days.sql` to existing databases; it replaces the previous 48-hour cleanup job. Users can still clear notifications earlier. Already deleted notifications cannot be recovered by extending retention.
+
+### Technician tracking
+
+Admin and vendor tracking, request messages, private staff notes, work updates and optional feedback use the database-enforced workflow in [Technician tracking](docs/technician-tracking.md). Apply `supabase/migrations/20261230140000_technician_tracking.sql` with the coordinated backend/frontend release; old direct technician updates are intentionally disabled.

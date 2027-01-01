@@ -39,7 +39,9 @@ db.from=table=>({
  update:async(patch,opts)=>{if(table==='equipment'&&state.holdMachineDecision)await new Promise(resolve=>state.releaseMachineDecision=resolve);if(table==='equipment'&&state.failMachineDecision)throw Error('Machine decision failed. Retry.');const hit=state.tables[table].filter(row=>matches(row,opts));hit.forEach(row=>Object.assign(row,patch));state.writes.push({table,patch,opts});window.emit();return structuredClone(hit);},
  insert:async patch=>{const row={id:'inserted-'+state.writes.length,...patch};state.writes.push({table,patch});(state.tables[table]??=[]).push(row);window.emit();return[row];},delete:async(opts)=>{if(state.failDeleteTable===table)throw Error('Mock delete failed.');const hit=(state.tables[table]||[]).filter(row=>matches(row,opts));state.tables[table]=(state.tables[table]||[]).filter(row=>!matches(row,opts));state.writes.push({table,deleted:hit});window.emit();return hit;}
 });
-db.rpc=async(name,args)=>{state.calls.push({name,args});if(name==='machine_vendor_usernames')return[];if(name==='finish_vendor_review'){
+db.rpc=async(name,args)=>{state.calls.push({name,args});if(name==='update_technician_request'){
+ const row=state.tables.technician_requests.find(r=>r.id===args.p_request_id);if(args.p_action!=='assign')throw Error('Use real SQL integration tests for tracking transitions');Object.assign(row,{status:'assigned',technician_name:args.p_data.name,tracking_version:(row.tracking_version||0)+1});state.writes.push({table:'technician_requests',patch:{status:'assigned'}});window.emit();return structuredClone(row);
+ }if(name==='machine_vendor_usernames')return[];if(name==='finish_vendor_review'){
  if(state.holdDecision)await new Promise(resolve=>state.releaseDecision=resolve);
  if(state.failDecision)throw Error('Review could not be saved. Please retry.');
  const owner=state.tables.profiles.find(p=>p.id===args.p_owner&&p.status==='pending');const attempt=state.tables.vendor_review_attempts.find(p=>p.owner_id===args.p_owner);
@@ -68,6 +70,7 @@ try{
  const review=async(id=0)=>{await row(id).getByRole('button',{name:/^Review /}).click();await page.locator('.owner-review-card').waitFor();await page.waitForFunction(id=>fixture.selects.some(q=>q.table==='kyc_documents'&&q.opts.eq?.owner_id==='owner-'+id),id);};
  const back=async()=>{await page.getByRole('button',{name:'Owner approvals',exact:true}).click();await page.locator('.owner-approval-table').waitFor();};
  const queue=label=>page.locator('.admin-request-tile').filter({hasText:label});
+ const openQueue=async label=>{if(await page.locator('.tech-back').count()&&!(await queue(label).isVisible()))await page.locator('.tech-back').click();await queue(label).click();};
 
 
 
@@ -89,33 +92,33 @@ try{
  await page.getByRole('combobox',{name:'Business type',exact:true}).selectOption('company');await page.getByText('No matching owners',{exact:true}).waitFor();
  await clearFilters();await row(0).waitFor();await checkFilterLayout('owners');
  await page.getByRole('combobox',{name:'Date range',exact:true}).selectOption('undated');await page.getByText('No matching owners',{exact:true}).waitFor();await clearFilters();
- await queue('Machine Requests').click();await page.locator('.machine-request-row').first().waitFor();await page.evaluate(()=>{fixture.tables.equipment[1].city='Jaipur';fixture.tables.equipment[1].type='Crane';window.emit();});await expandFilters();
+ await openQueue('Machine Requests');await page.locator('.machine-request-row').first().waitFor();await page.evaluate(()=>{fixture.tables.equipment[1].city='Jaipur';fixture.tables.equipment[1].type='Crane';window.emit();});await expandFilters();
  await page.getByRole('combobox',{name:'City',exact:true}).selectOption('Jaipur');await page.waitForFunction(()=>document.querySelectorAll('.machine-request-row').length===1);
  await page.getByRole('combobox',{name:'Machine type',exact:true}).selectOption('Crane');assert.equal(await page.locator('.machine-request-row').count(),1);await checkFilterLayout('machines');await clearFilters();
- await queue('Technician Requests').click();await page.locator('article[data-notification-ref="request-tech0"]').waitFor();
+ await openQueue('Technician Requests');await page.locator('article[data-notification-ref="request-tech0"]').waitFor();
  await page.evaluate(()=>{Object.assign(fixture.tables.technician_requests[0],{urgency:'breakdown'});Object.assign(fixture.tables.technician_requests[1],{city:'Jaipur',urgency:'planned'});fixture.tables.technician_requests[2].status='assigned';fixture.tables.technician_requests.push({...fixture.tables.technician_requests[0],id:'old-tech',city:'Jaipur',status:'declined'});window.emit();});await expandFilters();
- await page.locator('article[data-notification-ref="request-tech0"]').getByRole('textbox',{name:'Technician name',exact:true}).fill('Unsaved technician name');
+ assert.equal(await page.locator('article[data-notification-ref="request-tech0"]').getByRole('button',{name:'Open request',exact:true}).count(),1);
  await page.getByRole('searchbox',{name:'Search technician requests'}).fill('request-tech1');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);
  await page.getByRole('combobox',{name:'City',exact:true}).selectOption('Jaipur');await clearFilters();
- assert.equal(await page.locator('article[data-notification-ref="request-tech0"]').getByRole('textbox',{name:'Technician name',exact:true}).inputValue(),'Unsaved technician name');
+ await page.locator('article[data-notification-ref="request-tech0"]').getByRole('button',{name:'Open request',exact:true}).waitFor();
  await page.getByRole('combobox',{name:'Urgency',exact:true}).selectOption('breakdown');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);await clearFilters();await checkFilterLayout('technician');
  await page.getByRole('group',{name:'Request status'}).getByRole('button',{name:/^History/}).click();await page.locator('article[data-notification-ref="old-tech"]').waitFor();assert.equal(await page.getByRole('button',{name:'Assign',exact:true}).count(),0);
- await queue('Operator Requests').click();await page.locator('article[data-notification-ref="request-op0"]').waitFor();await page.evaluate(()=>{fixture.tables.operator_requests[0].shift='Day';Object.assign(fixture.tables.operator_requests[1],{shift:'Night',city:'Jaipur'});window.emit();});await expandFilters();
+ await openQueue('Operator Requests');await page.locator('article[data-notification-ref="request-op0"]').waitFor();await page.evaluate(()=>{fixture.tables.operator_requests[0].shift='Day';Object.assign(fixture.tables.operator_requests[1],{shift:'Night',city:'Jaipur'});window.emit();});await expandFilters();
  await page.getByRole('combobox',{name:'Shift',exact:true}).selectOption('Night');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);
  await page.getByRole('searchbox',{name:'Search operator requests'}).fill('Sharma');assert.equal(await page.locator('article.admin-service-card').count(),1);await checkFilterLayout('operator');await clearFilters();
- await queue('Parking Requests').click();await page.locator('article[data-notification-ref="request-parking0"]').waitFor();await page.evaluate(()=>{fixture.tables.parking_locations.push({id:'west',name:'West yard',city:'Jaipur',active:true,slots:4});fixture.tables.parking_requests[1].location_id='west';window.emit();});await expandFilters();
+ await openQueue('Parking Requests');await page.locator('article[data-notification-ref="request-parking0"]').waitFor();await page.evaluate(()=>{fixture.tables.parking_locations.push({id:'west',name:'West yard',city:'Jaipur',active:true,slots:4});fixture.tables.parking_requests[1].location_id='west';window.emit();});await expandFilters();
  await page.locator('article[data-notification-ref="request-parking0"]').getByRole('textbox',{name:/Note to owner/}).fill('Saved while filtering');
  await page.getByRole('searchbox',{name:'Search parking requests'}).fill('West yard');await page.waitForFunction(()=>document.querySelectorAll('article.admin-service-card').length===1);
  await page.getByRole('combobox',{name:'City',exact:true}).selectOption('Jaipur');await page.getByRole('combobox',{name:'Parking location',exact:true}).selectOption('West yard');await checkFilterLayout('parking');await clearFilters();
  assert.equal(await page.locator('article[data-notification-ref="request-parking0"]').getByRole('textbox',{name:/Note to owner/}).inputValue(),'Saved while filtering');
  await page.evaluate(()=>{fixture.tables.parking_requests[1].status='declined';window.emit();});await page.getByRole('group',{name:'Parking request status'}).getByRole('button',{name:/^Declined/}).click();await page.locator('article[data-notification-ref="request-parking1"]').waitFor();assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);
- await queue('Flagged Chat').click();await page.evaluate(()=>{fixture.tables.reports=Array.from({length:36},(_,index)=>({id:'report-'+index,author_id:'owner-0',reporter_id:'owner-1',room_id:index===35?'delhi-ncr':'general',message_body:index===35?'Distinct older issue':'Other report '+index,reason:'Spam',created_at:index===35?'2026-01-01':'2026-12-28'}));window.emit();});
+ await openQueue('Flagged Chat');await page.evaluate(()=>{fixture.tables.reports=Array.from({length:36},(_,index)=>({id:'report-'+index,author_id:'owner-0',reporter_id:'owner-1',room_id:index===35?'delhi-ncr':'general',message_body:index===35?'Distinct older issue':'Other report '+index,reason:'Spam',created_at:index===35?'2026-01-01':'2026-12-28'}));window.emit();});
  await page.getByRole('searchbox',{name:'Search flagged chat'}).fill('Distinct older issue');await page.getByText('Distinct older issue',{exact:true}).waitFor();assert.equal(await page.locator('.admin-moderation-card').count(),1);await expandFilters();
  await page.getByRole('combobox',{name:'Community',exact:true}).selectOption('Delhi NCR');assert.equal(await page.locator('.admin-moderation-card').count(),1);await checkFilterLayout('chat');await clearFilters();
  assert.equal(await page.locator('.admin-moderation-card').count(),36,'Search includes moderation records past the old 30-row cap');
  await page.getByRole('combobox',{name:'Sort records',exact:true}).selectOption('oldest');assert.match(await page.locator('.admin-moderation-card').first().textContent(),/Distinct older issue/);await clearFilters();
  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'Search, filters and sorting do not write data');
- checks.push('Every queue supports scoped search and expandable date/field filters with reset, counts and sorting; history stays read-only, hidden form drafts survive filtering, older moderation records are searchable, and all six panels reflow in English/Hindi and enlarged text');
+ checks.push('Every queue supports scoped search and expandable date/field filters with reset, counts and sorting; history stays read-only, request cards remain accessible after filtering, older moderation records are searchable, and all six panels reflow in English/Hindi and enlarged text');
  if(process.env.RIGR_QUEUE_FILTERS_ONLY){assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,screenshots:filterShots},null,2));} else {
  const iconShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-admin-3d-'));
  await open();await row(0).waitFor();
@@ -137,9 +140,9 @@ try{
  }
  await page.evaluate(()=>window.lang('en'));await page.setViewportSize({width:320,height:900});await page.evaluate(()=>document.documentElement.style.fontSize='200%');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'3D icons at 200 percent text');await page.evaluate(()=>document.documentElement.style.fontSize='');
- for(const label of ['Machine Requests','Technician Requests','Operator Requests','Parking Requests','Flagged Chat','Owner Approvals']){await queue(label).click();assert.equal(await queue(label).getAttribute('aria-pressed'),'true');}
+ for(const label of ['Machine Requests','Technician Requests','Operator Requests','Parking Requests','Flagged Chat','Owner Approvals']){await openQueue(label);assert.equal(await queue(label).getAttribute('aria-pressed'),'true');}
  assert.equal(await page.locator('.admin-topbar').innerHTML(),headerBefore,'Header artwork unchanged');assert.equal(await page.locator('.tabbar').innerHTML(),navigationBefore,'Navigation icons unchanged');
- await page.route('**/icons/admin-queues/chat.webp',route=>route.abort());await open();await queue('Flagged Chat').click();assert.equal(await queue('Flagged Chat').getAttribute('aria-pressed'),'true');await page.unroute('**/icons/admin-queues/chat.webp');
+ await page.route('**/icons/admin-queues/chat.webp',route=>route.abort());await open();await openQueue('Flagged Chat');assert.equal(await queue('Flagged Chat').getAttribute('aria-pressed'),'true');await page.unroute('**/icons/admin-queues/chat.webp');
  checks.push('All six 3D images load, preserve card geometry, remain decorative and retain queue navigation, header and tab icons across seven desktop/mobile widths, English/Hindi, 200 percent text and failed-image loading');
  if(process.env.RIGR_QUEUE_ICONS_ONLY){assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,screenshots:iconShots},null,2));} else {
  const phoneShots=fs.mkdtempSync(path.join(os.tmpdir(),'rigr-phone-display-'));
@@ -161,9 +164,9 @@ try{
  await open();await row(0).waitFor();await page.evaluate(()=>{fixture.tables.profiles[0].mobile='919266687051';window.emit();});
  await page.getByRole('searchbox',{name:'Search owners'}).fill('+91 92666 87051');await row(0).waitFor();assert.equal(await page.locator('.owner-table-body > [role=row]').count(),1);
  await review(0);await page.getByText('+91 92666 87051',{exact:true}).waitFor();
- await queue('Parking Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
- await queue('Technician Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
- await queue('Operator Requests').click();await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
+ await openQueue('Parking Requests');await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
+ await openQueue('Technician Requests');await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
+ await openQueue('Operator Requests');await page.getByText('Sharma Equipments (+91 92666 87051)',{exact:false}).first().waitFor();
  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'Phone display and search do not rewrite saved data');
  checks.push('Staff mobile/desktop lists and details, owner reviews, and parking/operator/technician cards share grouped phone display; raw and formatted search work without data changes');
  if(process.env.RIGR_PHONE_DISPLAY_ONLY){assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,checks,screenshots:phoneShots},null,2));} else {
@@ -267,14 +270,14 @@ try{
  checks.push('Super admin/admin/KYC/moderator/vendor views retain their queue, registration and staff-navigation permissions');
  await open('notification');await page.locator('.owner-review-card').waitFor();assert.match(await page.locator('.owner-review-identity').innerText(),/Northline/);
  await open();await page.getByRole('button',{name:/New Registration/i}).click();await page.getByRole('dialog',{name:/New Registration/i}).waitFor();await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
- for(const label of ['Machine Requests','Technician Requests','Operator Requests','Parking Requests','Flagged Chat','Owner Approvals']){await queue(label).click();await page.waitForFunction(label=>[...document.querySelectorAll('.admin-request-tile')].some(n=>n.getAttribute('aria-pressed')==='true'&&n.textContent.toLowerCase().includes(label.toLowerCase())),label);}
+ for(const label of ['Machine Requests','Technician Requests','Operator Requests','Parking Requests','Flagged Chat','Owner Approvals']){await openQueue(label);await page.waitForFunction(label=>[...document.querySelectorAll('.admin-request-tile')].some(n=>n.getAttribute('aria-pressed')==='true'&&n.textContent.toLowerCase().includes(label.toLowerCase())),label);}
  checks.push('Notification deep links open the correct review; registration dialog and all six existing queue views still open');
- await open();await queue('Machine Requests').click();await page.locator('article[data-notification-ref="machine-0"]').getByRole('button',{name:/^Review /}).click();const machine=page.locator('article[data-notification-ref="machine-0"]');await machine.getByRole('button',{name:'Set live',exact:true}).click();await page.waitForFunction(()=>fixture.tables.equipment[0].status==='live');
+ await open();await openQueue('Machine Requests');await page.locator('article[data-notification-ref="machine-0"]').getByRole('button',{name:/^Review /}).click();const machine=page.locator('article[data-notification-ref="machine-0"]');await machine.getByRole('button',{name:'Set live',exact:true}).click();await page.waitForFunction(()=>fixture.tables.equipment[0].status==='live');
  await page.getByRole('button',{name:'Machine requests',exact:true}).click();await page.locator('article[data-notification-ref="machine-1"]').getByRole('button',{name:/^Review /}).click();const correction=page.locator('article[data-notification-ref="machine-1"]');await correction.getByRole('button',{name:'Send back',exact:true}).click();assert.equal(await page.evaluate(()=>fixture.tables.equipment[1].status),'pending');await correction.getByRole('textbox',{name:'Reason',exact:true}).fill('Replace the unreadable proof.');await correction.getByRole('button',{name:'Send back',exact:true}).click();await page.waitForFunction(()=>fixture.tables.equipment[1].status==='rejected');
- await queue('Technician Requests').click();const tech=page.locator('article[data-notification-ref="request-tech0"]');await tech.getByRole('textbox',{name:'Technician name',exact:true}).fill('Sample Technician');await tech.getByRole('button',{name:'Assign',exact:true}).click();await page.waitForFunction(()=>fixture.tables.technician_requests[0].status==='assigned');
- await queue('Operator Requests').click();await page.locator('article[data-notification-ref="request-op0"]').getByRole('button',{name:'Operator provided',exact:true}).click();await page.waitForFunction(()=>fixture.tables.operator_requests[0].status==='provided');
- await queue('Parking Requests').click();await page.locator('article[data-notification-ref="request-parking0"]').getByRole('button',{name:'Approve',exact:true}).click();await page.waitForFunction(()=>fixture.tables.parking_requests[0].status==='approved');
- checks.push('Existing machine approval/correction, technician assignment, operator fulfilment and parking approval still call their original actions');
+ await openQueue('Technician Requests');const tech=page.locator('article[data-notification-ref="request-tech0"]');await tech.getByRole('button',{name:'Open request',exact:true}).click();await tech.getByRole('textbox',{name:/Technician name/}).fill('Sample Technician');await tech.getByRole('button',{name:'Assign technician',exact:true}).click();await page.waitForFunction(()=>fixture.tables.technician_requests[0].status==='assigned');
+ await openQueue('Operator Requests');await page.locator('article[data-notification-ref="request-op0"]').getByRole('button',{name:'Operator provided',exact:true}).click();await page.waitForFunction(()=>fixture.tables.operator_requests[0].status==='provided');
+ await openQueue('Parking Requests');await page.locator('article[data-notification-ref="request-parking0"]').getByRole('button',{name:'Approve',exact:true}).click();await page.waitForFunction(()=>fixture.tables.parking_requests[0].status==='approved');
+ checks.push('Existing machine approval/correction, technician assignment through the tracking RPC, operator fulfilment and parking approval retain their actions');
  await open('staff');await page.locator('.admin-staff-panel').waitFor();assert.equal(await page.locator('.admin-request-grid').count(),0);await open('settings');await page.getByRole('heading',{name:/Parking/i}).first().waitFor();
  await open();await review(0);const popupPromise=page.waitForEvent('popup');await page.getByRole('button',{name:'Open PAN',exact:true}).click();const popup=await popupPromise;await popup.waitForURL('**/sample.pdf');await popup.close();assert.deepEqual(await page.evaluate(()=>fixture.calls.find(c=>c.name==='doc-url').args),{bucket:'owner-docs',path:'owner-0/pan.pdf'});
  checks.push('Staff/settings routes and the server-authorized original-document preview remain available');await back();
@@ -336,7 +339,7 @@ try{
  await back();await review(2);assert.equal(await documentRow('address').getByRole('button',{name:/^Open /}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).isDisabled(),true);
  checks.push('Document-link failures remain visible, missing originals cannot open and missing required proofs still block approval');
 
- await open();await queue('Machine Requests').click();const machineRow=id=>page.locator('.machine-request-row[data-notification-ref="machine-'+id+'"]');
+ await open();await openQueue('Machine Requests');const machineRow=id=>page.locator('.machine-request-row[data-notification-ref="machine-'+id+'"]');
  await machineRow(0).waitFor();assert.equal(await page.getByRole('button',{name:'Set live',exact:true}).count(),0);
  await page.getByRole('searchbox',{name:'Search machines'}).fill('no machine');await page.getByText('No matching machines.',{exact:true}).waitFor();await page.getByRole('searchbox',{name:'Search machines'}).fill('Delhi');
  await machineRow(0).getByRole('button',{name:/^Review /}).click();await page.getByText('No photos uploaded.',{exact:true}).waitFor();await page.getByText('No ownership documents uploaded.',{exact:true}).waitFor();
@@ -417,7 +420,7 @@ try{
  checks.push('Keyboard focus, normal-text contrast and bottom navigation clearance checked');
  checks.push('English/Hindi overview tested at 320/360/375/390/414/768/1024/1280/1440px with long names; mobile detailed review remains usable');
 
- await open();await queue('Machine Requests').click();const addMachineAction=page.getByRole('button',{name:'+ Add machine',exact:true});assert.equal(await addMachineAction.evaluate(el=>el.classList.contains('primary')),true);await addMachineAction.click();await page.getByRole('dialog',{name:'Add machine for an owner'}).waitFor();await page.getByRole('dialog',{name:'Add machine for an owner'}).getByRole('button',{name:'Close',exact:true}).click();
+ await open();await openQueue('Machine Requests');const addMachineAction=page.getByRole('button',{name:'+ Add machine',exact:true});assert.equal(await addMachineAction.evaluate(el=>el.classList.contains('primary')),true);await addMachineAction.click();await page.getByRole('dialog',{name:'Add machine for an owner'}).waitFor();await page.getByRole('dialog',{name:'Add machine for an owner'}).getByRole('button',{name:'Close',exact:true}).click();
  await page.evaluate(()=>{fixture.tables.equipment[0].make_model='Long machine name for construction and equipment rental services (2026)';fixture.tables.equipment[0].review_note='Please check the replacement ownership documents.';fixture.tables.equipment[0].reg_number='HR55AB1234';fixture.tables.equipment[0].serial_number='SERIAL-2026-1234567890';fixture.tables.equipment_photos=[0,1,2].map(i=>({id:'photo-'+i,equipment_id:'machine-0',path:'photo-'+i+'.png'}));fixture.tables.equipment_proofs=[{id:'rc',equipment_id:'machine-0',kind:'rc',path:'rc.pdf'}];window.emit();});
  await page.waitForTimeout(750);
  for(const width of [320,360,390,414,768,1024,1280,1440])for(const lang of ['en','hi']){
@@ -467,8 +470,9 @@ try{
   window.emit();
  });
  for(const [label,id] of [['Technician Requests','request-tech0'],['Operator Requests','request-op0'],['Parking Requests','request-parking0']]){
-  await queue(label).click();
+  await openQueue(label);
   const card=page.locator('article[data-notification-ref="'+id+'"]');
+  if(label==='Technician Requests'){await card.getByRole('button',{name:'Open request',exact:true}).click();await page.locator('.tech-detail-main > details > summary').filter({hasText:/^Machine photos$/i}).click();}
   await card.getByRole('region',{name:'Machine photos',exact:true}).scrollIntoViewIfNeeded();
   assert.equal(await card.getByRole('button',{name:'Machine photos',exact:true}).count(),0);
   const first=card.getByRole('button',{name:'Open photo 1',exact:true});
@@ -505,7 +509,7 @@ try{
   assert.equal(await first.evaluate(element=>element===document.activeElement),true);
  }
  assert.equal(await page.evaluate(()=>fixture.calls.filter(call=>call.name==='doc-url').every(call=>call.args.bucket==='machine-photos'&&call.args.path.includes('/machine-0/'))),true);
- await queue('Parking Requests').click();
+ await openQueue('Parking Requests');
  const pendingParking=page.locator('article[data-notification-ref="request-parking0"]');
  await pendingParking.getByRole('textbox',{name:/note to owner/i}).fill('Use the north gate.');
  await pendingParking.getByRole('button',{name:'Approve',exact:true}).click();
@@ -517,7 +521,7 @@ try{
  await page.getByRole('button',{name:/add parking location/i}).click();
  await page.getByRole('dialog',{name:'Add free parking location',exact:true}).waitFor();
  await page.getByRole('dialog',{name:'Add free parking location',exact:true}).getByRole('button',{name:'Close',exact:true}).click();
- await queue('Flagged Chat').click();
+ await openQueue('Flagged Chat');
  await page.getByText('Sample reported message',{exact:true}).waitFor();
  await page.evaluate(()=>fixture.failDeleteTable='messages');
  await page.getByRole('button',{name:'Delete message',exact:true}).click();
@@ -533,7 +537,7 @@ try{
  await page.evaluate(()=>{fixture.tables.reports.push({id:'report-2',message_id:'reported-message',reporter_id:'owner-1',reason:'Contact details',created_at:'2027-01-10T14:00:00Z'});window.emit();});
  await page.getByText('Sample reported message',{exact:true}).waitFor();
  for(const label of ['Technician Requests','Operator Requests','Parking Requests','Flagged Chat']){
-  await queue(label).click();
+  await openQueue(label);
   await page.locator('.admin-service-queue').waitFor();
   for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:850});
@@ -599,7 +603,7 @@ try{
  await open();await page.evaluate(()=>{
   fixture.tables.equipment_photos=[{id:'unsubmitted-photo',equipment_id:'machine-0',path:'private-draft.png',is_draft:true}];
   fixture.tables.equipment_proofs=[{id:'unsubmitted-proof',equipment_id:'machine-0',kind:'rc',path:'private-draft.pdf',is_draft:true}];window.emit();
- });await queue('Machine Requests').click();await machineRow(0).getByRole('button',{name:/^Review /}).click();
+ });await openQueue('Machine Requests');await machineRow(0).getByRole('button',{name:/^Review /}).click();
  await page.getByText('No photos uploaded.',{exact:true}).waitFor();await page.getByText('No ownership documents uploaded.',{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>fixture.calls.some(c=>c.name==='doc-url'&&c.args.path.includes('private-draft'))),false);
  checks.push('Vendor background-draft photos and proofs stay out of admin review until explicitly submitted');
