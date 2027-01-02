@@ -121,7 +121,7 @@ test('all registration document categories send prepared upright images to extra
       return respond({ document_type, readable: true, pan: null, gstin: null, holder_name: 'Example Holder', business_name: null,
         account_number: '000012345678', ifsc: 'TEST0001234', address: null, pincode: null, date_of_birth: null,
         uncertain_fields: [], visual_issues: [], pan_holder_lines: ['Example Holder'], pan_holder_certain: true,
-        bank_marking: 'none', authorized_representatives: ['Example Holder'], authority_granted: true, authority_basis: 'authorization_letter', valid_until: null });
+        ...(kind==='gst'?{gst_people_section:'missing',gst_people_complete:false,gst_people:[]}:{}), bank_marking: 'none', authorized_representatives: ['Example Holder'], authority_granted: true, authority_basis: 'authorization_letter', valid_until: null });
     });
     const input = await sharp(documentImage()).rotate(270).png().toBuffer();
     const result = await extractKycDocument(input, kind);

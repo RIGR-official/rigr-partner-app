@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { normalizeApplicantExtraction, checkApplicantDocuments } from '../server/_applicantIdentity.js';
 import { checkVendorRegistration } from '../server/_vendorVerification.js';
 import { requiredRegistrationDocuments, createRegistrationDocumentUpload } from '../shared/registrationDocuments.js';
-import { applicantFixture } from './fixtures/applicantDocuments.js';
+import { applicantFixture, gstPeopleFixture } from './fixtures/applicantDocuments.js';
 import { applicantDeclarationContext, APPLICANT_DECLARATION_VERSION } from '../shared/applicantIdentity.js';
 import { gstChecksum } from '../src/lib/validate.js';
 const profile={business_type:'company',business_name:'Example Services',representative_name:'Test Applicant',representative_role:'principal',pan:'AAACR5055K',gstin:'',status:'draft'};
@@ -37,7 +37,7 @@ for(const type of ['company','llp','partnership'])for(const gst of [true,false])
  const pan=type==='company'?'AAACR5055K':'AAAFR5055K',base='07'+pan+'1Z',gstin=base+gstChecksum(base);
  const p={...profile,business_type:type,pan,gstin:gst?gstin:''};const e=applicantFixture(p);
  if(idType==='aadhaar')Object.assign(e.rows[0].extracted,{document_type:'aadhaar',aadhaar_masked:true,individual_pan:false});
- const fields={pan:{document_type:'pan',holder_name:p.business_name,pan},gst:{document_type:'gst',holder_name:p.business_name,gstin},cheque:{document_type:'bank',holder_name:p.business_name,account_number:'0012345678',ifsc:'TEST0001234'},address:{document_type:'electricity_bill',holder_name:p.business_name,address:'12 Example Road'}};
+ const fields={pan:{document_type:'pan',holder_name:p.business_name,pan},gst:{document_type:'gst',holder_name:p.business_name,gstin,...gstPeopleFixture(p,gstin)},cheque:{document_type:'bank',holder_name:p.business_name,account_number:'0012345678',ifsc:'TEST0001234'},address:{document_type:'electricity_bill',holder_name:p.business_name,address:'12 Example Road'}};
  const docs=['pan','cheque',gst?'gst':'address'].map(kind=>({id:kind,kind,path:'fixture/'+kind})).concat(e.docs);
  const rows=docs.filter(d=>fields[d.kind]).map(d=>({document_id:d.id,source_path:d.path,extracted:{readable:true,visual_issues:[],uncertain_fields:[],...fields[d.kind]}})).concat(e.rows);
  let calls=0;const options={identityDeclaration:true,gstLookup:async()=>{calls++;return{status:'active',legalName:p.business_name,tradeName:p.business_name};}};
