@@ -1,0 +1,20 @@
+process.env.KYC_PREPROCESSING_ENABLED='false';
+import test from 'node:test';import assert from 'node:assert/strict';import {extractKycDocument,kycExtractionVersion,extractionHash} from '../server/_kycExtraction.js';import {getOrExtractKycDocument} from '../server/_storedKycExtraction.js';import {gstPeopleFixture} from './fixtures/applicantDocuments.js';
+const value={document_type:'gst',readable:true,pan:null,gstin:'07AAACR5055K1Z1',holder_name:'Example Services',business_name:'Example Services',account_number:null,ifsc:null,address:'12 Example Road',pincode:'110001',date_of_birth:null,uncertain_fields:[],visual_issues:[],...gstPeopleFixture({business_type:'company',representative_name:'Example Director'},'07AAACR5055K1Z1')};
+const response=data=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(data)}]}]});
+test('GST PDF and image use a person schema, read all supplied entries, and preserve the entity legal name',async t=>{
+ process.env.OPENAI_API_KEY='fixture';let calls=0;t.mock.method(globalThis,'fetch',async(_url,options)=>{calls++;const r=JSON.parse(options.body);assert.match(r.instructions,/Annexure B/);assert.match(r.instructions,/NEVER replace these with a listed person's name/);assert.match(r.instructions,/A Partner is not automatically a Designated Partner/);assert.doesNotMatch(r.instructions,/Example Director|Example Services/);assert.equal(r.text.format.strict,true);assert.equal(r.max_output_tokens,8000);assert.equal(r.store,false);assert.equal(r.text.format.schema.properties.gst_people.items.additionalProperties,false);return response(value);});
+ for(const bytes of [Buffer.from('%PDF-1.7 fixture'),Buffer.from([255,216,255,1])]){const result=await extractKycDocument(bytes,'gst');assert.equal(result.holder_name,'Example Services');assert.equal(result.gst_people[0].name,'Example Director');assert.equal(result.gst_people[0].designation,'Director');}assert.equal(calls,2);
+});
+test('a first-page-only certificate remains readable with a missing-person-pages state',async t=>{
+ process.env.OPENAI_API_KEY='fixture';t.mock.method(globalThis,'fetch',async()=>response({...value,gst_people_section:'missing',gst_people_complete:false,gst_people:[]}));const result=await extractKycDocument(Buffer.from('%PDF-1.7 fixture'),'gst');assert.equal(result.readable,true);assert.equal(result.gstin,value.gstin);assert.deepEqual(result.gst_people,[]);
+});
+test('missing or malformed model person data is an extraction error rather than a false name mismatch',async t=>{
+ process.env.OPENAI_API_KEY='fixture';t.mock.method(globalThis,'fetch',async()=>response({...value,gst_people:undefined}));await assert.rejects(extractKycDocument(Buffer.from('%PDF-1.7 fixture'),'gst'),error=>error.code==='EXTRACTION_INVALID_RESPONSE');
+});
+test('old GST cache is read once with the new prompt and then reused without another model call',async t=>{
+ process.env.OPENAI_API_KEY='fixture';let calls=0,attempts=0;const bytes=Buffer.from('%PDF-1.7 fixture'),doc={id:'gst-doc',owner_id:'owner',kind:'gst',path:'owner/gst.pdf'},profile={id:'owner',pan:'AAACR5055K',gstin:value.gstin};let cached={extracted:{...value,gst_people:undefined},content_hash:extractionHash(bytes),model:'old-model:registration-v3',source_path:doc.path};
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return response(value);});
+ const sb={storage:{from:()=>({download:async()=>({data:new Blob([bytes])})})},rpc:async()=>{attempts++;return{data:true};},from:table=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:table==='kyc_documents'?{path:doc.path}:cached}),upsert:async row=>{cached=row;return{};}})};
+ const first=await getOrExtractKycDocument(sb,doc,profile);assert.equal(first.cache_hit,false);assert.equal(first.model,kycExtractionVersion('gst'));assert.equal(first.extracted.gst_people.length,1);const second=await getOrExtractKycDocument(sb,doc,profile);assert.equal(second.cache_hit,true);assert.equal(calls,1);assert.equal(attempts,1);
+});

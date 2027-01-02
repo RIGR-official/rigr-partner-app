@@ -384,6 +384,7 @@ test('vendor verification records one correction and routes the same application
     await db.exec("create function auth.role() returns text language sql as 'select ''service_role''::text'");
     await db.exec(await readFile(new URL('../supabase/migrations/20261226130000_applicant_identity_declaration.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261226140000_applicant_checkbox_only.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261226150000_gst_applicant_role_check.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261230120000_registration_document_size_limit.sql',import.meta.url),'utf8'));
     for(const [index,type] of ['company','llp','partnership'].entries())for(const gst of [true,false]){
       const item=await draft('919400000'+index+(gst?'11':'22'),gst);
@@ -392,10 +393,11 @@ test('vendor verification records one correction and routes the same application
       await db.query("insert into kyc_documents(owner_id,kind,path) select $1::uuid,kind,$1::uuid::text||'/'||kind from unnest(array['personal_id'])kind",[profile.id]);
       const documents=(await db.query('select * from kyc_documents where owner_id=$1',[profile.id])).rows;
       await markFilesPresent(profile.id);const snapshot=registrationSnapshot(profile,documents);
-      const report={policyVersion:'automatic-all-business-v1',applicantIdentityPolicy:'applicant-checkbox-v2',automaticDecision:true,reasonCodes:[],checks:{pan_document:'readable',cheque_document:'readable',gst_document:'readable',address_document:'readable',personal_id_document:'readable',representative:'self_declared',gst:'active'}};
+      const report={policyVersion:'automatic-all-business-v1',applicantIdentityPolicy:'applicant-checkbox-v2',automaticDecision:true,reasonCodes:[],checks:{pan_document:'readable',cheque_document:'readable',gst_document:'readable',address_document:'readable',personal_id_document:'readable',representative:'self_declared',gst:'active'},...(gst?{gstApplicantPolicy:'gst-annexure-person-role-v1'}:{})};
       assert.equal((await decide(profile,snapshot,'approve',[],gstin,report)).mode,'incomplete');
       await db.query("select set_config('test.uid',$1,false)",[profile.id]);
       await db.query('select accept_registration_identity_declaration($1,$2)',['applicant-checkbox-v2',applicantDeclarationContext(profile,documents)]);
+      if(gst){assert.equal((await decide(profile,snapshot,'approve',[],gstin,report)).mode,'incomplete','Missing GST role evidence blocks automatic approval');report.checks.gst_applicant_role='role_unconfirmed';assert.equal((await decide(profile,snapshot,'approve',[],gstin,report)).mode,'incomplete');report.checks.gst_applicant_role='listed_role_match';}
       if(index===0 && gst){
         const gstPath=documents.find(doc=>doc.kind==='gst').path;
         await db.query("update storage.objects set metadata = '{\"size\":5242881}' where name=$1",[gstPath]);
