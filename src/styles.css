@@ -12824,6 +12824,95 @@ to { background:#fff7e6; border-color:#e4c46c; box-shadow:0 5px 16px transparent
 
 .tech-context-symptom { margin:0; color:var(--muted); font-size:var(--text-label); overflow-wrap:anywhere; }
 .tech-message-form .tech-composer-row .btn { min-height:46px; }
+
+/* WhatsApp-style two-sided chat bubbles for Technician Request messages */
+.tech-message-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 12px;
+  background: #f3f5f8;
+}
+
+.tech-message-thread .tech-message {
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  max-width: 82%;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  gap: 0.25rem;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(13, 27, 46, 0.06);
+}
+
+.tech-message-thread .tech-message > .tech-message-icon {
+  display: none;
+}
+
+.tech-message-thread .tech-message.is-theirs {
+  align-self: flex-start;
+  background: var(--white);
+  border: 1px solid #d8dce5;
+  color: var(--dark);
+  border-bottom-left-radius: 4px;
+}
+
+.tech-message-thread .tech-message.is-mine {
+  align-self: flex-end;
+  background: var(--navy);
+  border: 0;
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+
+.tech-message-thread .tech-message-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--text-caption);
+  line-height: 1.2;
+}
+
+.tech-message-thread .tech-message.is-theirs .tech-message-heading strong {
+  color: var(--navy);
+  font-weight: var(--font-semibold);
+}
+
+.tech-message-thread .tech-message.is-theirs time {
+  color: #526071;
+  font-variant-numeric: tabular-nums;
+}
+
+.tech-message-thread .tech-message.is-mine .tech-message-heading {
+  justify-content: flex-end;
+}
+
+.tech-message-thread .tech-message.is-mine time {
+  color: rgba(255, 255, 255, 0.78);
+  font-variant-numeric: tabular-nums;
+}
+
+.tech-message-thread .tech-message p {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tech-message-thread .tech-message.is-mine p {
+  color: #fff;
+}
+
+.tech-message-thread .tech-message.is-mine .tech-attachment {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
 .admin-queue-dashboard:has(.tech-request-detail)>.admin-dashboard-heading,
 .admin-queue-dashboard:has(.tech-request-detail)>.admin-request-grid { display:none; }
 .tech-request-detail { scroll-margin-top:calc(var(--topbar-height) + .8rem); }
