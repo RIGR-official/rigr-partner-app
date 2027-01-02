@@ -25,7 +25,7 @@ import { businessKyc, checkRegistrationApplicant, requiresRepresentativeProof } 
 import { canRequestNameReview, registrationNotice, registrationCorrectionItems } from '../../shared/registrationReview.js';
 
 const DOCS = [
-  ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business address proof'],
+  ['pan', 'PAN card copy'], ['gst', 'GST registration certificate'], ['cheque', 'Cancelled cheque or bank proof'], ['address', 'Business proof'],
 ];
 const ALIAS_DISPLAY_LIMIT = 9;
 const ALIAS_VISIBLE_BATCH = 3;

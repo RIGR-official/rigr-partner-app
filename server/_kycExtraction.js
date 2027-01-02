@@ -1,3 +1,4 @@
+import { GST_PEOPLE_REQUIRED, GST_PEOPLE_PROPERTIES, GST_PEOPLE_INSTRUCTIONS, normalizeGstPeople } from './_gstApplicant.js';
 import { applicantSchema, applicantPrompt, normalizeApplicantExtraction, applicantDocumentReasons } from './_applicantIdentity.js';
 import { isApplicantDocument } from '../shared/applicantIdentity.js';
 import { createHash } from 'node:crypto';
@@ -9,7 +10,7 @@ const fields = ['pan', 'gstin', 'holder_name', 'business_name', 'account_number'
 const types = ['pan', 'gst', 'bank', 'rent_agreement', 'electricity_bill', 'msme', 'authorization', 'other', 'unreadable'];
 const visualIssues = ['unreadable', 'missing_or_extra_page', 'covered_fields', 'visible_tampering', 'sample_document', 'file_too_large', 'unsupported_file'];
 const preprocessingEnabled = () => env('KYC_PREPROCESSING_ENABLED', 'true') !== 'false';
-export const kycExtractionVersion = kind => `${env('OPENAI_KYC_MODEL', 'gpt-5.4-mini')}:${preprocessingEnabled() ? KYC_PREPROCESSING_VERSION + ':' : ''}${isApplicantDocument(kind) ? kind + '-applicant-v2' : kind === 'cheque' ? 'registration-bank-v9' : kind === 'pan' ? 'registration-pan-v4' : kind === 'authority' ? 'registration-authority-v1' : 'registration-v3'}`;
+export const kycExtractionVersion = kind => `${env('OPENAI_KYC_MODEL', 'gpt-5.4-mini')}:${preprocessingEnabled() ? KYC_PREPROCESSING_VERSION + ':' : ''}${isApplicantDocument(kind) ? kind + '-applicant-v2' : kind === 'cheque' ? 'registration-bank-v9' : kind === 'pan' ? 'registration-pan-v4' : kind === 'gst' ? 'registration-gst-v4-people' : kind === 'authority' ? 'registration-authority-v1' : 'registration-v3'}`;
 const extractionInstructions = `
 You extract evidence from Indian business documents for RIGR vendor registration. Return only the supplied structured JSON schema. The RIGR backend checks registry data, compares documents, and makes the registration decision.
 
@@ -89,6 +90,7 @@ const schema = {
     visual_issues: { type: 'array', items: { type: 'string', enum: visualIssues.slice(0, -2) } },
   },
 };
+const gstSchema = {...schema,required:[...schema.required,...GST_PEOPLE_REQUIRED],properties:{...schema.properties,...GST_PEOPLE_PROPERTIES}};
 const panSchema = {
   ...schema,
   required: [...schema.required, 'pan_holder_lines', 'pan_holder_certain'],
@@ -160,7 +162,7 @@ async function requestExtraction(key, content, kind, instructions, format) {
       method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       signal: AbortSignal.timeout(25000),
       body: JSON.stringify({
-        model: env('OPENAI_KYC_MODEL', 'gpt-5.4-mini'), store: false, max_output_tokens: 1800,
+        model: env('OPENAI_KYC_MODEL', 'gpt-5.4-mini'), store: false, max_output_tokens: kind === 'gst' ? 8000 : 1800,
         instructions,
         input: [{ role: 'user', content: [{ type: 'input_text', text: `Upload category: ${kind}. Extract only the supplied document. Pages are supplied in their original order.` }, ...(Array.isArray(content) ? content : [content])] }],
         text: { format: { type: 'json_schema', strict: true, ...format } },
@@ -227,11 +229,12 @@ export async function extractKycDocument(bytes, kind) {
       return {...result,...(preprocessing?{preprocessing}:{})};
     } catch(error) { if(error.status)throw error; throw fail('Applicant document reading returned incomplete details. Please retry.','EXTRACTION_INVALID_RESPONSE'); }
   }
-  const instructions = extractionInstructions + (kind === 'cheque' ? bankExtractionInstructions : kind === 'pan' ? panHolderInstructions : kind === 'authority' ? authorityInstructions : '');
+  const instructions = extractionInstructions + (kind === 'cheque' ? bankExtractionInstructions : kind === 'pan' ? panHolderInstructions : kind === 'authority' ? authorityInstructions : kind === 'gst' ? GST_PEOPLE_INSTRUCTIONS : '');
   const raw = await requestExtraction(key, content, kind, instructions, {
-    name: 'kyc_fields', schema: kind === 'cheque' ? bankSchema : kind === 'pan' ? panSchema : kind === 'authority' ? authoritySchema : schema,
+    name: 'kyc_fields', schema: kind === 'cheque' ? bankSchema : kind === 'pan' ? panSchema : kind === 'authority' ? authoritySchema : kind === 'gst' ? gstSchema : schema,
   });
   const extracted = validateExtraction(raw);
+  if(kind==='gst'){try{Object.assign(extracted,normalizeGstPeople(raw));}catch{throw fail('GST person details were incomplete. Retry the GST document check.','EXTRACTION_INVALID_RESPONSE');}}
   if (preprocessing) extracted.preprocessing = preprocessing;
   if (kind === 'authority' && extracted.document_type === 'authorization') {
     if (!Array.isArray(raw.authorized_representatives) || raw.authorized_representatives.length > 100 ||

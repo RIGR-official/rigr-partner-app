@@ -1,4 +1,4 @@
-import { applicantFixture } from './fixtures/applicantDocuments.js';
+import { applicantFixture, gstPeopleFixture } from './fixtures/applicantDocuments.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkVendorRegistration } from '../server/_vendorVerification.js';
@@ -15,7 +15,7 @@ for (const type of ['proprietor','company','llp','partnership']) {
       const holder=type==='proprietor'?'Test Applicant':'Example Services';
       const fields={
         pan:{document_type:'pan',pan,holder_name:holder},
-        gst:{document_type:'gst',gstin},
+        gst:{document_type:'gst',gstin,...gstPeopleFixture(profile,gstin)},
         cheque:{document_type:'bank',holder_name:type==='proprietor'?holder:'FOR '+holder,account_number:'000012345678',ifsc:'TEST0001234'},
         address:{document_type:'electricity_bill',holder_name:holder,address:'12 Example Road'},
         authority:{document_type:'authorization',business_name:'Example Services',authority_granted:true,
