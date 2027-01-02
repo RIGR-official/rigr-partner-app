@@ -34,7 +34,7 @@ import { t, useLang } from '../../lib/i18n.js';
 import { createRegistrationDocumentUpload, requiredRegistrationDocuments } from '../../../shared/registrationDocuments.js';
 import { businessKyc, requiresRepresentativeProof } from '../../../shared/vendorBusinessKyc.js';
 
-const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Address proof' };
+const KYC_LABEL = { pan: 'PAN', gst: 'GST certificate', cheque: 'Cancelled cheque', address: 'Business proof' };
 
 const audit = (me, action, target) => db.from('audit_log').insert({ actor_id: me.id, action, target }, {returning:'id'}).catch(() => {});
 const alertError = (message) => window.alert(message.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase()));
