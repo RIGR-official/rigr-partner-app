@@ -5,6 +5,7 @@ import { FIRST, SECOND } from '../../shared/nicknames.js';
 import { COMMUNITY_TABLES, getCommunityTables, MACHINE_CHANNELS } from '../../shared/communityTables.js';
 import { demoModerate } from './demoModerate.js';
 import { guardAvailability } from '../../shared/equipmentAvailability.js';
+import { assertParkingRequestCapacity, assertParkingSlotReduction } from '../../shared/parkingCapacity.js';
 
 const KEY = 'rigr_demo_v2';
 const SESSION = 'rigr_demo_session';
@@ -117,7 +118,7 @@ const DEFAULTS = {
   parking_requests: { status: 'requested' },
   orders: { order_status: 'confirmed', payment_status: 'pending' },
   equipment_photos: { flagged: false }, notifications: { read: false },
-  parking_locations: { active: true }, alias_pool: { status: 'free' },
+  parking_locations: { active: true, slots: 0, max_days: 7 }, alias_pool: { status: 'free' },
 };
 function table(name) {
   return {
@@ -141,6 +142,14 @@ function table(name) {
         const admin = ['admin', 'super_admin'].includes(d.profiles.find((p) => p.id === sessionUser())?.role);
         rows.forEach((row, i) => { rows[i] = guardAvailability(null, row, admin); });
       }
+      if (name === 'parking_requests') {
+        const existing = [...(d.parking_requests || [])];
+        for (const request of rows) {
+          assertParkingRequestCapacity(request, null, d.parking_locations || [], existing);
+          existing.push(request);
+        }
+      }
+      if (name === 'parking_locations') rows.forEach(location => assertParkingSlotReduction(location, null, d.parking_requests || []));
       d[name] = [...(d[name] || []), ...rows];
       save(d); emit(name);
       return structuredClone(rows);
@@ -149,12 +158,17 @@ function table(name) {
       const d = load();
       const hit = [];
       const admin = ['admin', 'super_admin'].includes(d.profiles.find((p) => p.id === sessionUser())?.role);
-      d[name] = (d[name] || []).map((r) => {
-        if (!matches(r, eq)) return r;
+      const nextRows = [...(d[name] || [])];
+      for (let index = 0; index < nextRows.length; index++) {
+        const r = nextRows[index];
+        if (!matches(r, eq)) continue;
         const n = name === 'equipment' ? guardAvailability(r, { ...r, ...patch }, admin) : { ...r, ...patch };
+        if (name === 'parking_requests') assertParkingRequestCapacity(n, r, d.parking_locations || [], nextRows);
+        if (name === 'parking_locations') assertParkingSlotReduction(n, r, d.parking_requests || []);
         hit.push(n);
-        return n;
-      });
+        nextRows[index] = n;
+      }
+      d[name] = nextRows;
       save(d); emit(name);
       return structuredClone(hit);
     },

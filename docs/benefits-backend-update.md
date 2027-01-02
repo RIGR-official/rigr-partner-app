@@ -1,5 +1,7 @@
 # Benefits backend update
 
+Parking capacity enforcement additionally requires `supabase/migrations/20270102160000_parking_capacity.sql` before deploying its updated queue. See [parking capacity rollout](parking-capacity-rollout.md) for approved-only daily occupancy rules, existing-data checks and validation.
+
 Apply `supabase/migrations/20261224130000_benefit_cancellation_status.sql` to the intended Supabase project before deploying these cancellation changes. It updates operator/technician status constraints, replaces the existing cancellation RPC, and adds owner/created-at/id indexes for request history. Existing RPC permissions and eligible statuses are preserved.
 
 Future operator, technician and parking cancellations are stored as `cancelled`. Historical `closed` records remain unchanged because completed services cannot reliably be distinguished from older cancellations. No historical status is inferred or rewritten.

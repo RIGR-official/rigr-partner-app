@@ -312,6 +312,7 @@ function ParkSheet({ loc, locations, machines, profileId, onClose, onAddMachine 
               setErr('');
             }} />
           <p className="small muted">Complimentary Parking for RIGR Members.</p>
+          <p className="small muted">{t('A slot is reserved only after RIGR approves your request.')}</p>
           {err && <div className="field-error" role="alert">{err}</div>}
           <button className="btn primary block" disabled={busy || !selectedLoc}>Confirm Free Parking Request</button>
         </form>

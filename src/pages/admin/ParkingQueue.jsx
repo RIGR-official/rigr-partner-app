@@ -23,6 +23,7 @@ export default function ParkingQueue({
   const allParking = [...(pending.rows||[]),...(assigned.rows||[]),...(declined.rows||[])];
   const tools = useAdminQueueTools({rows:allParking,fields:[{key:'city',label:'City',allLabel:'All cities',missingLabel:'City not provided'},{key:'yard',label:'Parking location',allLabel:'All parking locations',missingLabel:'Parking location not provided'}],getValue:(request,key)=>{const yard=locations.rows?.find(item=>item.id===request.location_id);return key==='city'?(yard?.city||request.city):key==='yard'?yard?.name:request[key];},getSearch:request=>{const yard=locations.rows?.find(item=>item.id===request.location_id);return [who(owners,request.owner_id),owners.get(request.owner_id)?.mobile,owners.get(request.owner_id)?.contact_mobile,machines?.find(item=>item.id===request.equipment_id)?.make_model,request.city,request.state,request.pincode,yard?.name,yard?.address,yard?.city,request.admin_note,request.id];}});
   const [notes, setNotes] = useState({});
+  const [assignedYards, setAssignedYards] = useState({});
   const [decisionError, setDecisionError] = useState(null);
   const [busyId, setBusyId] = useState('');
   const [showAddLocation, setShowAddLocation] = useState(false);
@@ -43,6 +44,7 @@ export default function ParkingQueue({
       const [saved] = await db.from('parking_requests').update({
         status,
         admin_note: notes[request.id] || null,
+        ...(approved && !request.location_id ? { location_id: assignedYards[request.id] || null } : {}),
         ...(approved ? { assigned_at: new Date().toISOString() } : {}),
       }, { eq: { id: request.id, status: 'requested' } });
       if (!saved) throw new Error(t('This parking request is no longer pending. Refresh the queue.'));
@@ -54,7 +56,7 @@ export default function ParkingQueue({
       void Promise.all([pending.reload(), approved ? assigned.reload() : declined.reload()]);
       onReviewed?.();
     } catch (error) {
-      setDecisionError({ id: request.id, message: error.message || t('Could not update the parking request.') });
+      setDecisionError({ id: request.id, message: t(error.message || 'Could not update the parking request.') });
     } finally {
       decisionInProgress.current = false;
       setBusyId('');
@@ -131,6 +133,15 @@ export default function ParkingQueue({
               {request.equipment_id && <RequestMachinePhotos equipmentId={request.equipment_id} />}
             </div>
             {showingPending && <div className="admin-service-actions">
+              {!request.location_id && <div className="admin-service-notes">
+                <label htmlFor={'parking-yard-' + request.id}>{t('Assign parking yard')}</label>
+                <select id={'parking-yard-' + request.id} value={assignedYards[request.id] || ''} disabled={busy || !!locations.error}
+                  onChange={event => { setAssignedYards(previous => ({ ...previous, [request.id]: event.target.value })); setDecisionError(null); }}>
+                  <option value="">{t('Select a listed parking location.')}</option>
+                  {(locations.rows || []).filter(location => location.active).map(location => <option key={location.id} value={location.id}>{[location.name, location.address].filter(Boolean).join(' · ')}</option>)}
+                </select>
+              </div>}
+              <p className="small muted">{t('Capacity is checked for every date when you approve.')}</p>
               <div className="admin-service-notes">
                 <label htmlFor={noteId}>{t('Note to owner')} <span className="muted">{t('(optional)')}</span></label>
                 <textarea id={noteId} rows={2} value={notes[request.id] || ''} disabled={busy}
@@ -140,7 +151,7 @@ export default function ParkingQueue({
                 {' '}<button type="button" className="btn small" onClick={pending.reload}>{t('Refresh requests')}</button>
               </div>}
               <div className="row wrap-r">
-                <button type="button" className="btn primary" disabled={!!busyId || !!pending.error}
+                <button type="button" className="btn primary" disabled={!!busyId || !!pending.error || (!request.location_id && (!assignedYards[request.id] || !!locations.error))}
                   onClick={() => decide(request, 'approved')}>{t('Approve')}</button>
                 <button type="button" className="btn danger" disabled={!!busyId || !!pending.error}
                   onClick={() => decide(request, 'declined')}>{t('Decline')}</button>

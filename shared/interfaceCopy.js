@@ -1,6 +1,16 @@
 // Checked-in app copy and its offline Hindi translation. Keys, labels and
 // templates in this catalogue are owned by the app and contain no user data.
 export const INTERFACE_COPY = {
+  "Assign parking yard": "पार्किंग यार्ड चुनें",
+  "Capacity is checked for every date when you approve.": "अनुमोदन करते समय हर तारीख के लिए जगह की जाँच की जाती है।",
+  "A slot is reserved only after RIGR approves your request.": "RIGR द्वारा अनुरोध मंज़ूर होने के बाद ही जगह आरक्षित होती है।",
+  "Select a listed parking yard before approving this request.": "अनुरोध मंज़ूर करने से पहले सूचीबद्ध पार्किंग यार्ड चुनें।",
+  "Select a valid parking date range.": "पार्किंग के लिए सही तारीखें चुनें।",
+  "This parking yard is closed or has no available slots.": "यह पार्किंग यार्ड बंद है या इसमें कोई जगह उपलब्ध नहीं है।",
+  "The parking stay exceeds this yard's maximum days.": "पार्किंग की अवधि इस यार्ड की अधिकतम सीमा से अधिक है।",
+  "Parking capacity is full for one or more selected dates.": "चुनी गई एक या अधिक तारीखों पर पार्किंग में जगह नहीं है।",
+  "Parking slots must be zero or a positive whole number.": "पार्किंग स्थानों की संख्या शून्य या उससे बड़ी पूर्ण संख्या होनी चाहिए।",
+  "Parking slots cannot be reduced below approved bookings.": "पार्किंग स्थानों की संख्या मंज़ूर बुकिंग से कम नहीं की जा सकती।",
   "Technician": "तकनीशियन",
   "Request a change": "बदलाव का अनुरोध करें",
   "I need to change the visit time.": "मुझे विज़िट का समय बदलना है।",
