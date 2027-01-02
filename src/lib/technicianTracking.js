@@ -27,7 +27,7 @@ export function useTechnicianAction(request, actor, onUpdated) {
       const updated=await db.rpc('update_technician_request',{p_request_id:request.id,p_expected_version:request.tracking_version||0,p_action:action,p_data:payload,p_command_id:command});
       if(!updated?.id)throw Error('The server did not confirm this update. Retry safely.');
       commands.current.delete(key);for(const file of files)uploads.current.delete(file);last.current=null;onUpdated(updated);setSuccess({action,command});return true;
-    }catch(cause){if(/request changed/i.test(cause.message)){setCanRetry(false);last.current=null;const latest=await db.from('technician_requests').select({eq:{id:request.id},limit:1}).catch(()=>[]);if(latest[0])onUpdated(latest[0]);}setError(/PGRST202|schema cache|does not exist/.test(cause.message)?'Technician tracking is not installed in this database yet. Apply the technician tracking migration.':cause.message||'Could not save this update. Retry.');return false;}
+    }catch(cause){if(action==='schedule'&&/Choose a future visit window with a later end time/i.test(cause.message)){setCanRetry(false);last.current=null;}if(/request changed/i.test(cause.message)){setCanRetry(false);last.current=null;const latest=await db.from('technician_requests').select({eq:{id:request.id},limit:1}).catch(()=>[]);if(latest[0])onUpdated(latest[0]);}setError(/PGRST202|schema cache|does not exist/.test(cause.message)?'Technician tracking is not installed in this database yet. Apply the technician tracking migration.':cause.message||'Could not save this update. Retry.');return false;}
     finally{saving.current=false;setBusy('');}
   };
   return{run,busy,error,canRetry,success,retry:()=>last.current?.()};
