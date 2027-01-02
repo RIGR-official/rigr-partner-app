@@ -4,7 +4,7 @@ const documents = [
   ['pan', 'PAN card copy'],
   ['gst', 'GST registration certificate'],
   ['cheque', 'Cancelled cheque or bank proof'],
-  ['address', 'Business address proof'],
+  ['address', 'Business proof'],
 ];
 
 export default function StaffVendorDocuments({ files, setFiles, hasGstCertificate, onToggleGstCertificate, onError }) {
@@ -24,7 +24,7 @@ export default function StaffVendorDocuments({ files, setFiles, hasGstCertificat
               <span aria-hidden="true" />
             </button>
           </div>}
-          {isGst && <small className="reg-doc-help">Attach a GST certificate or provide business address proof.</small>}
+          {isGst && <small className="reg-doc-help">Attach a GST certificate or provide business proof.</small>}
           {kind === 'address' && <small className="reg-doc-help">Upload an electricity bill, rent agreement, or MSME certificate.</small>}
           <div className="small muted" style={{ overflowWrap: 'anywhere' }}>{selected?.name || 'Not selected'}</div>
           {isGst && selected && <button type="button" className="linkbtn"
