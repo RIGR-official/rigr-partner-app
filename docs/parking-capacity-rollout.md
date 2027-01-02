@@ -14,7 +14,19 @@ Legacy city-only requests remain visible. Staff select an active listed yard in 
 
 ## Review existing data
 
-After applying the migration, run this **read-only** report as a database administrator to find yards whose current/future approvals already exceed their configured capacity:
+After applying the migration, check for invalid legacy reservations as a database administrator:
+
+```sql
+select id, owner_id, location_id, from_date, to_date
+from public.parking_requests
+where status = 'approved' and (
+  location_id is null or from_date is null or to_date is null
+  or not isfinite(from_date) or not isfinite(to_date)
+  or to_date < from_date
+);
+```
+
+Resolve any invalid legacy dates before running this read-only report for yards whose current or future approvals exceed capacity:
 
 ```sql
 with occupancy as materialized (
@@ -24,15 +36,9 @@ with occupancy as materialized (
 )
 select * from occupancy where peak_approved > slots order by name, id;
 
-select id, owner_id, location_id, from_date, to_date
-from public.parking_requests
-where status = 'approved' and (
-  location_id is null or not isfinite(from_date) or not isfinite(to_date)
-  or to_date < from_date
-);
 ```
 
-If the second query finds invalid legacy dates, resolve those first before running the occupancy report. No automatic cancellation or backfill is included. Historical overbooking does not block unrelated current dates; unchanged approved records remain editable for notes. New approvals and changes to their reservation dates/yard must satisfy the guard.
+No automatic cancellation or backfill is included. Historical overbooking does not block unrelated current dates; unchanged approved records remain editable for notes. New approvals and changes to their reservation dates/yard must satisfy the guard.
 
 ## Verification
 
