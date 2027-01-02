@@ -1,0 +1,42 @@
+name: Parking capacity
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/parking-capacity.yml'
+      - 'shared/parkingCapacity.js'
+      - 'supabase/migrations/20270102160000_parking_capacity.sql'
+      - 'tests/parking-capacity*.test.js'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-concurrency:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: rigr_parking_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rigr_parking_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - name: Capacity rules and multi-session PostgreSQL races
+        run: node --test tests/parking-capacity.test.js tests/parking-capacity-db.test.js tests/parking-capacity-demo.test.js tests/parking-capacity-postgres.test.js
+        env:
+          RIGR_PARKING_PG_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/rigr_parking_test
